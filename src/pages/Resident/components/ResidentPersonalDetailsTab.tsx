@@ -3,7 +3,7 @@ import { differenceInYears, format, isValid, parseISO } from 'date-fns'
 import { CreditCard, Home, KeyRound, Mail, Phone, ShieldAlert, User, Users, Utensils } from 'lucide-react'
 import type { ResidentItem } from '@/lib/types'
 import { Button } from '@/components/ui/button'
-import { InfoList, Panel } from '@/components/common/DetailPanel'
+import { InfoList, NotAdded, Panel } from '@/components/common/DetailPanel'
 import { cn, getFileUrl } from '@/lib/utils'
 import { unitLocationLabel } from '@/utils/unitLabel'
 import ResidentGuardiansPanel from './ResidentGuardiansPanel'
@@ -244,7 +244,6 @@ export const ResidentPersonalDetailsTab: React.FC<ResidentPersonalDetailsTabProp
                 const fmName = `${fm.firstName} ${fm.lastName || ''}`.trim()
                 const livesHere = fm.isResiding !== false && (resident.isResiding || fm.isResiding)
                 const fmSub = fnbSubscriptions.find((s) => s.familyMemberId === fm.id || s.familyMember?.id === fm.id)
-                const details = [fm.gender, formatDob(fm.dob), fm.bloodGroup].filter(Boolean).join(' · ')
                 return (
                   <li key={fm.id || fm.firstName} className="space-y-2 py-3">
                     <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
@@ -263,15 +262,9 @@ export const ResidentPersonalDetailsTab: React.FC<ResidentPersonalDetailsTabProp
                               {fm.relation || 'Family'}
                             </span>
                           </p>
-                          {details && <p className="truncate text-xs text-gray-500">{details}</p>}
                         </div>
                       </div>
                       <div className="flex shrink-0 flex-wrap items-center gap-2 text-xs sm:justify-end">
-                        {fm.phone && (
-                          <a href={`tel:${fm.phone}`} className="text-gray-600 hover:text-[#005390]">
-                            {fm.phone}
-                          </a>
-                        )}
                         <span
                           className={cn(
                             'rounded-full border px-2 py-px text-[10px] font-semibold',
@@ -284,8 +277,48 @@ export const ResidentPersonalDetailsTab: React.FC<ResidentPersonalDetailsTabProp
                         </span>
                       </div>
                     </div>
+                    <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5 rounded-xl border border-gray-100 p-3 sm:ml-12 sm:grid-cols-3 dark:border-gray-800">
+                      {(
+                        [
+                          ['Gender', fm.gender ? <span className="capitalize">{fm.gender.toLowerCase()}</span> : null],
+                          ['Date of birth', formatDob(fm.dob)],
+                          ['Blood group', fm.bloodGroup || null],
+                          [
+                            'Mobile',
+                            fm.phone ? (
+                              <a href={`tel:${fm.phone}`} className="hover:text-[#005390]">
+                                {fm.phone}
+                              </a>
+                            ) : null,
+                          ],
+                          [
+                            'Email',
+                            fm.email ? (
+                              <a href={`mailto:${fm.email}`} className="block truncate hover:text-[#005390]">
+                                {fm.email}
+                              </a>
+                            ) : null,
+                          ],
+                          [
+                            'App login',
+                            fm.username ? (
+                              <span className="font-mono">{fm.username}</span>
+                            ) : (
+                              <span className="font-normal text-gray-400">No app access</span>
+                            ),
+                          ],
+                        ] as Array<[string, React.ReactNode]>
+                      ).map(([label, value]) => (
+                        <div key={label} className="min-w-0">
+                          <dt className="text-[11px] text-gray-500">{label}</dt>
+                          <dd className="truncate text-xs font-medium text-gray-900 dark:text-white">
+                            {value ?? <NotAdded />}
+                          </dd>
+                        </div>
+                      ))}
+                    </dl>
                     {fmSub?.propertyPackage && (
-                      <div className="ml-12 rounded-xl bg-slate-50 p-2.5 dark:bg-slate-800/50">
+                      <div className="sm:ml-12 rounded-xl bg-slate-50 p-2.5 dark:bg-slate-800/50">
                         <FoodPlan sub={fmSub} getSlotDisplayName={getSlotDisplayName} compact />
                       </div>
                     )}
