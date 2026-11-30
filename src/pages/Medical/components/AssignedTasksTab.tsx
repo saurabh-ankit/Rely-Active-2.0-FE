@@ -51,6 +51,14 @@ const getBillingLabel = (type?: string) => {
   return type
 }
 
+const getSlotDurationMinutes = (slot: {
+  durationMinutes?: number | null
+  rawAssignment?: CareTaskAssignment | null
+}): number => {
+  const value = Number(slot.durationMinutes ?? slot.rawAssignment?.durationMinutes ?? DEFAULT_DURATION_MINUTES)
+  return Number.isFinite(value) && value > 0 ? value : DEFAULT_DURATION_MINUTES
+}
+
 const parseSlotTimeToMinutes = (t?: string | null): number => {
   if (!t) return 0
   const m = t.match(/(\d{1,2}):(\d{2})\s*(AM|PM)?/i)
@@ -63,36 +71,65 @@ const parseSlotTimeToMinutes = (t?: string | null): number => {
   return hrs * 60 + mins
 }
 
-const getSlotDurationMinutes = (slot: {
-  durationMinutes?: number | null
-  rawAssignment?: CareTaskAssignment | null
-}): number => {
-  const value = Number(slot.durationMinutes ?? slot.rawAssignment?.durationMinutes ?? DEFAULT_DURATION_MINUTES)
-  return Number.isFinite(value) && value > 0 ? value : DEFAULT_DURATION_MINUTES
-}
-
-/** Pending slot is overdue when now is past scheduled time + durationMinutes. */
-const isSlotOverdue = (
-  slot: { time?: string | null; durationMinutes?: number | null; rawAssignment?: CareTaskAssignment | null },
-  now = new Date(),
-): boolean => {
-  const scheduledMins = parseSlotTimeToMinutes(slot.time)
-  const deadlineMins = scheduledMins + getSlotDurationMinutes(slot)
-  const nowMins = now.getHours() * 60 + now.getMinutes()
-  // Pending API already scopes to today; compare against local now on that day.
-  return nowMins > deadlineMins
-}
-
-const partitionGroupsByOverdue = (
+/** Client-side display filters (source / search / stopped); overdue split comes from BE. */
+const filterGroupedAssignmentsForDisplay = (
   groups: GroupedCareTaskAssignment[],
-  overdue: boolean,
-  now = new Date(),
+  sourceFilter: string,
+  searchTerm: string,
 ): GroupedCareTaskAssignment[] => {
   return groups
     .map((group) => {
-      const slots = (group.slots || []).filter((slot) => isSlotOverdue(slot, now) === overdue)
-      if (slots.length === 0) return null
-      return { ...group, slots, totalSlots: slots.length }
+      if (group.isStopped || group.status === 'STOPPED' || group.status === 'CANCELLED') {
+        return null
+      }
+      const hasPackage =
+        group.source === 'PACKAGE' ||
+        group.sources?.includes('PACKAGE') ||
+        Boolean(group.packageSubscriptionId || group.carePackageId)
+      if (hasPackage && !group.sources?.includes('ADDON')) {
+        if (
+          group.packageInfo?.isPackageStopped ||
+          (group.packageInfo?.subscriptionStatus && group.packageInfo.subscriptionStatus !== 'ACTIVE')
+        ) {
+          return null
+        }
+      }
+
+      const validSlots = (group.slots || []).filter((slot) => {
+        if (slot.isStopped || slot.status === 'STOPPED' || slot.status === 'CANCELLED') {
+          return false
+        }
+        if (sourceFilter === 'PACKAGE') {
+          const isPkgSlot =
+            slot.source === 'PACKAGE' ||
+            slot.rawAssignment?.source === 'PACKAGE' ||
+            Boolean(slot.rawAssignment?.packageSubscriptionId || slot.rawAssignment?.carePackageId)
+          return isPkgSlot
+        }
+        if (sourceFilter === 'ADDON') {
+          const isPkgSlot =
+            slot.source === 'PACKAGE' ||
+            slot.rawAssignment?.source === 'PACKAGE' ||
+            Boolean(slot.rawAssignment?.packageSubscriptionId || slot.rawAssignment?.carePackageId)
+          return !isPkgSlot
+        }
+        return true
+      })
+
+      if (validSlots.length === 0) return null
+
+      if (searchTerm.trim()) {
+        const term = searchTerm.trim().toLowerCase()
+        const resName = `${group.resident?.firstName || ''} ${group.resident?.lastName || ''}`.toLowerCase()
+        const taskName = (group.task?.careTaskName || '').toLowerCase()
+        if (!resName.includes(term) && !taskName.includes(term)) return null
+      }
+
+      return {
+        ...group,
+        slots: validSlots,
+        totalSlots: validSlots.length,
+      }
     })
     .filter((g): g is GroupedCareTaskAssignment => g !== null)
 }
@@ -170,12 +207,11 @@ export const AssignedTasksTab: React.FC<AssignedTasksTabProps> = ({
   const assignments: CareTaskAssignment[] = useMemo(() => assignmentsData?.data || [], [assignmentsData])
   const matrix = assignmentsData?.matrix
 
-  // Grouped assignments from BE, with resilient client-side fallback
-  const rawGroupedAssignments: GroupedCareTaskAssignment[] = useMemo(() => {
+  // Pending groups from BE (already excluding overdue). Fallback: group flat data client-side.
+  const rawPendingGroupedAssignments: GroupedCareTaskAssignment[] = useMemo(() => {
     if (assignmentsData?.grouped && assignmentsData.grouped.length > 0) {
       return assignmentsData.grouped
     }
-    // Fallback: If BE grouped isn't present, group client-side
     const map = new Map<string, GroupedCareTaskAssignment>()
     for (const a of assignments) {
       const key = `${a.residentId}_${a.taskId}`
@@ -267,79 +303,29 @@ export const AssignedTasksTab: React.FC<AssignedTasksTabProps> = ({
     })
   }, [assignmentsData?.grouped, assignments])
 
-  // Displayed grouped assignments for Pending Tasks tab (Dual-layer BE + Client filtering)
-  const displayedGroupedAssignments = useMemo(() => {
-    return rawGroupedAssignments
-      .map((group) => {
-        // 0. Exclude stopped or cancelled assignments, or package tasks whose package is stopped
-        if (group.isStopped || group.status === 'STOPPED' || group.status === 'CANCELLED') {
-          return null
-        }
-        const hasPackage =
-          group.source === 'PACKAGE' ||
-          group.sources?.includes('PACKAGE') ||
-          Boolean(group.packageSubscriptionId || group.carePackageId)
-        if (hasPackage && !group.sources?.includes('ADDON')) {
-          if (
-            group.packageInfo?.isPackageStopped ||
-            (group.packageInfo?.subscriptionStatus && group.packageInfo.subscriptionStatus !== 'ACTIVE')
-          ) {
-            return null
-          }
-        }
-
-        // 1. Source filter: keep matching slots
-        const validSlots = (group.slots || []).filter((slot) => {
-          if (slot.isStopped || slot.status === 'STOPPED' || slot.status === 'CANCELLED') {
-            return false
-          }
-          if (sourceFilter === 'PACKAGE') {
-            const isPkgSlot =
-              slot.source === 'PACKAGE' ||
-              slot.rawAssignment?.source === 'PACKAGE' ||
-              Boolean(slot.rawAssignment?.packageSubscriptionId || slot.rawAssignment?.carePackageId)
-            return isPkgSlot
-          } else if (sourceFilter === 'ADDON') {
-            const isPkgSlot =
-              slot.source === 'PACKAGE' ||
-              slot.rawAssignment?.source === 'PACKAGE' ||
-              Boolean(slot.rawAssignment?.packageSubscriptionId || slot.rawAssignment?.carePackageId)
-            return !isPkgSlot
-          }
-          return true
-        })
-
-        if (validSlots.length === 0) return null
-
-        // 2. Search Term filter
-        if (searchTerm.trim()) {
-          const term = searchTerm.trim().toLowerCase()
-          const resName = `${group.resident?.firstName || ''} ${group.resident?.lastName || ''}`.toLowerCase()
-          const taskName = (group.task?.careTaskName || '').toLowerCase()
-          if (!resName.includes(term) && !taskName.includes(term)) return null
-        }
-
-        return {
-          ...group,
-          slots: validSlots,
-        }
-      })
-      .filter((g): g is GroupedCareTaskAssignment => g !== null)
-  }, [rawGroupedAssignments, sourceFilter, searchTerm])
+  const rawOverdueGroupedAssignments: GroupedCareTaskAssignment[] = useMemo(
+    () => assignmentsData?.overdueGrouped || [],
+    [assignmentsData?.overdueGrouped],
+  )
 
   const pendingGroupedAssignments = useMemo(
-    () => partitionGroupsByOverdue(displayedGroupedAssignments, false),
-    [displayedGroupedAssignments],
+    () => filterGroupedAssignmentsForDisplay(rawPendingGroupedAssignments, sourceFilter, searchTerm),
+    [rawPendingGroupedAssignments, sourceFilter, searchTerm],
   )
 
   const overdueGroupedAssignments = useMemo(
-    () => partitionGroupsByOverdue(displayedGroupedAssignments, true),
-    [displayedGroupedAssignments],
+    () => filterGroupedAssignmentsForDisplay(rawOverdueGroupedAssignments, sourceFilter, searchTerm),
+    [rawOverdueGroupedAssignments, sourceFilter, searchTerm],
   )
 
-  // Tab badges + pagination count grouped care tasks (1 resident+task = 1 row), not individual time slots
-  const pendingCount = pendingGroupedAssignments.length
-  const overdueCount = overdueGroupedAssignments.length
+  // Prefer BE counts when filters are default; otherwise count filtered groups.
+  const filtersAreDefault = sourceFilter === 'ALL' && !searchTerm.trim()
+  const pendingCount = filtersAreDefault
+    ? (assignmentsData?.counts?.pending ?? pendingGroupedAssignments.length)
+    : pendingGroupedAssignments.length
+  const overdueCount = filtersAreDefault
+    ? (assignmentsData?.counts?.overdue ?? overdueGroupedAssignments.length)
+    : overdueGroupedAssignments.length
 
   // Query for Completed Task Records
   const completionsQueryParams = useMemo(() => {
@@ -734,6 +720,7 @@ export const AssignedTasksTab: React.FC<AssignedTasksTabProps> = ({
                   {!isCompact && <TableHead className="px-4 py-3.5">Resident</TableHead>}
                   <TableHead className="px-4 py-3.5">Completed By</TableHead>
                   <TableHead className="px-4 py-3.5">Completed At</TableHead>
+                  <TableHead className="px-4 py-3.5">Extra Time</TableHead>
                   <TableHead className="px-4 py-3.5">Clinical Remarks / Notes</TableHead>
                   <TableHead className="px-4 py-3.5 text-center">Status</TableHead>
                 </TableRow>
@@ -741,14 +728,14 @@ export const AssignedTasksTab: React.FC<AssignedTasksTabProps> = ({
               <TableBody className="divide-y divide-gray-100 dark:divide-gray-800">
                 {isLoadingCompletions ? (
                   <TableRow>
-                    <TableCell colSpan={isCompact ? 5 : 6} className="py-12 text-center text-muted-foreground">
+                    <TableCell colSpan={isCompact ? 6 : 7} className="py-12 text-center text-muted-foreground">
                       <Loader2 className="mx-auto size-6 animate-spin text-primary" />
                       <p className="mt-2 text-xs">Loading completed care task sessions...</p>
                     </TableCell>
                   </TableRow>
                 ) : completions.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={isCompact ? 5 : 6} className="py-12 text-center text-gray-400">
+                    <TableCell colSpan={isCompact ? 6 : 7} className="py-12 text-center text-gray-400">
                       <CheckCircle2 className="mx-auto size-8 text-gray-300 dark:text-gray-600" />
                       <p className="mt-2 text-sm font-semibold text-gray-700 dark:text-gray-300">
                         No completed tasks found
@@ -841,6 +828,16 @@ export const AssignedTasksTab: React.FC<AssignedTasksTabProps> = ({
                             <Clock className="size-3.5 text-gray-400 shrink-0" />
                             <span>{formatDisplayDateTime(completion.completedAt)}</span>
                           </div>
+                        </TableCell>
+
+                        <TableCell className="px-4 py-3.5">
+                          {completion.extraTimeLabel ? (
+                            <span className="inline-flex items-center rounded-md bg-amber-50 px-2 py-0.5 text-[11px] font-bold text-amber-800 border border-amber-200/80 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800">
+                              {completion.extraTimeLabel}
+                            </span>
+                          ) : (
+                            <span className="text-[11px] text-gray-400">—</span>
+                          )}
                         </TableCell>
 
                         {/* Clinical Remarks / Notes & Coverage */}
