@@ -383,6 +383,9 @@ export interface ResidentCareTaskCompletion {
   status: CompletionStatus | string
   description?: string | null
   remarks?: string | null
+  /** Minutes past scheduled time + duration when the task was finished late. */
+  extraMinutes?: number | null
+  extraTimeLabel?: string | null
   isActive: boolean
   isDeleted: boolean
   createdAt?: string
@@ -447,6 +450,12 @@ export interface CareTaskAssignmentsListResponse {
   success: boolean
   data: CareTaskAssignment[]
   grouped?: GroupedCareTaskAssignment[]
+  /** Pending slots past scheduled time + duration; only present when pendingOnly=true. */
+  overdueGrouped?: GroupedCareTaskAssignment[]
+  counts?: {
+    pending: number
+    overdue: number
+  }
   pagination?: {
     total: number
     page: number

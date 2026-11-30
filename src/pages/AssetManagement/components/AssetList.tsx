@@ -349,6 +349,7 @@ const AssetList: React.FC<AssetListProps> = ({ enabled = true }) => {
     return employees.filter(
       (emp) =>
         emp.name.toLowerCase().includes(q) ||
+        (emp.department || '').toLowerCase().includes(q) ||
         (emp.role || '').toLowerCase().includes(q) ||
         (emp.phone || '').includes(q),
     )
@@ -1860,7 +1861,7 @@ const AssetList: React.FC<AssetListProps> = ({ enabled = true }) => {
                         filteredEmployees.map((emp) => (
                           <SelectItem key={emp.id} value={emp.id}>
                             {emp.name}
-                            {emp.role ? ` (${emp.role})` : ''}
+                            {emp.department ? ` (${emp.department})` : ''}
                           </SelectItem>
                         ))
                       )}

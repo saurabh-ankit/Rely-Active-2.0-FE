@@ -281,8 +281,18 @@ export const returnAsset = async (locationId: string, id: string, data: ReturnAs
 // Assignee Dropdowns
 export const getEmployeesForAssignment = async (locationId: string) => {
   const url = formatUrl(API_ENDPOINTS.assetManagement.assignees.employees, locationId)
-  const response =
-    await api.get<ApiResponse<Array<{ id: string; name: string; email?: string; phone?: string; role?: string }>>>(url)
+  const response = await api.get<
+    ApiResponse<
+      Array<{
+        id: string
+        name: string
+        email?: string
+        phone?: string
+        role?: string
+        department?: string | null
+      }>
+    >
+  >(url)
   return response.data
 }
 
