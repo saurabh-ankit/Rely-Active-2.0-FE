@@ -65,7 +65,23 @@ export interface DashboardOverview {
     completed: number
     dineInAttendanceToday: number
   }
-  recentActivity: { type: string; title: string; detail: string | null; at: string }[]
+  recentActivity: DashboardActivity[]
+}
+
+export type DashboardActivityModule =
+  'TICKETS' | 'GNS' | 'BILLING' | 'RESIDENT' | 'MEDICAL' | 'FNB' | 'EVENTS' | 'INVENTORY' | 'ASSET'
+
+/** One item in the dashboard's Recent activity feed (latest 10, only modules the user can open). */
+export interface DashboardActivity {
+  type: string
+  module?: DashboardActivityModule
+  title: string
+  detail: string | null
+  /** Who did it, when recorded. */
+  actor?: string | null
+  /** Page the item opens. */
+  href?: string | null
+  at: string
 }
 
 export interface DashboardOccupancy {
