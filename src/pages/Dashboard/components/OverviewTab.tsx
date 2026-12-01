@@ -5,16 +5,11 @@ import {
   CalendarDays,
   ChevronLeft,
   ChevronRight,
-  ClipboardList,
   DoorOpen,
   HeartPulse,
-  IndianRupee,
   MessageSquareHeart,
-  Receipt,
   Stethoscope,
   Ticket,
-  UserCheck,
-  UserPlus,
   Users,
   UtensilsCrossed,
 } from 'lucide-react'
@@ -30,8 +25,9 @@ import {
   type ChartConfig,
 } from '@/components/ui/chart'
 import type { DashboardOverview } from '@/lib/types/dashboard'
-import { AXIS_TICK, GRID, SERIES, STATUS, dayLabel, formatNumber, timeAgo } from './chartUtils'
+import { AXIS_TICK, GRID, SERIES, STATUS, dayLabel, formatNumber } from './chartUtils'
 import { Donut, EmptyChart, LegendRow, Meter, Panel, StatTile } from './shared'
+import { RecentActivityPanel } from './RecentActivityPanel'
 
 const ticketTrendConfig = {
   created: { label: 'Raised', color: SERIES[0] },
@@ -40,15 +36,6 @@ const ticketTrendConfig = {
 
 const visitorConfig = { count: { label: 'Visitors', color: SERIES[0] } } satisfies ChartConfig
 const apptConfig = { count: { label: 'Appointments', color: SERIES[0] } } satisfies ChartConfig
-
-const ACTIVITY_ICON: Record<string, typeof Ticket> = {
-  ticket: Ticket,
-  ticket_resolved: UserCheck,
-  visitor: DoorOpen,
-  payment: IndianRupee,
-  invoice: Receipt,
-  resident: UserPlus,
-}
 
 export function OverviewTab({
   data,
@@ -457,33 +444,7 @@ export function OverviewTab({
           )}
         </Panel>
 
-        <Panel
-          icon={ClipboardList}
-          title="Recent activity"
-          subtitle="Latest across tickets, gate, billing and residents"
-        >
-          {data.recentActivity.length ? (
-            <ul className="divide-y divide-gray-100">
-              {data.recentActivity.map((a, i) => {
-                const Icon = ACTIVITY_ICON[a.type] ?? Activity
-                return (
-                  <li key={`${a.type}-${i}`} className="flex items-start gap-3 py-2.5">
-                    <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-600">
-                      <Icon className="h-4 w-4" />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-semibold text-[#1f2937]">{a.title}</span>
-                      {a.detail && <span className="block truncate text-[11px] text-gray-500">{a.detail}</span>}
-                    </span>
-                    <span className="shrink-0 text-[11px] text-gray-400">{timeAgo(a.at)}</span>
-                  </li>
-                )
-              })}
-            </ul>
-          ) : (
-            <EmptyChart message="No activity yet" />
-          )}
-        </Panel>
+        <RecentActivityPanel items={data.recentActivity} />
       </div>
     </div>
   )
