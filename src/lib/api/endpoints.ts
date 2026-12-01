@@ -1,3 +1,5 @@
+import { clinicalResidentUrl } from '@/lib/clinicalSubject'
+
 export const BASE_URL =
   (import.meta.env.VITE_API_BASE_URL as string) ||
   (import.meta.env.VITE_API_URL as string) ||
@@ -48,36 +50,39 @@ export const API_ENDPOINTS = {
     delete: (id: string) => `${BASE_URL}/residents/${id}`,
     login: `${BASE_URL}/residents/auth/login`,
     billing: (id: string) => `${BASE_URL}/residents/billing/${id}`,
-    careTeam: (residentId: string) => `${BASE_URL}/residents/${residentId}/care-team`,
+    // Clinical routes take a clinical subject id (resident, or `residentId:familyMemberId`); see lib/clinicalSubject.
+    careTeam: (residentId: string) => clinicalResidentUrl(BASE_URL, residentId, `/care-team`),
     removeCareTeamMember: (residentId: string, memberId: string) =>
-      `${BASE_URL}/residents/${residentId}/care-team/${memberId}`,
-    clinical: (residentId: string) => `${BASE_URL}/residents/${residentId}/clinical`,
-    condition: (residentId: string) => `${BASE_URL}/residents/${residentId}/condition`,
-    labReports: (residentId: string) => `${BASE_URL}/residents/${residentId}/lab-reports`,
-    labReport: (residentId: string, id: string) => `${BASE_URL}/residents/${residentId}/lab-reports/${id}`,
-    medicines: (residentId: string) => `${BASE_URL}/residents/${residentId}/medicines`,
-    medications: (residentId: string) => `${BASE_URL}/residents/${residentId}/medications`,
-    medication: (residentId: string, id: string) => `${BASE_URL}/residents/${residentId}/medications/${id}`,
-    insulin: (residentId: string) => `${BASE_URL}/residents/${residentId}/insulin`,
-    insulinItem: (residentId: string, id: string) => `${BASE_URL}/residents/${residentId}/insulin/${id}`,
-    medicationAdministrations: (residentId: string) => `${BASE_URL}/residents/${residentId}/medication-administrations`,
-    vitals: (residentId: string) => `${BASE_URL}/residents/${residentId}/vitals`,
-    vital: (residentId: string, id: string) => `${BASE_URL}/residents/${residentId}/vitals/${id}`,
-    allergies: (residentId: string) => `${BASE_URL}/residents/${residentId}/allergies`,
-    allergy: (residentId: string, id: string) => `${BASE_URL}/residents/${residentId}/allergies/${id}`,
-    fluidBalance: (residentId: string) => `${BASE_URL}/residents/${residentId}/fluid-balance`,
-    fluidBalanceSummary: (residentId: string) => `${BASE_URL}/residents/${residentId}/fluid-balance/summary`,
-    fluidBalanceItem: (residentId: string, id: string) => `${BASE_URL}/residents/${residentId}/fluid-balance/${id}`,
-    incidents: (residentId: string) => `${BASE_URL}/residents/${residentId}/incidents`,
-    incident: (residentId: string, id: string) => `${BASE_URL}/residents/${residentId}/incidents/${id}`,
+      clinicalResidentUrl(BASE_URL, residentId, `/care-team/${memberId}`),
+    clinical: (residentId: string) => clinicalResidentUrl(BASE_URL, residentId, '/clinical'),
+    condition: (residentId: string) => clinicalResidentUrl(BASE_URL, residentId, `/condition`),
+    labReports: (residentId: string) => clinicalResidentUrl(BASE_URL, residentId, `/lab-reports`),
+    labReport: (residentId: string, id: string) => clinicalResidentUrl(BASE_URL, residentId, `/lab-reports/${id}`),
+    medicines: (residentId: string) => clinicalResidentUrl(BASE_URL, residentId, `/medicines`),
+    medications: (residentId: string) => clinicalResidentUrl(BASE_URL, residentId, `/medications`),
+    medication: (residentId: string, id: string) => clinicalResidentUrl(BASE_URL, residentId, `/medications/${id}`),
+    insulin: (residentId: string) => clinicalResidentUrl(BASE_URL, residentId, `/insulin`),
+    insulinItem: (residentId: string, id: string) => clinicalResidentUrl(BASE_URL, residentId, `/insulin/${id}`),
+    medicationAdministrations: (residentId: string) =>
+      clinicalResidentUrl(BASE_URL, residentId, `/medication-administrations`),
+    vitals: (residentId: string) => clinicalResidentUrl(BASE_URL, residentId, `/vitals`),
+    vital: (residentId: string, id: string) => clinicalResidentUrl(BASE_URL, residentId, `/vitals/${id}`),
+    allergies: (residentId: string) => clinicalResidentUrl(BASE_URL, residentId, `/allergies`),
+    allergy: (residentId: string, id: string) => clinicalResidentUrl(BASE_URL, residentId, `/allergies/${id}`),
+    fluidBalance: (residentId: string) => clinicalResidentUrl(BASE_URL, residentId, `/fluid-balance`),
+    fluidBalanceSummary: (residentId: string) => clinicalResidentUrl(BASE_URL, residentId, `/fluid-balance/summary`),
+    fluidBalanceItem: (residentId: string, id: string) =>
+      clinicalResidentUrl(BASE_URL, residentId, `/fluid-balance/${id}`),
+    incidents: (residentId: string) => clinicalResidentUrl(BASE_URL, residentId, `/incidents`),
+    incident: (residentId: string, id: string) => clinicalResidentUrl(BASE_URL, residentId, `/incidents/${id}`),
     incidentSop: (residentId: string, incidentId: string) =>
-      `${BASE_URL}/residents/${residentId}/incidents/${incidentId}/sop`,
+      clinicalResidentUrl(BASE_URL, residentId, `/incidents/${incidentId}/sop`),
     incidentSopStep: (residentId: string, incidentId: string, stepId: string) =>
-      `${BASE_URL}/residents/${residentId}/incidents/${incidentId}/sop/${stepId}`,
-    documents: (residentId: string) => `${BASE_URL}/residents/${residentId}/documents`,
+      clinicalResidentUrl(BASE_URL, residentId, `/incidents/${incidentId}/sop/${stepId}`),
+    documents: (residentId: string) => clinicalResidentUrl(BASE_URL, residentId, `/documents`),
+    timeline: (residentId: string) => clinicalResidentUrl(BASE_URL, residentId, `/timeline`),
     guardians: (residentId: string) => `${BASE_URL}/residents/${residentId}/guardians`,
     guardian: (residentId: string, id: string) => `${BASE_URL}/residents/${residentId}/guardians/${id}`,
-    timeline: (residentId: string) => `${BASE_URL}/residents/${residentId}/timeline`,
   },
 
   dashboard: {
@@ -526,6 +531,7 @@ export const API_ENDPOINTS = {
     swapShiftDates: `${BASE_URL}/location/:locationId/shift-employee-dates/:dateId/swap`,
 
     listResidentPools: `${BASE_URL}/location/:locationId/shift-resident-pools`,
+    employeeCareTeam: `${BASE_URL}/location/:locationId/shift-roster/employees/:employeeId/care-team`,
     createResidentPool: `${BASE_URL}/location/:locationId/shift-resident-pools`,
     deleteResidentPool: `${BASE_URL}/location/:locationId/shift-resident-pools/:poolId`,
 

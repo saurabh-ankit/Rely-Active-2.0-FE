@@ -629,7 +629,7 @@ const AssignShiftDialog = ({ open, onOpenChange, shift = null }: AssignShiftDial
                       name="roleCode"
                       control={control}
                       render={({ field }) => (
-                        <Select value={field.value || undefined} onValueChange={field.onChange}>
+                        <Select value={field.value || null} onValueChange={field.onChange}>
                           <SelectTrigger>
                             <SelectValue placeholder="Select role" />
                           </SelectTrigger>

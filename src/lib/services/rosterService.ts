@@ -132,6 +132,10 @@ export interface UpdateEmployeeShiftPayload {
   blockId?: string | null
   floorId?: string | null
   amenityId?: string | null
+  /** Several places: the edit applies to the roster's whole group (one row per place). */
+  blockIds?: string[]
+  floorIds?: string[]
+  unitIds?: string[]
 }
 
 export const updateEmployeeShiftAPI = async (
@@ -228,6 +232,44 @@ export const deleteResidentPoolAPI = async (locationId: string, poolId: string) 
   const url = formatUrl(API_ENDPOINTS.shiftRoster.deleteResidentPool, locationId, { poolId })
   const response = await api.delete(url)
   return response.data as ApiResponse
+}
+
+// ── Employee care team ("Manage residents": nurses & in-house doctors) ────────
+
+export interface EmployeeCarePerson {
+  residentId: string
+  familyMemberId: string | null
+  name: string
+  /** Owner / Tenant, or the family member's relation. */
+  label: string
+  photoUrl: string | null
+  householdName: string
+  unitId: string | null
+  unitLabel: string
+  assigned: boolean
+}
+
+export interface EmployeeCareTeamData {
+  /** False for anyone other than a nurse or in-house doctor of this property. */
+  eligible: boolean
+  role: 'NURSE' | 'DOCTOR' | null
+  people: EmployeeCarePerson[]
+}
+
+export const getEmployeeCareTeamAPI = async (locationId: string, employeeId: string) => {
+  const url = formatUrl(API_ENDPOINTS.shiftRoster.employeeCareTeam, locationId, { employeeId })
+  const response = await api.get(url)
+  return response.data as ApiResponse<EmployeeCareTeamData>
+}
+
+export const updateEmployeeCareTeamAPI = async (
+  locationId: string,
+  employeeId: string,
+  subjects: Array<{ residentId: string; familyMemberId: string | null }>,
+) => {
+  const url = formatUrl(API_ENDPOINTS.shiftRoster.employeeCareTeam, locationId, { employeeId })
+  const response = await api.put(url, { subjects })
+  return response.data as ApiResponse<{ added: number; removed: number; total: number }>
 }
 
 // ── Areas ─────────────────────────────────────────────────────────────────────

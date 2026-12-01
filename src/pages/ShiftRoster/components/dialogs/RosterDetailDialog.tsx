@@ -42,6 +42,7 @@ import {
   getShiftAccent,
   getUserDisplayName,
   getUserRoleCodes,
+  hasWindowStartPassedOnDate,
   isEmployeeAvailableForDateSlot,
   isSameRoleGroup,
   LEAVE_TYPES,
@@ -401,9 +402,16 @@ const RosterDetailDialog = ({ open, onOpenChange, event, initialAction = null }:
 
   if (!event) return null
 
-  // A roster can be edited until it starts (cover duty belongs to someone else's roster).
+  // A roster can be edited until its first shift starts: its start date plus the shift / slot start
+  // time (cover duty belongs to someone else's roster). The server applies the same rule.
   const rosterStart = event.assignment?.startDate ? String(event.assignment.startDate).slice(0, 10) : null
-  const canEditRoster = !!event.assignment && !event.isCoverDuty && !!rosterStart && rosterStart > todayYmdLocal()
+  const rosterNotStarted =
+    !!rosterStart &&
+    (rosterStart > todayYmdLocal() ||
+      (rosterStart === todayYmdLocal() &&
+        !!eventWindow?.start &&
+        !hasWindowStartPassedOnDate(rosterStart, eventWindow.start)))
+  const canEditRoster = !!event.assignment && !event.isCoverDuty && rosterNotStarted
 
   const accent = getShiftAccent(event.shiftName)
   const timeLabel = resolveDisplayTimeRange(event.slotTimeRange, event.shiftTime)

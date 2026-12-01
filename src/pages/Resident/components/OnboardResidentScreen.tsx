@@ -52,6 +52,7 @@ import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { PageHeader } from '@/components/common/PageHeader'
+import ConfirmDialog from '@/components/common/ConfirmDialog'
 import { cn, getFileUrl } from '@/lib/utils'
 import { floorLabel, isHiddenFloor } from '@/utils/unitLabel'
 
@@ -437,7 +438,10 @@ export const OnboardResidentScreen: React.FC<OnboardResidentScreenProps> = ({
 }) => {
   const navigate = useNavigate()
   const { id: editResidentId } = useParams<{ id: string }>()
-  const { selectedLocationId } = useLocationContext()
+  const { selectedLocationId, hasResourcePermission } = useLocationContext()
+  const canRemoveHousehold = isEditMode && hasResourcePermission('RESIDENT', 'delete')
+  const [isRemoveOpen, setIsRemoveOpen] = useState(false)
+  const [isRemoving, setIsRemoving] = useState(false)
 
   const isGlobal = isGlobalMode || window.location.pathname.includes('/global-settings')
   const backUrl = isGlobal ? '/global-settings/residents' : '/admin/residents'
@@ -537,6 +541,14 @@ export const OnboardResidentScreen: React.FC<OnboardResidentScreenProps> = ({
   // Edit mode: the care package the resident has now, which keeps its own start date.
   const [originalCare, setOriginalCare] = useState<{ packageId: string; startDate: string } | null>(null)
   const keepsCurrentCare = !!originalCare && watchedCarePackageId === originalCare.packageId
+  // Edit mode: whose household is open, shown in a banner so the owner's and tenant's are never mixed up.
+  const [editingHousehold, setEditingHousehold] = useState<{
+    name: string
+    residentType: 'OWNER' | 'TENANT'
+    unitNumber: string | null
+    /** Family members as saved, for the remove-household confirmation. */
+    familyNames: string[]
+  } | null>(null)
   // Edit mode: each family member's current care package, by family member id.
   const [originalFamilyCare, setOriginalFamilyCare] = useState<
     Record<string, { packageId: string; startDate: string }>
@@ -927,6 +939,12 @@ export const OnboardResidentScreen: React.FC<OnboardResidentScreenProps> = ({
             }
             setOriginalFamilyCare(familyCare)
             setOriginalUnitId(targetRes.unitId)
+            setEditingHousehold({
+              name: `${targetRes.firstName} ${targetRes.lastName || ''}`.trim(),
+              residentType: targetRes.residentType === 'TENANT' ? 'TENANT' : 'OWNER',
+              unitNumber: targetRes.unit?.unit_number ?? null,
+              familyNames: (targetRes.familyMembers || []).map((fm) => `${fm.firstName} ${fm.lastName || ''}`.trim()),
+            })
             if (targetRes.carePackageId) {
               setValue('carePackageId', targetRes.carePackageId)
               setOriginalCare({
@@ -1353,19 +1371,57 @@ export const OnboardResidentScreen: React.FC<OnboardResidentScreenProps> = ({
     }
   }
 
+  // Removing a household also removes its family members (soft delete on the server).
+  const removeHousehold = async () => {
+    if (!editResidentId) return
+    setIsRemoving(true)
+    try {
+      await residentService.deleteResident(editResidentId)
+      notifySuccess('Household Removed', `${editingHousehold?.name || 'Resident'}'s household was removed.`)
+      setIsRemoveOpen(false)
+      navigate(backUrl)
+    } catch (err: unknown) {
+      notifyError('Remove Failed', err instanceof Error ? err.message : 'Failed to remove household')
+    } finally {
+      setIsRemoving(false)
+    }
+  }
+  const removeFamilyNames = editingHousehold?.familyNames ?? []
+
   return (
     <div className="w-full space-y-6">
       <PageHeader
         icon={UserPlus}
-        title={isEditMode ? 'Edit Resident' : 'Onboard Resident'}
+        title={isEditMode ? 'Edit Household' : 'Onboard Resident'}
         description={
           isEditMode
-            ? 'Update this resident’s details, family members and app login.'
+            ? 'Update the resident’s and each family member’s details and app logins together.'
             : 'Add an owner or tenant to a flat in a few steps.'
         }
         onBack={() => navigate(backUrl)}
         backLabel={isGlobal ? 'Back to Global Resident Directory' : 'Back to Resident Directory'}
       />
+
+      {isEditMode && editingHousehold && (
+        <div
+          className={cn(
+            'flex flex-wrap items-center gap-x-2 gap-y-1 rounded-2xl border px-4 py-3 text-xs shadow-2xs',
+            editingHousehold.residentType === 'TENANT'
+              ? 'border-purple-200 bg-purple-50 text-purple-900'
+              : 'border-blue-200 bg-blue-50 text-blue-900',
+          )}
+        >
+          <Users className="h-4 w-4 shrink-0" />
+          <span className="font-bold">
+            Editing: {editingHousehold.residentType === 'TENANT' ? 'Tenant' : 'Owner'} household
+          </span>
+          {editingHousehold.unitNumber && <span>· Flat {editingHousehold.unitNumber}</span>}
+          <span>
+            · {editingHousehold.name} + {(watchedFamilyMembers || []).length} family member
+            {(watchedFamilyMembers || []).length === 1 ? '' : 's'}
+          </span>
+        </div>
+      )}
 
       {formError && (
         <div className="rounded-2xl bg-rose-50 border border-rose-200 p-4 text-xs text-rose-700 font-bold flex items-center gap-2 shadow-xs">
@@ -2526,6 +2582,17 @@ export const OnboardResidentScreen: React.FC<OnboardResidentScreenProps> = ({
           </StepCard>
 
           <div className="sticky bottom-0 z-10 flex items-center justify-end gap-3 rounded-2xl border border-gray-100 bg-white/95 px-5 py-3 shadow-lg backdrop-blur dark:border-gray-800 dark:bg-slate-900/95">
+            {canRemoveHousehold && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setIsRemoveOpen(true)}
+                className="mr-auto rounded-xl border-rose-200 text-rose-600 hover:bg-rose-50 hover:text-rose-700"
+              >
+                <Trash2 className="h-4 w-4" />
+                Remove household
+              </Button>
+            )}
             {isOwnerMissingForTenant && (
               <p className="mr-auto text-xs font-medium text-amber-700">Onboard the flat’s owner first.</p>
             )}
@@ -2569,6 +2636,22 @@ export const OnboardResidentScreen: React.FC<OnboardResidentScreenProps> = ({
           </div>
         </form>
       )}
+
+      <ConfirmDialog
+        open={isRemoveOpen}
+        onOpenChange={setIsRemoveOpen}
+        title={`Remove ${editingHousehold?.residentType === 'TENANT' ? 'tenant' : 'owner'} household?`}
+        description={`${editingHousehold?.name || 'This resident'}${
+          editingHousehold?.unitNumber ? ` (Flat ${editingHousehold.unitNumber})` : ''
+        } will be removed${
+          removeFamilyNames.length
+            ? `, along with ${removeFamilyNames.length} family member${removeFamilyNames.length === 1 ? '' : 's'}: ${removeFamilyNames.join(', ')}`
+            : ''
+        }. They will no longer appear in the directory or the apps.`}
+        confirmLabel="Remove household"
+        isPending={isRemoving}
+        onConfirm={() => void removeHousehold()}
+      />
     </div>
   )
 }

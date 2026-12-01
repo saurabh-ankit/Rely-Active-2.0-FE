@@ -209,6 +209,14 @@ export default function RootRouter() {
           }
         />
         <Route
+          path="global-settings/residents/details/:id/member/:memberId"
+          element={
+            <ProtectedRoute requireSuperAdmin>
+              <GlobalSettingsPage initialView="view-resident" />
+            </ProtectedRoute>
+          }
+        />
+        <Route
           path="global-settings/residents/billing"
           element={
             <ProtectedRoute requireSuperAdmin>
@@ -293,6 +301,14 @@ export default function RootRouter() {
         />
         <Route
           path="admin/residents/details/:id"
+          element={
+            <ProtectedRoute resourceKey="RESIDENT" action="view">
+              <ResidentPage initialView="view" />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="admin/residents/details/:id/member/:memberId"
           element={
             <ProtectedRoute resourceKey="RESIDENT" action="view">
               <ResidentPage initialView="view" />

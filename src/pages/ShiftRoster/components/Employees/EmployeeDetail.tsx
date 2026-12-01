@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { format } from 'date-fns'
-import { CalendarCheck, Trash2 } from 'lucide-react'
+import { CalendarCheck, Trash2, Users } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { BackButton } from '@/components/common/BackButton'
 import { Card } from '@/components/ui/card'
@@ -38,6 +38,9 @@ import {
   todayYmdLocal,
 } from '../../utils'
 import RosterDetailDialog, { type RosterCalendarEvent } from '../dialogs/RosterDetailDialog'
+import ManageResidentsDialog from '../dialogs/ManageResidentsDialog'
+import { useEmployeeCareTeam } from '@/hooks/react-query/roster'
+import { useLocation as useLocationContext } from '@/hooks/useLocation'
 import RosterShiftCard, { type RosterCardAction } from '../Roster/RosterShiftCard'
 import { RosterPermission } from '../RosterPermission'
 import {
@@ -86,8 +89,19 @@ const buildLocationLabel = (assignment?: EmployeeShiftAssignment | null): string
   return parts.length ? parts.join(' · ') : null
 }
 
-const EmployeeDetail = () => {
+interface EmployeeDetailProps {
+  /** Opened from the old `/residents` link: start with "Manage residents" open. */
+  openManageResidents?: boolean
+}
+
+const EmployeeDetail = ({ openManageResidents = false }: EmployeeDetailProps) => {
   const { employeeId } = useParams<{ employeeId: string }>()
+  const { hasResourcePermission } = useLocationContext()
+  // Nurses and in-house doctors only: the server says whether this employee has fixed residents.
+  const careTeamQuery = useEmployeeCareTeam(employeeId)
+  const careTeam = careTeamQuery.data?.data
+  const assignedCount = careTeam?.people.filter((p) => p.assigned).length ?? 0
+  const [isManageResidentsOpen, setIsManageResidentsOpen] = useState(openManageResidents)
   const navigate = useNavigate()
   const { data: users } = useUsersQuery()
   const { data: departments = [] } = useDepartmentsQuery()
@@ -280,7 +294,7 @@ const EmployeeDetail = () => {
 
   const handleCardAction = async (event: RosterCalendarEvent, action: RosterCardAction) => {
     if (action === 'residents') {
-      navigate(`/admin/shift-roster-management/employees/${employeeId}/residents`)
+      setIsManageResidentsOpen(true)
       return
     }
 
@@ -359,6 +373,20 @@ const EmployeeDetail = () => {
                   .filter(Boolean)
                   .join(' · ')}
               </p>
+              {careTeam?.eligible && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setIsManageResidentsOpen(true)}
+                  className="mt-2.5 h-9 rounded-lg border-[#005390]/25 bg-[#005390]/5 px-3.5 text-sm font-semibold text-[#005390] hover:bg-[#005390]/10 hover:text-[#005390]"
+                >
+                  <Users className="size-4" />
+                  Manage residents
+                  <span className="rounded-full bg-[#005390] px-2 py-px text-[11px] font-bold text-white tabular-nums">
+                    {assignedCount}
+                  </span>
+                </Button>
+              )}
             </div>
           </div>
           <div className="grid grid-cols-4 gap-2 sm:min-w-[360px]">
@@ -633,6 +661,18 @@ const EmployeeDetail = () => {
         event={detailEvent}
         initialAction={initialAction}
       />
+
+      {careTeam?.eligible && careTeam.role && employeeId && (
+        <ManageResidentsDialog
+          open={isManageResidentsOpen}
+          onOpenChange={setIsManageResidentsOpen}
+          employeeId={employeeId}
+          employeeName={employee ? getUserDisplayName(employee) : 'This employee'}
+          role={careTeam.role}
+          people={careTeam.people}
+          canUpdate={hasResourcePermission('ROSTER', 'update')}
+        />
+      )}
     </div>
   )
 }

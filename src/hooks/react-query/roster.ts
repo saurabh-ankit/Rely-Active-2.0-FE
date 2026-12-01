@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import {
+  getEmployeeCareTeamAPI,
+  updateEmployeeCareTeamAPI,
   bulkCreateEmployeeShiftsAPI,
   bulkDeleteShiftEmployeeDatesAPI,
   coverShiftDateAPI,
@@ -447,6 +449,35 @@ export const useDeleteArea = () => {
     },
     onError: (error: ApiError) => {
       toast.error(error?.response?.data?.message || error.message || 'Failed to delete area')
+    },
+  })
+}
+
+// ── Employee care team ("Manage residents") ───────────────────────────────────
+
+export const useEmployeeCareTeam = (employeeId?: string, enabled = true) => {
+  const locationId = useLocationId()
+  return useQuery({
+    queryKey: ['employee-care-team', locationId, employeeId] as const,
+    queryFn: () => getEmployeeCareTeamAPI(locationId!, employeeId!),
+    enabled: enabled && !!locationId && !!employeeId,
+  })
+}
+
+export const useUpdateEmployeeCareTeam = (employeeId?: string) => {
+  const queryClient = useQueryClient()
+  const locationId = useLocationId()
+  return useMutation({
+    mutationFn: (subjects: Array<{ residentId: string; familyMemberId: string | null }>) =>
+      updateEmployeeCareTeamAPI(locationId!, employeeId!, subjects),
+    onSuccess: (data) => {
+      void queryClient.invalidateQueries({ queryKey: ['employee-care-team'] })
+      // Residents' profiles show the same care team rows.
+      void queryClient.invalidateQueries({ queryKey: ['residents', 'care-team'] })
+      toast.success(data.message || 'Assigned residents updated')
+    },
+    onError: (error: ApiError) => {
+      toast.error(error?.response?.data?.message || error.message || 'Failed to update assigned residents')
     },
   })
 }
