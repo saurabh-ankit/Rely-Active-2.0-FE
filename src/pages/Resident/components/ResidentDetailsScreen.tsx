@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { format, isValid, parseISO } from 'date-fns'
-import { CalendarDays, Home, Pencil, Phone, ReceiptText, Users } from 'lucide-react'
+import { CalendarDays, Droplet, Home, Phone, Users } from 'lucide-react'
 import type { ResidentItem } from '@/lib/types'
 import { residentService } from '@/lib/services/residentService'
 import { AssignCareTaskDialog } from '@/components/common/AssignCareTaskDialog'
@@ -15,6 +15,8 @@ import { useResidentClinicalQuery } from '@/hooks/react-query/resident'
 import { ResidentPersonalDetailsTab, type FnbSubscriptionItem } from './ResidentPersonalDetailsTab'
 import { ResidentMedicalTab } from './ResidentMedicalTab'
 import { ResidentConditionMenu } from './medical/ResidentConditionMenu'
+import { FamilyMemberDetailsTab } from './FamilyMemberDetailsTab'
+import { clinicalSubjectId } from '@/lib/clinicalSubject'
 import { useResourceAccess } from '@/hooks/useResourceAccess'
 import { RESOURCE } from '@/lib/permissions/resourceKeys'
 
@@ -24,15 +26,21 @@ export interface ResidentDetailsScreenProps {
 
 export const ResidentDetailsScreen: React.FC<ResidentDetailsScreenProps> = ({ isGlobalMode = false }) => {
   const navigate = useNavigate()
-  const { id } = useParams<{ id: string }>()
+  // `memberId` is set on a family member's profile; `id` is always the household (resident) record.
+  const { id, memberId } = useParams<{ id: string; memberId?: string }>()
   const profileAccess = useResourceAccess(RESOURCE.RESIDENT_DIRECTORY)
   const medicalAccess = useResourceAccess(RESOURCE.RESIDENT_MEDICAL)
   const canUpdateResident = profileAccess.canUpdate
-  const billingAccess = useResourceAccess(RESOURCE.BILLING)
-  const clinicalQuery = useResidentClinicalQuery(id)
+  // On a family member's profile, condition and clinical data are that member's own.
+  const subjectId = id ? clinicalSubjectId(id, memberId) : undefined
+  const [resident, setResident] = useState<ResidentItem | null>(null)
+  // Off-site people have no medical records here: only their overview is shown.
+  const subjectResides = memberId
+    ? (resident?.familyMembers || []).some((fm) => fm.id === memberId && fm.isResiding !== false)
+    : !!resident?.isResiding
+  const clinicalQuery = useResidentClinicalQuery(subjectId, subjectResides)
   const currentCondition = clinicalQuery.data?.currentCondition ?? null
 
-  const [resident, setResident] = useState<ResidentItem | null>(null)
   const [isLoading, setIsLoading] = useState<boolean>(true)
   const [error, setError] = useState<string | null>(null)
   const [isCareTaskModalOpen, setIsCareTaskModalOpen] = useState<boolean>(false)
@@ -67,7 +75,8 @@ export const ResidentDetailsScreen: React.FC<ResidentDetailsScreenProps> = ({ is
   const isGlobal = isGlobalMode || window.location.pathname.includes('/global-settings')
   const backUrl = isGlobal ? '/global-settings/residents' : '/admin/residents'
   const editUrl = isGlobal ? `/global-settings/residents/edit/${id}` : `/admin/residents/edit/${id}`
-  const billingUrl = isGlobal ? `/global-settings/residents/billing/${id}` : `/admin/residents/billing/${id}`
+  const residentUrl = isGlobal ? `/global-settings/residents/details/${id}` : `/admin/residents/details/${id}`
+  const memberUrl = (fmId: string) => `${residentUrl}/member/${fmId}`
 
   const fetchFnbSubscriptions = async (resId: string) => {
     if (!resId) return
@@ -143,15 +152,183 @@ export const ResidentDetailsScreen: React.FC<ResidentDetailsScreenProps> = ({ is
 
   const fullName = `${resident.firstName} ${resident.lastName || ''}`.trim()
   const familyMembers = resident.familyMembers || []
-  // Billing is per flat: residing residents link to their flat's invoices.
-  const showBilling = resident.isResiding && !!resident.unitId && billingAccess.canView
-  // Care teams are for residents living here, managed by those who can edit medical care.
-  const canAssignCareTeam = resident.isResiding && medicalAccess.canUpdate
-
+  const member = memberId ? familyMembers.find((fm) => fm.id === memberId) : undefined
   // Flat / Room display: e.g. "Unit A-13 · Dhara of Life Senior living"
   const unitDisplay = resident.unit?.unit_number
     ? `Unit ${resident.unit.unit_number}${resident.property?.property_name ? ` · ${resident.property.property_name}` : ''}`
     : 'Not assigned'
+
+  if (memberId && !member) {
+    return (
+      <div className="w-full space-y-4 pb-12">
+        <BackButton onClick={() => navigate(residentUrl)}>Back to {fullName}</BackButton>
+        <Card className="gap-0 rounded-3xl bg-rose-50 border border-rose-200 p-8 text-center text-xs text-rose-700 font-bold shadow-xs">
+          This family member was not found in {fullName}&apos;s household.
+        </Card>
+      </div>
+    )
+  }
+
+  if (member) {
+    const memberName = `${member.firstName} ${member.lastName || ''}`.trim()
+    const memberResides = member.isResiding !== false
+    const memberDob = member.dob ? parseISO(member.dob) : null
+    const pillClass =
+      'inline-flex items-center gap-1.5 rounded-full border border-gray-200/90 bg-white px-3.5 py-1.5 text-xs font-semibold text-gray-800 shadow-2xs hover:bg-gray-50 hover:border-gray-300 hover:text-gray-900 hover:shadow-xs transition-all duration-150 cursor-pointer active:scale-[0.98]'
+    // Care teams are per person, for members who live in the flat.
+    const canViewMemberCareTeam = memberResides && medicalAccess.canView
+    const memberSubjectId = clinicalSubjectId(resident.id, member.id)
+
+    return (
+      <div className="w-full space-y-4 pb-16">
+        <div>
+          <BackButton onClick={() => navigate(backUrl)}>
+            {isGlobal ? 'Back to Global Resident Directory' : 'Back to Resident Directory'}
+          </BackButton>
+        </div>
+
+        <Card className="gap-0 rounded-2xl border border-gray-100 bg-white shadow-2xs dark:border-gray-800 dark:bg-slate-900">
+          <div className="flex flex-col gap-5 p-5 sm:flex-row sm:items-center sm:justify-between md:p-6">
+            <div className="flex items-center gap-4">
+              <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-gradient-to-br from-[#005390] to-sky-600 text-xl font-bold text-white shadow-sm">
+                {member.photoUrl ? (
+                  <img src={getFileUrl(member.photoUrl)} alt={memberName} className="h-full w-full object-cover" />
+                ) : (
+                  member.firstName[0]?.toUpperCase()
+                )}
+              </div>
+              <div className="min-w-0 space-y-1.5">
+                <h1 className="text-xl md:text-2xl font-bold text-gray-900 tracking-tight dark:text-white">
+                  {memberName}
+                </h1>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="rounded-full border border-violet-200 bg-violet-50 px-2.5 py-0.5 text-[11px] font-semibold capitalize text-violet-700">
+                    {member.relation || 'Family'}
+                  </span>
+                  <span
+                    className={cn(
+                      'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold',
+                      memberResides
+                        ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                        : 'border-gray-200 bg-gray-50 text-gray-500',
+                    )}
+                  >
+                    <span
+                      className={cn('h-1.5 w-1.5 rounded-full', memberResides ? 'bg-emerald-500' : 'bg-gray-400')}
+                    />
+                    {memberResides ? 'Residing' : 'Off-site'}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {(canViewMemberCareTeam || clinicalQuery.isSuccess) && (
+              <div className="flex shrink-0 flex-wrap items-center gap-2">
+                {clinicalQuery.isSuccess && (
+                  <ResidentConditionMenu
+                    residentId={memberSubjectId}
+                    currentCondition={currentCondition}
+                    canUpdate={medicalAccess.canUpdate}
+                    variant="pill"
+                  />
+                )}
+                {canViewMemberCareTeam && (
+                  <button type="button" onClick={() => setIsCareTeamModalOpen(true)} className={pillClass}>
+                    <Users className="h-3.5 w-3.5 text-gray-600" />
+                    <span>View Care Team</span>
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-2 border-t border-gray-100 px-5 py-3.5 text-xs text-gray-500 dark:border-gray-800 dark:text-gray-400 md:px-6">
+            <div className="inline-flex items-center gap-1.5">
+              <Home className="h-3.5 w-3.5 text-gray-400 shrink-0" />
+              <span>Flat:</span>
+              <span className="font-semibold text-[#005390] dark:text-sky-400">{unitDisplay}</span>
+            </div>
+            <div className="inline-flex items-center gap-1.5">
+              <Users className="h-3.5 w-3.5 text-gray-400 shrink-0" />
+              <span>Household of:</span>
+              <button
+                type="button"
+                onClick={() => navigate(residentUrl)}
+                className="cursor-pointer font-semibold text-[#005390] hover:underline dark:text-sky-400"
+              >
+                {fullName} ({resident.residentType === 'OWNER' ? 'Owner' : 'Tenant'})
+              </button>
+            </div>
+            {member.phone && (
+              <div className="inline-flex items-center gap-1.5">
+                <Phone className="h-3.5 w-3.5 text-gray-400 shrink-0" />
+                <span>Phone:</span>
+                <a
+                  href={`tel:${member.phone}`}
+                  className="font-semibold text-[#005390] hover:underline dark:text-sky-400"
+                >
+                  {member.phone}
+                </a>
+              </div>
+            )}
+            {memberDob && isValid(memberDob) && (
+              <div className="inline-flex items-center gap-1.5">
+                <CalendarDays className="h-3.5 w-3.5 text-gray-400 shrink-0" />
+                <span>Born:</span>
+                <span className="font-semibold text-[#005390] dark:text-sky-400">
+                  {format(memberDob, 'dd MMM yyyy')}
+                </span>
+              </div>
+            )}
+            {member.bloodGroup && (
+              <div className="inline-flex items-center gap-1.5">
+                <Droplet className="h-3.5 w-3.5 text-gray-400 shrink-0" />
+                <span>Blood group:</span>
+                <span className="font-semibold text-[#005390] dark:text-sky-400">{member.bloodGroup}</span>
+              </div>
+            )}
+          </div>
+        </Card>
+
+        {/* Every medical tab reads and writes this member's own records. */}
+        <ResidentMedicalTab
+          resident={resident}
+          familyMember={{ id: member.id as string, isResiding: memberResides }}
+          canUpdateResident={medicalAccess.canUpdate}
+          canViewMedical={tabAccess.medical && memberResides}
+          showOverviewTab={tabAccess.personal}
+          overviewContent={
+            <FamilyMemberDetailsTab
+              resident={resident}
+              member={member}
+              fnbSubscriptions={fnbSubscriptions}
+              getSlotDisplayName={getSlotDisplayName}
+              onOpenHousehold={() => navigate(residentUrl)}
+            />
+          }
+          onAssignCareTask={() => setIsCareTaskModalOpen(true)}
+        />
+
+        <AssignCareTaskDialog
+          open={isCareTaskModalOpen}
+          onOpenChange={setIsCareTaskModalOpen}
+          initialResidentId={resident.id}
+          initialFamilyMemberId={member.id}
+          lockSubject
+          initialPropertyId={resident.locId || (resident as unknown as Record<string, string>).loc_id || null}
+        />
+        <AssignCareTeamDialog
+          open={isCareTeamModalOpen}
+          onOpenChange={setIsCareTeamModalOpen}
+          residentId={memberSubjectId}
+          residentName={memberName}
+          propertyId={resident.locId || (resident as unknown as Record<string, string>).loc_id || null}
+        />
+      </div>
+    )
+  }
+  // Care teams are for residents living here (assigned from Shift & Roster → Manage residents).
+  const canViewCareTeam = resident.isResiding && medicalAccess.canView
 
   // Moved in / Admission Date display: e.g. "26 Oct 2026"
   let admissionDateDisplay = 'Not recorded'
@@ -218,13 +395,13 @@ export const ResidentDetailsScreen: React.FC<ResidentDetailsScreenProps> = ({ is
                     'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold',
                     resident.isResiding
                       ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                      : 'border-amber-200 bg-amber-50 text-amber-700',
+                      : 'border-gray-200 bg-gray-50 text-gray-500',
                   )}
                 >
                   <span
-                    className={cn('h-1.5 w-1.5 rounded-full', resident.isResiding ? 'bg-emerald-500' : 'bg-amber-500')}
+                    className={cn('h-1.5 w-1.5 rounded-full', resident.isResiding ? 'bg-emerald-500' : 'bg-gray-400')}
                   />
-                  {resident.isResiding ? 'Residing' : 'Off-site Resident'}
+                  {resident.isResiding ? 'Residing' : 'Off-site'}
                 </span>
 
                 {/* Optional Status */}
@@ -238,7 +415,7 @@ export const ResidentDetailsScreen: React.FC<ResidentDetailsScreenProps> = ({ is
           </div>
 
           {/* Header Action Buttons (all with pill styling and smooth hover) */}
-          {(canUpdateResident || currentCondition || showBilling || canAssignCareTeam) && (
+          {(clinicalQuery.isSuccess || canViewCareTeam) && (
             <div className="flex shrink-0 flex-wrap items-center gap-2">
               {clinicalQuery.isSuccess && (
                 <ResidentConditionMenu
@@ -249,40 +426,14 @@ export const ResidentDetailsScreen: React.FC<ResidentDetailsScreenProps> = ({ is
                 />
               )}
 
-              {canAssignCareTeam && (
+              {canViewCareTeam && (
                 <button
                   type="button"
                   onClick={() => setIsCareTeamModalOpen(true)}
                   className="inline-flex items-center gap-1.5 rounded-full border border-gray-200/90 bg-white px-3.5 py-1.5 text-xs font-semibold text-gray-800 shadow-2xs hover:bg-gray-50 hover:border-gray-300 hover:text-gray-900 hover:shadow-xs transition-all duration-150 cursor-pointer active:scale-[0.98]"
                 >
                   <Users className="h-3.5 w-3.5 text-gray-600" />
-                  <span>Assign Care Team & View</span>
-                </button>
-              )}
-
-              {showBilling && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    resident.unitId
-                      ? navigate(`/admin/billing-management/invoice/${resident.unitId}?tab=invoices`)
-                      : navigate(billingUrl)
-                  }
-                  className="inline-flex items-center gap-1.5 rounded-full border border-gray-200/90 bg-white px-3.5 py-1.5 text-xs font-semibold text-gray-800 shadow-2xs hover:bg-gray-50 hover:border-gray-300 hover:text-gray-900 hover:shadow-xs transition-all duration-150 cursor-pointer active:scale-[0.98]"
-                >
-                  <ReceiptText className="h-3.5 w-3.5 text-gray-600" />
-                  <span>Go to Billing</span>
-                </button>
-              )}
-
-              {canUpdateResident && (
-                <button
-                  type="button"
-                  onClick={() => navigate(editUrl)}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-gray-200/90 bg-white px-3.5 py-1.5 text-xs font-semibold text-gray-800 shadow-2xs hover:bg-gray-50 hover:border-gray-300 hover:text-gray-900 hover:shadow-xs transition-all duration-150 cursor-pointer active:scale-[0.98]"
-                >
-                  <Pencil className="h-3.5 w-3.5 text-gray-600" />
-                  <span>Edit Profile</span>
+                  <span>View Care Team</span>
                 </button>
               )}
             </div>
@@ -332,11 +483,15 @@ export const ResidentDetailsScreen: React.FC<ResidentDetailsScreenProps> = ({ is
             </span>
           </div>
 
-          {/* Primary Diagnosis */}
-          <div className="inline-flex items-center gap-1">
-            <span>Primary Diagnosis:</span>
-            <span className="font-semibold text-[#005390] dark:text-sky-400 capitalize">{primaryDiagnosisDisplay}</span>
-          </div>
+          {/* Primary Diagnosis (residing residents only) */}
+          {resident.isResiding && (
+            <div className="inline-flex items-center gap-1">
+              <span>Primary Diagnosis:</span>
+              <span className="font-semibold text-[#005390] dark:text-sky-400 capitalize">
+                {primaryDiagnosisDisplay}
+              </span>
+            </div>
+          )}
         </div>
       </Card>
 
@@ -345,7 +500,7 @@ export const ResidentDetailsScreen: React.FC<ResidentDetailsScreenProps> = ({ is
         <ResidentMedicalTab
           resident={resident}
           canUpdateResident={medicalAccess.canUpdate}
-          canViewMedical={tabAccess.medical}
+          canViewMedical={tabAccess.medical && resident.isResiding}
           showOverviewTab={tabAccess.personal}
           overviewContent={
             <ResidentPersonalDetailsTab
@@ -354,6 +509,7 @@ export const ResidentDetailsScreen: React.FC<ResidentDetailsScreenProps> = ({ is
               getSlotDisplayName={getSlotDisplayName}
               canUpdateResident={canUpdateResident}
               onAssignFoodPackage={() => navigate(editUrl)}
+              onOpenFamilyMember={(fmId) => navigate(memberUrl(fmId))}
             />
           }
           onAssignCareTask={() => setIsCareTaskModalOpen(true)}
@@ -370,6 +526,7 @@ export const ResidentDetailsScreen: React.FC<ResidentDetailsScreenProps> = ({ is
           open={isCareTaskModalOpen}
           onOpenChange={setIsCareTaskModalOpen}
           initialResidentId={resident.id}
+          lockSubject
           initialPropertyId={resident.locId || (resident as unknown as Record<string, string>).loc_id || null}
         />
       )}

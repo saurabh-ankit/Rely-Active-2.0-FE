@@ -7,7 +7,6 @@ import { CalendarClock } from 'lucide-react'
 
 const ShiftsPage = lazy(() => import('./components/Shifts'))
 const EmployeeDetail = lazy(() => import('./components/Employees/EmployeeDetail'))
-const ResidentAssignment = lazy(() => import('./components/Employees/ResidentAssignment'))
 const DailyShiftManagement = lazy(() => import('./components/Employees/DailyShiftManagement'))
 
 const ShiftRosterPage = () => {
@@ -44,7 +43,7 @@ const ShiftRosterPage = () => {
     if (pathInfo.sub === 'residents' || pathInfo.sub === 'patients') {
       return (
         <Suspense fallback={<PageLoader />}>
-          <ResidentAssignment />
+          <EmployeeDetail openManageResidents />
         </Suspense>
       )
     }

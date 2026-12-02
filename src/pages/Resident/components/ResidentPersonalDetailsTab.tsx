@@ -1,5 +1,4 @@
 import React from 'react'
-import { differenceInYears, format, isValid, parseISO } from 'date-fns'
 import { CreditCard, Home, KeyRound, Mail, Phone, ShieldAlert, User, Users, Utensils } from 'lucide-react'
 import type { ResidentItem } from '@/lib/types'
 import { Button } from '@/components/ui/button'
@@ -7,6 +6,7 @@ import { InfoList, NotAdded, Panel } from '@/components/common/DetailPanel'
 import { cn, getFileUrl } from '@/lib/utils'
 import { unitLocationLabel } from '@/utils/unitLabel'
 import ResidentGuardiansPanel from './ResidentGuardiansPanel'
+import { formatDate, formatDob } from './residentDates'
 
 export interface FnbSubscriptionItem {
   id: string
@@ -45,23 +45,8 @@ export interface ResidentPersonalDetailsTabProps {
   getSlotDisplayName: (slot: string) => string
   canUpdateResident: boolean
   onAssignFoodPackage?: () => void
-}
-
-const parseDate = (value?: string | null) => {
-  if (!value) return null
-  const date = parseISO(value)
-  return isValid(date) ? date : null
-}
-
-/** "11 Nov 1960 (65 yrs)" */
-const formatDob = (value?: string | null) => {
-  const date = parseDate(value)
-  return date ? `${format(date, 'dd MMM yyyy')} (${differenceInYears(new Date(), date)} yrs)` : null
-}
-
-const formatDate = (value?: string | null) => {
-  const date = parseDate(value)
-  return date ? format(date, 'dd MMM yyyy') : null
+  /** Opens a family member's own profile. */
+  onOpenFamilyMember?: (familyMemberId: string) => void
 }
 
 /** "OWNER_OCCUPIED" -> "Owner occupied" */
@@ -75,7 +60,7 @@ const DIET_STYLES: Record<string, string> = {
 }
 
 /** One food plan in a single readable block: name, diet, meals and price. */
-const FoodPlan = ({
+export const FoodPlan = ({
   sub,
   getSlotDisplayName,
   compact = false,
@@ -136,6 +121,7 @@ export const ResidentPersonalDetailsTab: React.FC<ResidentPersonalDetailsTabProp
   getSlotDisplayName,
   canUpdateResident,
   onAssignFoodPackage,
+  onOpenFamilyMember,
 }) => {
   const unit = resident.unit
   const propertyName = resident.property?.property_name || resident.property?.name || null
@@ -265,6 +251,15 @@ export const ResidentPersonalDetailsTab: React.FC<ResidentPersonalDetailsTabProp
                         </div>
                       </div>
                       <div className="flex shrink-0 flex-wrap items-center gap-2 text-xs sm:justify-end">
+                        {fm.id && onOpenFamilyMember && (
+                          <Button
+                            variant="secondary"
+                            className="h-7 rounded-lg px-2.5 text-[11px]"
+                            onClick={() => onOpenFamilyMember(fm.id as string)}
+                          >
+                            View profile
+                          </Button>
+                        )}
                         <span
                           className={cn(
                             'rounded-full border px-2 py-px text-[10px] font-semibold',
@@ -273,7 +268,7 @@ export const ResidentPersonalDetailsTab: React.FC<ResidentPersonalDetailsTabProp
                               : 'border-amber-200 bg-amber-50 text-amber-700',
                           )}
                         >
-                          {livesHere ? 'Residing' : 'Off-site Resident'}
+                          {livesHere ? 'Residing' : 'Off-site'}
                         </span>
                       </div>
                     </div>

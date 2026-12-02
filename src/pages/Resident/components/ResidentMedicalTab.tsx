@@ -23,6 +23,7 @@ import {
 } from '@/hooks/react-query/resident'
 import { useCareTaskAssignmentsQuery } from '@/hooks/react-query/medical'
 import { cn } from '@/lib/utils'
+import { clinicalSubjectId } from '@/lib/clinicalSubject'
 import { MedicationsTab } from './medical/MedicationsTab'
 import { VitalsTab } from './medical/VitalsTab'
 import { CareTaskTab } from './medical/CareTaskTab'
@@ -37,6 +38,11 @@ import { ClinicalErrorBanner } from './medical/ClinicalShared'
 
 export interface ResidentMedicalTabProps {
   resident: ResidentItem
+  /**
+   * Set on a family member's profile: every tab then reads and writes that member's own records.
+   * Unset = the resident's records.
+   */
+  familyMember?: { id: string; isResiding?: boolean } | null
   canUpdateResident: boolean
   canViewMedical?: boolean
   overviewContent?: React.ReactNode
@@ -81,6 +87,7 @@ interface SubTabItemConfig {
 
 export const ResidentMedicalTab: React.FC<ResidentMedicalTabProps> = ({
   resident,
+  familyMember = null,
   canUpdateResident,
   canViewMedical = true,
   overviewContent,
@@ -88,6 +95,8 @@ export const ResidentMedicalTab: React.FC<ResidentMedicalTabProps> = ({
   onAssignCareTask,
 }) => {
   const propertyId = resident.locId || (resident as unknown as Record<string, string>).loc_id || null
+  // Whose records the tabs show: the resident, or one family member (see lib/clinicalSubject).
+  const subjectId = clinicalSubjectId(resident.id, familyMember?.id)
 
   const [searchParams, setSearchParams] = useSearchParams()
   const subtabParam = searchParams.get('subtab') as MedicalSubTab | null
@@ -121,11 +130,12 @@ export const ResidentMedicalTab: React.FC<ResidentMedicalTabProps> = ({
     }
   }, [activeSubTab])
 
-  const clinicalQuery = useResidentClinicalQuery(resident.id, canViewMedical)
-  const labReportsQuery = useResidentLabReportsQuery(resident.id, canViewMedical)
-  const documentsQuery = useResidentDocumentsQuery(resident.id, canViewMedical)
+  const clinicalQuery = useResidentClinicalQuery(subjectId, canViewMedical)
+  const labReportsQuery = useResidentLabReportsQuery(subjectId, canViewMedical)
+  const documentsQuery = useResidentDocumentsQuery(subjectId, canViewMedical)
   const careTasksQuery = useCareTaskAssignmentsQuery({
     residentId: resident.id,
+    familyMemberId: familyMember?.id || 'none',
     propertyId: propertyId,
   })
 
@@ -247,9 +257,14 @@ export const ResidentMedicalTab: React.FC<ResidentMedicalTabProps> = ({
     setSearchParams(nextParams, { replace: true })
   }
 
+  // A tab can disappear (e.g. medical tabs of an off-site person); fall back to the first one shown.
+  const shownSubTab: MedicalSubTab = tabsList.some((t) => t.value === activeSubTab)
+    ? activeSubTab
+    : (tabsList[0]?.value ?? activeSubTab)
+
   // Active tab content renderer
   const renderActiveContent = () => {
-    switch (activeSubTab) {
+    switch (shownSubTab) {
       case 'overview':
         return overviewContent ? <div className="w-full">{overviewContent}</div> : null
       case 'medication':
@@ -257,7 +272,7 @@ export const ResidentMedicalTab: React.FC<ResidentMedicalTabProps> = ({
           <>
             {clinicalError}
             <MedicationsTab
-              residentId={resident.id}
+              residentId={subjectId}
               canUpdateResident={canUpdateResident}
               medications={clinical?.medications ?? []}
               insulin={clinical?.insulin ?? []}
@@ -270,7 +285,7 @@ export const ResidentMedicalTab: React.FC<ResidentMedicalTabProps> = ({
           <>
             {clinicalError}
             <VitalsTab
-              residentId={resident.id}
+              residentId={subjectId}
               canUpdateResident={canUpdateResident}
               vitals={clinical?.vitals ?? []}
               isLoading={isClinicalLoading}
@@ -281,6 +296,8 @@ export const ResidentMedicalTab: React.FC<ResidentMedicalTabProps> = ({
         return (
           <CareTaskTab
             resident={resident}
+            familyMemberId={familyMember?.id ?? null}
+            isResiding={familyMember ? familyMember.isResiding !== false : resident.isResiding}
             propertyId={propertyId}
             canUpdateResident={canUpdateResident}
             onAssignCareTask={onAssignCareTask}
@@ -291,7 +308,7 @@ export const ResidentMedicalTab: React.FC<ResidentMedicalTabProps> = ({
           <>
             {labReportsQuery.isError && <ClinicalErrorBanner message="Failed to load lab reports for this resident." />}
             <LabReportsTab
-              residentId={resident.id}
+              residentId={subjectId}
               canUpdateResident={canUpdateResident}
               reports={labReportsQuery.data ?? []}
               isLoading={labReportsQuery.isLoading}
@@ -303,7 +320,7 @@ export const ResidentMedicalTab: React.FC<ResidentMedicalTabProps> = ({
           <>
             {clinicalError}
             <AllergiesTab
-              residentId={resident.id}
+              residentId={subjectId}
               canUpdateResident={canUpdateResident}
               allergies={clinical?.allergies ?? []}
               isLoading={isClinicalLoading}
@@ -315,7 +332,7 @@ export const ResidentMedicalTab: React.FC<ResidentMedicalTabProps> = ({
           <>
             {clinicalError}
             <FluidBalanceTab
-              residentId={resident.id}
+              residentId={subjectId}
               canUpdateResident={canUpdateResident}
               fluidBalances={clinical?.fluidBalances ?? []}
               isLoading={isClinicalLoading}
@@ -327,7 +344,7 @@ export const ResidentMedicalTab: React.FC<ResidentMedicalTabProps> = ({
           <>
             {clinicalError}
             <IncidentsTab
-              residentId={resident.id}
+              residentId={subjectId}
               canUpdateResident={canUpdateResident}
               incidents={clinical?.incidents ?? []}
               isLoading={isClinicalLoading}
@@ -335,7 +352,7 @@ export const ResidentMedicalTab: React.FC<ResidentMedicalTabProps> = ({
           </>
         )
       case 'timeline':
-        return <TimelineTab residentId={resident.id} minDate={resident.moveInDate} />
+        return <TimelineTab residentId={subjectId} minDate={resident.moveInDate} />
       case 'doctor-suggestions':
         return (
           <>
@@ -344,10 +361,15 @@ export const ResidentMedicalTab: React.FC<ResidentMedicalTabProps> = ({
           </>
         )
       case 'documents':
-        return <DocumentsTab residentId={resident.id} canUpdateResident={canUpdateResident} />
+        return <DocumentsTab residentId={subjectId} canUpdateResident={canUpdateResident} />
       default:
         return null
     }
+  }
+
+  // Overview only (no medical tabs): no tab navigation, just the overview.
+  if (tabsList.length === 1 && shownSubTab === 'overview') {
+    return <div className="w-full">{overviewContent}</div>
   }
 
   return (
@@ -359,7 +381,7 @@ export const ResidentMedicalTab: React.FC<ResidentMedicalTabProps> = ({
           className="flex items-center gap-1 overflow-x-auto shadow-[inset_0_-1px_0_0_#e2e8f0] dark:shadow-[inset_0_-1px_0_0_#334155] no-scrollbar scroll-smooth touch-pan-x"
         >
           {tabsList.map((tab) => {
-            const isActive = activeSubTab === tab.value
+            const isActive = shownSubTab === tab.value
             const Icon = tab.icon
             const count = tab.count
             return (
@@ -405,7 +427,7 @@ export const ResidentMedicalTab: React.FC<ResidentMedicalTabProps> = ({
           {/* Navigation Tabs List */}
           <nav className="flex-1 overflow-y-auto space-y-1.5 pr-1 scrollbar-thin">
             {tabsList.map((tab) => {
-              const isActive = activeSubTab === tab.value
+              const isActive = shownSubTab === tab.value
               const Icon = tab.icon
               const count = tab.count
 

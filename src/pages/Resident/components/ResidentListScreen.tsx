@@ -1,11 +1,23 @@
 import { Input } from '@/components/ui/input'
-import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Building2, Edit, Home, MoreVertical, Search, Trash2, UserCheck, UserPlus } from 'lucide-react'
+import {
+  Building2,
+  ChevronDown,
+  ChevronRight,
+  Edit,
+  Home,
+  ReceiptText,
+  Search,
+  UserCheck,
+  UserPlus,
+} from 'lucide-react'
 import type { Property, ResidentItem } from '@/lib/types'
 import { getPropertiesAPI } from '@/lib/services/propertyService'
 import { residentService } from '@/lib/services/residentService'
 import { useLocationContext } from '@/hooks/useLocation'
+import { useResourceAccess } from '@/hooks/useResourceAccess'
+import { RESOURCE } from '@/lib/permissions/resourceKeys'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -19,7 +31,6 @@ import {
   PaginationNext,
   PaginationPrevious,
 } from '@/components/ui/pagination'
-import { notifyError, notifySuccess } from '@/utils/toast'
 import { cn, getFileUrl } from '@/lib/utils'
 import { floorLabel as floorText } from '@/utils/unitLabel'
 
@@ -37,29 +48,402 @@ interface FlatGroup {
   allOccupants: ResidentItem[]
 }
 
-const LIVING_BADGES = {
-  here: { label: 'Residing', className: 'border-emerald-200 bg-emerald-50 text-emerald-700', dot: 'bg-emerald-500' },
-  elsewhere: {
-    label: 'Off-site Resident',
-    className: 'border-amber-200 bg-amber-50 text-amber-700',
-    dot: 'bg-amber-500',
-  },
-  not: { label: 'Off-site Resident', className: 'border-amber-200 bg-amber-50 text-amber-700', dot: 'bg-amber-500' },
+const CHIP = {
+  owner: 'border-blue-200 bg-blue-50 text-blue-700',
+  tenant: 'border-purple-200 bg-purple-50 text-purple-700',
+  family: 'border-violet-200 bg-violet-50 text-violet-700',
+  muted: 'border-gray-200 bg-white text-gray-500 dark:border-gray-700 dark:bg-transparent dark:text-gray-400',
 } as const
 
-/** Whether a person actually lives in the flat. */
-const LivingBadge = ({ status }: { status: keyof typeof LIVING_BADGES }) => {
-  const badge = LIVING_BADGES[status]
-  return (
-    <span
+type FamilyMember = NonNullable<ResidentItem['familyMembers']>[number]
+
+const personName = (p: { firstName: string; lastName?: string | null }) => `${p.firstName} ${p.lastName || ''}`.trim()
+/** Family members live in the flat unless explicitly marked otherwise. */
+const fmResides = (fm: FamilyMember) => fm.isResiding !== false
+const typeLabel = (r: ResidentItem) => (r.residentType === 'TENANT' ? 'Tenant' : 'Owner')
+
+const ResidingBadge = () => (
+  <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700">
+    <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+    Residing
+  </span>
+)
+
+interface PersonRowProps {
+  name: string
+  photoUrl?: string | null
+  chip: { label: string; className: string }
+  subline?: string | null
+  phone?: string | null
+  rent?: React.ReactNode
+  residing?: boolean
+  /** Off-site people: smaller, grey row. */
+  muted?: boolean
+  /** Off-site family member: indented under the off-site list. */
+  nested?: boolean
+  /** Residing family member, drawn as a branch of the resident above ('last' closes the branch). */
+  branch?: 'mid' | 'last'
+  /** Resident with residing family below: starts the branch line under the avatar. */
+  hasBranches?: boolean
+  /** Missing when the viewer may not open profiles. */
+  onOpen?: () => void
+}
+
+/** Branch lines sit under the centre of the resident's avatar (px-4 gutter + half of the 40px avatar). */
+const BRANCH_X = 'left-[35px]'
+const BRANCH_LINE = 'pointer-events-none absolute hidden border-gray-300 md:block dark:border-gray-600'
+
+/** One person in a flat — residents and family members share the same layout. */
+const PersonRow = ({
+  name,
+  photoUrl,
+  chip,
+  subline,
+  phone,
+  rent,
+  residing,
+  muted,
+  nested,
+  branch,
+  hasBranches,
+  onOpen,
+}: PersonRowProps) => (
+  <div
+    className={cn(
+      'relative flex flex-col gap-2 px-4 transition-colors hover:bg-[#005390]/[0.03] md:flex-row md:items-center',
+      muted ? 'py-2.5' : 'py-3.5',
+    )}
+  >
+    {hasBranches && <span className={cn(BRANCH_LINE, BRANCH_X, 'top-[calc(50%+20px)] bottom-0 border-l-2')} />}
+    {branch && (
+      <>
+        <span className={cn(BRANCH_LINE, BRANCH_X, 'top-0 h-1/2 w-5 rounded-bl-xl border-b-2 border-l-2')} />
+        {branch === 'mid' && <span className={cn(BRANCH_LINE, BRANCH_X, 'top-1/2 bottom-0 border-l-2')} />}
+      </>
+    )}
+    <div
       className={cn(
-        'inline-flex w-32 items-center justify-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold',
-        badge.className,
+        'flex min-w-0 items-center justify-between gap-2 md:flex-1',
+        nested && 'ml-6 border-l-2 border-gray-200 pl-3 dark:border-gray-700',
+        branch && 'ml-6 border-l-2 border-violet-200 pl-3 md:ml-10 md:border-l-0 md:pl-0 dark:border-violet-900',
       )}
     >
-      <span className={cn('h-1.5 w-1.5 rounded-full', badge.dot)} />
-      {badge.label}
-    </span>
+      <button
+        type="button"
+        onClick={onOpen}
+        disabled={!onOpen}
+        className="group flex min-w-0 flex-1 cursor-pointer items-center gap-3 text-left disabled:cursor-default"
+        title="View profile"
+      >
+        <div
+          className={cn(
+            'flex shrink-0 items-center justify-center overflow-hidden rounded-full font-bold',
+            muted
+              ? 'h-8 w-8 bg-gray-100 text-xs text-gray-500 dark:bg-gray-800'
+              : branch
+                ? 'h-9 w-9 bg-violet-100 text-sm text-violet-700 ring-2 ring-white dark:bg-violet-950 dark:ring-slate-900'
+                : 'h-10 w-10 bg-[#005390]/10 text-sm text-[#005390]',
+          )}
+        >
+          {photoUrl ? (
+            <img src={getFileUrl(photoUrl)} alt={name} className="h-full w-full object-cover" />
+          ) : (
+            name[0]?.toUpperCase()
+          )}
+        </div>
+        <div className="min-w-0">
+          <p
+            className={cn(
+              'flex flex-wrap items-center gap-2 font-semibold group-hover:text-[#005390]',
+              muted ? 'text-sm text-gray-600 dark:text-gray-300' : 'text-[15px] text-gray-900 dark:text-white',
+            )}
+          >
+            {name}
+            <span
+              className={cn('rounded-full border px-2.5 py-0.5 text-[11px] font-semibold capitalize', chip.className)}
+            >
+              {chip.label}
+            </span>
+          </p>
+          {subline && <p className="truncate text-[13px] text-gray-500">{subline}</p>}
+        </div>
+      </button>
+    </div>
+
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pl-12 text-sm md:pl-0">
+      <span className="w-28">{residing && <ResidingBadge />}</span>
+      <span className={cn('w-32', muted ? 'text-gray-500' : 'text-gray-700 dark:text-gray-300')}>{phone || '—'}</span>
+      <span className="w-40">{rent}</span>
+    </div>
+  </div>
+)
+
+interface FlatCardProps {
+  flat: FlatGroup
+  isGlobalMode: boolean
+  offsiteOpen: boolean
+  onToggleOffsite: () => void
+  canView: boolean
+  canUpdate: boolean
+  canViewBilling: boolean
+  onOpenResident: (residentId: string) => void
+  onOpenMember: (residentId: string, familyMemberId: string) => void
+  onEditHousehold: (residentId: string) => void
+  onOpenBilling: (unitId: string) => void
+}
+
+/**
+ * One flat: residing people in full, off-site people folded into a single
+ * small line. Editing happens per household (owner's or tenant's) from the header.
+ */
+const FlatCard = ({
+  flat,
+  isGlobalMode,
+  offsiteOpen,
+  onToggleOffsite,
+  canView,
+  canUpdate,
+  canViewBilling,
+  onOpenResident,
+  onOpenMember,
+  onEditHousehold,
+  onOpenBilling,
+}: FlatCardProps) => {
+  const households = flat.allOccupants
+  const livingCount = households.reduce(
+    (n, h) => n + (h.isResiding ? 1 : 0) + (h.familyMembers || []).filter(fmResides).length,
+    0,
+  )
+
+  const residingBlocks = households
+    .map((head) => ({ head, family: (head.familyMembers || []).filter(fmResides) }))
+    .filter((b) => b.head.isResiding || b.family.length > 0)
+
+  const offsite: Array<{
+    key: string
+    name: string
+    photoUrl?: string | null
+    chip: string
+    phone?: string | null
+    head: ResidentItem
+    isHead: boolean
+    memberId?: string
+  }> = []
+  households.forEach((head) => {
+    if (!head.isResiding) {
+      offsite.push({
+        key: head.id,
+        name: personName(head),
+        photoUrl: head.photoUrl,
+        chip: typeLabel(head),
+        phone: head.phone,
+        head,
+        isHead: true,
+      })
+    }
+    ;(head.familyMembers || []).forEach((fm, i) => {
+      if (!fmResides(fm)) {
+        offsite.push({
+          key: fm.id || `${head.id}-${i}`,
+          name: personName(fm),
+          photoUrl: fm.photoUrl,
+          chip: fm.relation || 'Family',
+          phone: fm.phone,
+          head,
+          isHead: false,
+          memberId: fm.id,
+        })
+      }
+    })
+  })
+
+  const rentCell = (head: ResidentItem) =>
+    head.residentType === 'TENANT' ? (
+      <>
+        <span className="font-semibold text-gray-900 dark:text-white">
+          {head.rentAmount != null ? `₹${Number(head.rentAmount).toLocaleString('en-IN')}/mo` : 'Rent not set'}
+        </span>
+        <span className="block text-xs text-gray-500">
+          {head.payRentToCompany ? 'Paid via company' : 'Paid to owner'}
+        </span>
+      </>
+    ) : null
+
+  const headerButtonClass =
+    'inline-flex h-9 cursor-pointer items-center gap-2 rounded-lg border px-3.5 text-sm font-semibold shadow-2xs transition-colors active:scale-[0.98]'
+  const billingButtonClass = cn(
+    headerButtonClass,
+    'border-gray-200 bg-white text-gray-700 hover:border-gray-300 hover:bg-gray-50 dark:border-gray-700 dark:bg-slate-900 dark:text-gray-200 dark:hover:bg-slate-800',
+  )
+  const editButtonClass = cn(
+    headerButtonClass,
+    'border-[#005390]/25 bg-[#005390]/5 text-[#005390] hover:border-[#005390]/50 hover:bg-[#005390]/10 dark:text-sky-300',
+  )
+  // Billing is per flat; only flats someone lives in have invoices.
+  const showBilling = canViewBilling && livingCount > 0 && flat.unitId !== 'UNASSIGNED'
+
+  const EntityIcon = flat.entityType === 'apartment' ? Building2 : Home
+
+  return (
+    <Card className="gap-0 overflow-hidden rounded-2xl border-gray-100 bg-white shadow-2xs dark:border-gray-800 dark:bg-slate-900">
+      {/* Flat header */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 bg-gray-50/70 px-4 py-3.5 dark:border-gray-800 dark:bg-slate-800/50">
+        <div className="flex items-center gap-3">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#005390]/10 text-[#005390]">
+            <EntityIcon className="h-5 w-5" />
+          </div>
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-base font-bold text-gray-900 dark:text-white">{flat.unitNumber}</h3>
+              {flat.entityName && (
+                <span className="rounded-full border border-[#005390]/20 bg-[#005390]/5 px-2.5 py-0.5 text-[11px] font-semibold text-[#005390]">
+                  {flat.entityName}
+                </span>
+              )}
+            </div>
+            {(flat.floorLabel || isGlobalMode) && (
+              <p className="text-xs text-gray-500">
+                {[flat.floorLabel, isGlobalMode ? flat.propertyName : null].filter(Boolean).join(' · ')}
+              </p>
+            )}
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="rounded-full border border-gray-200 bg-white px-3 py-1 text-xs font-semibold text-gray-600 dark:border-gray-700 dark:bg-slate-900 dark:text-gray-300">
+            {livingCount} residing
+          </span>
+          {showBilling && (
+            <button type="button" onClick={() => onOpenBilling(flat.unitId)} className={billingButtonClass}>
+              <ReceiptText className="h-4 w-4" />
+              Billing
+            </button>
+          )}
+          {canUpdate &&
+            households.length > 0 &&
+            (households.length === 1 ? (
+              <button type="button" onClick={() => onEditHousehold(households[0].id)} className={editButtonClass}>
+                <Edit className="h-4 w-4" />
+                Edit flat
+              </button>
+            ) : (
+              <DropdownMenu>
+                <DropdownMenuTrigger className={editButtonClass} aria-label={`Edit flat ${flat.unitNumber}`}>
+                  <Edit className="h-4 w-4" />
+                  Edit flat
+                  <ChevronDown className="h-4 w-4" />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-64 rounded-xl p-1 shadow-xl">
+                  {households.map((h) => {
+                    const familyCount = (h.familyMembers || []).length
+                    return (
+                      <DropdownMenuItem
+                        key={h.id}
+                        onClick={() => onEditHousehold(h.id)}
+                        className="flex cursor-pointer items-start gap-2 rounded-lg px-2.5 py-2"
+                      >
+                        <Edit className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#005390]" />
+                        <span className="min-w-0">
+                          <span className="block text-xs font-semibold">
+                            Edit {typeLabel(h).toLowerCase()} household
+                          </span>
+                          <span className="block truncate text-[11px] text-gray-500">
+                            {personName(h)} + {familyCount} family
+                            {h.isResiding ? '' : ' · off-site'}
+                          </span>
+                        </span>
+                      </DropdownMenuItem>
+                    )
+                  })}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            ))}
+        </div>
+      </div>
+
+      {/* Residing people: each resident with their family underneath */}
+      {residingBlocks.length > 0 && (
+        <ul className="divide-y divide-gray-100 dark:divide-gray-800">
+          {residingBlocks.map(({ head, family }) => (
+            <li key={head.id} className="pb-1">
+              {head.isResiding ? (
+                <PersonRow
+                  name={personName(head)}
+                  photoUrl={head.photoUrl}
+                  chip={{
+                    label: typeLabel(head),
+                    className: head.residentType === 'TENANT' ? CHIP.tenant : CHIP.owner,
+                  }}
+                  subline={head.email}
+                  phone={head.phone}
+                  rent={rentCell(head)}
+                  residing
+                  hasBranches={family.length > 0}
+                  onOpen={!canView ? undefined : () => onOpenResident(head.id)}
+                />
+              ) : (
+                <p className="px-4 pt-3 pb-1 text-xs text-gray-500">
+                  Family of <span className="font-semibold">{personName(head)}</span> (off-site{' '}
+                  {typeLabel(head).toLowerCase()})
+                </p>
+              )}
+              {family.map((fm, i) => (
+                <PersonRow
+                  key={fm.id || `${head.id}-${i}`}
+                  name={personName(fm)}
+                  photoUrl={fm.photoUrl}
+                  chip={{ label: fm.relation || 'Family', className: CHIP.family }}
+                  subline={fm.email}
+                  phone={fm.phone}
+                  residing
+                  branch={head.isResiding ? (i === family.length - 1 ? 'last' : 'mid') : undefined}
+                  nested={!head.isResiding}
+                  onOpen={!canView ? undefined : () => (fm.id ? onOpenMember(head.id, fm.id) : onOpenResident(head.id))}
+                />
+              ))}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {/* Off-site people: one small line, expandable */}
+      {offsite.length > 0 && (
+        <div className={cn(residingBlocks.length > 0 && 'border-t border-gray-100 dark:border-gray-800')}>
+          <button
+            type="button"
+            onClick={onToggleOffsite}
+            aria-expanded={offsiteOpen}
+            className="flex w-full cursor-pointer items-center gap-1.5 px-4 py-2.5 text-left text-xs text-gray-500 transition-colors hover:text-gray-700 dark:hover:text-gray-300"
+          >
+            <ChevronRight className={cn('h-3.5 w-3.5 shrink-0 transition-transform', offsiteOpen && 'rotate-90')} />
+            <span className="shrink-0 font-semibold">+{offsite.length} off-site</span>
+            {!offsiteOpen && (
+              <span className="truncate">· {offsite.map((p) => `${p.name} (${p.chip})`).join(', ')}</span>
+            )}
+          </button>
+          {offsiteOpen && (
+            <ul className="divide-y divide-gray-50 bg-gray-50/40 pb-1 dark:divide-gray-800/60 dark:bg-slate-800/20">
+              {offsite.map((p) => (
+                <li key={p.key}>
+                  <PersonRow
+                    name={p.name}
+                    photoUrl={p.photoUrl}
+                    chip={{ label: p.chip, className: CHIP.muted }}
+                    phone={p.phone}
+                    muted
+                    nested={!p.isHead}
+                    onOpen={
+                      !canView
+                        ? undefined
+                        : () => (p.memberId ? onOpenMember(p.head.id, p.memberId) : onOpenResident(p.head.id))
+                    }
+                  />
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </Card>
   )
 }
 
@@ -72,8 +456,8 @@ export const ResidentListScreen: React.FC<ResidentListScreenProps> = ({ isGlobal
   const { selectedLocationId, hasResourcePermission } = useLocationContext()
   const canCreateResident = hasResourcePermission('RESIDENT', 'create')
   const canUpdateResident = hasResourcePermission('RESIDENT', 'update')
-  const canDeleteResident = hasResourcePermission('RESIDENT', 'delete')
   const canViewResident = hasResourcePermission('RESIDENT', 'view')
+  const canViewBilling = useResourceAccess(RESOURCE.BILLING).canView
 
   const [residents, setResidents] = useState<ResidentItem[]>([])
   const [properties, setProperties] = useState<Property[]>([])
@@ -85,6 +469,8 @@ export const ResidentListScreen: React.FC<ResidentListScreenProps> = ({ isGlobal
   const [debouncedSearchTerm, setDebouncedSearchTerm] = useState<string>('')
   const [filterType, setFilterType] = useState<string>('ALL')
   const [filterResiding, setFilterResiding] = useState<string>('ALL')
+  /** Flats whose off-site line the user toggled (inverted while the Off-site filter is on). */
+  const [openOffsite, setOpenOffsite] = useState<Set<string>>(new Set())
 
   // Pagination State — one page holds whole flats
   const [currentPage, setCurrentPage] = useState<number>(0)
@@ -108,26 +494,6 @@ export const ResidentListScreen: React.FC<ResidentListScreenProps> = ({ isGlobal
 
     return () => clearTimeout(timer)
   }, [searchInput])
-
-  // Fetch residents from Backend API with location, BE search, and type filters
-  const loadPropertyData = useCallback(async (locId?: string, search?: string, type?: string, residing?: string) => {
-    setIsLoading(true)
-    setError(null)
-    try {
-      const resList = await residentService.getResidents({
-        locId: locId && locId !== 'ALL' ? locId : undefined,
-        search: search && search.trim() ? search.trim() : undefined,
-        residentType: type !== 'ALL' ? type : undefined,
-        isResiding: residing !== 'ALL' ? residing : undefined,
-      })
-      setResidents(resList)
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Failed to load resident records'
-      setError(msg)
-    } finally {
-      setIsLoading(false)
-    }
-  }, [])
 
   // Trigger BE load on location, debounced search, or filter changes
   useEffect(() => {
@@ -169,20 +535,6 @@ export const ResidentListScreen: React.FC<ResidentListScreenProps> = ({ isGlobal
       isCancelled = true
     }
   }, [isGlobalMode, selectedPropertyId, selectedLocationId, debouncedSearchTerm, filterType, filterResiding])
-
-  const handleDelete = async (id: string, name: string) => {
-    if (!window.confirm(`Are you sure you want to remove resident "${name}"?`)) return
-
-    try {
-      await residentService.deleteResident(id)
-      notifySuccess('Resident Removed', `Resident "${name}" removed successfully.`)
-      const targetLoc = isGlobalMode ? selectedPropertyId : selectedLocationId
-      void loadPropertyData(targetLoc || undefined, debouncedSearchTerm, filterType, filterResiding)
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Failed to delete resident'
-      notifyError('Delete Failed', msg)
-    }
-  }
 
   // Group residents by Flat / Unit
   const groupedFlats = useMemo(() => {
@@ -266,10 +618,12 @@ export const ResidentListScreen: React.FC<ResidentListScreenProps> = ({ isGlobal
     return orderedFlats.slice(start, start + pageSize)
   }, [orderedFlats, activePage, pageSize])
 
-  const goToResident = (residentId: string) =>
-    navigate(
-      isGlobalMode ? `/global-settings/residents/details/${residentId}` : `/admin/residents/details/${residentId}`,
-    )
+  const goToEditHousehold = (residentId: string) =>
+    navigate(isGlobalMode ? `/global-settings/residents/edit/${residentId}` : `/admin/residents/edit/${residentId}`)
+
+  const residentPath = (residentId: string) =>
+    isGlobalMode ? `/global-settings/residents/details/${residentId}` : `/admin/residents/details/${residentId}`
+  const goToResident = (residentId: string) => navigate(residentPath(residentId))
 
   // Filter Controls Bar
   const filterControls = (
@@ -341,7 +695,7 @@ export const ResidentListScreen: React.FC<ResidentListScreenProps> = ({ isGlobal
         <SelectContent>
           <SelectItem value="ALL">Everyone</SelectItem>
           <SelectItem value="RESIDING">Residing</SelectItem>
-          <SelectItem value="OFFSITE">Off-site Resident</SelectItem>
+          <SelectItem value="OFFSITE">Off-site</SelectItem>
         </SelectContent>
       </Select>
     </div>
@@ -405,257 +759,29 @@ export const ResidentListScreen: React.FC<ResidentListScreenProps> = ({ isGlobal
               No residents found.
             </Card>
           ) : (
-            paginatedFlats.map((flat) => {
-              const livingCount = flat.allOccupants.reduce(
-                (n, occ) =>
-                  n +
-                  (occ.isResiding ? 1 : 0) +
-                  (occ.familyMembers || []).filter((fm) => fm.isResiding !== false).length,
-                0,
-              )
-              return (
-                <Card
-                  key={flat.unitId}
-                  className="gap-0 overflow-hidden rounded-2xl border-gray-100 bg-white shadow-2xs dark:border-gray-800 dark:bg-slate-900"
-                >
-                  {/* Flat header */}
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 bg-gray-50/70 px-4 py-3 dark:border-gray-800 dark:bg-slate-800/50">
-                    <div className="flex items-center gap-3">
-                      {(() => {
-                        const EntityIcon = flat.entityType === 'apartment' ? Building2 : Home
-                        return (
-                          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#005390]/10 text-[#005390]">
-                            <EntityIcon className="h-4 w-4" />
-                          </div>
-                        )
-                      })()}
-                      <div>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <h3 className="text-sm font-bold text-gray-900 dark:text-white">{flat.unitNumber}</h3>
-                          {flat.entityName && (
-                            <span className="rounded-full border border-[#005390]/20 bg-[#005390]/5 px-2 py-px text-[10px] font-semibold text-[#005390]">
-                              {flat.entityName}
-                            </span>
-                          )}
-                        </div>
-                        {(flat.floorLabel || isGlobalMode) && (
-                          <p className="text-[11px] text-gray-500">
-                            {[flat.floorLabel, isGlobalMode ? flat.propertyName : null].filter(Boolean).join(' · ')}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                    <span className="rounded-full border border-gray-200 bg-white px-2.5 py-0.5 text-[11px] font-semibold text-gray-600">
-                      {livingCount} residing
-                    </span>
-                  </div>
-
-                  {/* People: each resident, with their family indented underneath */}
-                  <ul className="divide-y divide-gray-100 dark:divide-gray-800">
-                    {flat.allOccupants.map((occ) => {
-                      const fullName = `${occ.firstName} ${occ.lastName || ''}`.trim()
-                      const family = occ.familyMembers || []
-                      const isTenant = occ.residentType === 'TENANT'
-                      return (
-                        <li key={occ.id}>
-                          <div className="flex flex-col gap-2 px-4 py-3 transition-colors hover:bg-[#005390]/[0.03] md:flex-row md:items-center">
-                            <div className="flex items-center justify-between gap-2 min-w-0 md:flex-1">
-                              <Button
-                                variant="ghost"
-                                type="button"
-                                onClick={() => goToResident(occ.id)}
-                                className="group flex min-w-0 flex-1 cursor-pointer items-center gap-3 text-left p-0 h-auto font-normal hover:bg-transparent justify-start"
-                                title="View profile"
-                              >
-                                <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#005390]/10 text-xs font-bold text-[#005390]">
-                                  {occ.photoUrl ? (
-                                    <img
-                                      src={getFileUrl(occ.photoUrl)}
-                                      alt={fullName}
-                                      className="h-full w-full object-cover"
-                                    />
-                                  ) : (
-                                    occ.firstName[0]?.toUpperCase()
-                                  )}
-                                </div>
-                                <div className="min-w-0">
-                                  <p className="flex flex-wrap items-center gap-1.5 text-sm font-semibold text-gray-900 group-hover:text-[#005390] dark:text-white">
-                                    {fullName}
-                                    <span
-                                      className={cn(
-                                        'rounded-full border px-2 py-px text-[10px] font-semibold',
-                                        isTenant
-                                          ? 'border-purple-200 bg-purple-50 text-purple-700'
-                                          : 'border-blue-200 bg-blue-50 text-blue-700',
-                                      )}
-                                    >
-                                      {isTenant ? 'Tenant' : 'Owner'}
-                                    </span>
-                                  </p>
-                                  {occ.email && <p className="truncate text-xs text-gray-500">{occ.email}</p>}
-                                </div>
-                              </Button>
-
-                              <div className="md:hidden shrink-0">
-                                <DropdownMenu>
-                                  <DropdownMenuTrigger
-                                    className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-gray-500 transition-colors hover:bg-gray-100 hover:text-[#005390] dark:hover:bg-gray-800"
-                                    title="Actions"
-                                    aria-label={`Actions for ${fullName}`}
-                                  >
-                                    <MoreVertical className="h-4 w-4" />
-                                  </DropdownMenuTrigger>
-                                  <DropdownMenuContent align="end" className="w-44 rounded-xl p-1 shadow-xl">
-                                    {canViewResident && (
-                                      <DropdownMenuItem
-                                        onClick={() => goToResident(occ.id)}
-                                        className="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-semibold"
-                                      >
-                                        <UserCheck className="h-3.5 w-3.5 text-[#005390]" />
-                                        View Profile
-                                      </DropdownMenuItem>
-                                    )}
-                                    {canUpdateResident && (
-                                      <DropdownMenuItem
-                                        onClick={() =>
-                                          navigate(
-                                            isGlobalMode
-                                              ? `/global-settings/residents/edit/${occ.id}`
-                                              : `/admin/residents/edit/${occ.id}`,
-                                          )
-                                        }
-                                        className="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-semibold"
-                                      >
-                                        <Edit className="h-3.5 w-3.5 text-[#005390]" />
-                                        Edit Profile
-                                      </DropdownMenuItem>
-                                    )}
-                                    {canDeleteResident && (
-                                      <DropdownMenuItem
-                                        onClick={() => handleDelete(occ.id, fullName)}
-                                        className="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-rose-600 hover:bg-rose-50"
-                                      >
-                                        <Trash2 className="h-3.5 w-3.5" />
-                                        Remove
-                                      </DropdownMenuItem>
-                                    )}
-                                  </DropdownMenuContent>
-                                </DropdownMenu>
-                              </div>
-                            </div>
-
-                            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pl-12 text-xs md:pl-0">
-                              <LivingBadge status={occ.isResiding ? 'here' : 'elsewhere'} />
-                              <span className="w-28 text-gray-700 dark:text-gray-300">{occ.phone || '—'}</span>
-                              <span className="w-36">
-                                {isTenant ? (
-                                  <>
-                                    <span className="font-semibold text-gray-900 dark:text-white">
-                                      {occ.rentAmount != null
-                                        ? `₹${Number(occ.rentAmount).toLocaleString('en-IN')}/mo`
-                                        : 'Rent not set'}
-                                    </span>
-                                    <span className="block text-[10px] text-gray-500">
-                                      {occ.payRentToCompany ? 'Paid via company' : 'Paid to owner'}
-                                    </span>
-                                  </>
-                                ) : null}
-                              </span>
-                              <div className="hidden md:block shrink-0">
-                                <DropdownMenu>
-                                  <DropdownMenuTrigger
-                                    className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-gray-500 transition-colors hover:bg-gray-100 hover:text-[#005390] dark:hover:bg-gray-800"
-                                    title="Actions"
-                                    aria-label={`Actions for ${fullName}`}
-                                  >
-                                    <MoreVertical className="h-4 w-4" />
-                                  </DropdownMenuTrigger>
-                                  <DropdownMenuContent align="end" className="w-44 rounded-xl p-1 shadow-xl">
-                                    {canViewResident && (
-                                      <DropdownMenuItem
-                                        onClick={() => goToResident(occ.id)}
-                                        className="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-semibold"
-                                      >
-                                        <UserCheck className="h-3.5 w-3.5 text-[#005390]" />
-                                        View Profile
-                                      </DropdownMenuItem>
-                                    )}
-                                    {canUpdateResident && (
-                                      <DropdownMenuItem
-                                        onClick={() =>
-                                          navigate(
-                                            isGlobalMode
-                                              ? `/global-settings/residents/edit/${occ.id}`
-                                              : `/admin/residents/edit/${occ.id}`,
-                                          )
-                                        }
-                                        className="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-semibold"
-                                      >
-                                        <Edit className="h-3.5 w-3.5 text-[#005390]" />
-                                        Edit Profile
-                                      </DropdownMenuItem>
-                                    )}
-                                    {canDeleteResident && (
-                                      <DropdownMenuItem
-                                        onClick={() => handleDelete(occ.id, fullName)}
-                                        className="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-rose-600 hover:bg-rose-50"
-                                      >
-                                        <Trash2 className="h-3.5 w-3.5" />
-                                        Remove
-                                      </DropdownMenuItem>
-                                    )}
-                                  </DropdownMenuContent>
-                                </DropdownMenu>
-                              </div>
-                            </div>
-                          </div>
-
-                          {family.length > 0 && (
-                            <ul className="border-t border-dashed border-gray-100 bg-slate-50/50 dark:border-gray-800 dark:bg-slate-800/20">
-                              {family.map((fm, fmIndex) => {
-                                const fmName = `${fm.firstName} ${fm.lastName || ''}`.trim()
-                                return (
-                                  <li
-                                    key={fm.id || `${occ.id}-${fmIndex}`}
-                                    className="flex flex-col gap-1.5 py-2 pl-10 pr-4 md:flex-row md:items-center"
-                                  >
-                                    <div className="flex min-w-0 flex-1 items-center gap-3 border-l-2 border-gray-200 pl-3 dark:border-gray-700">
-                                      <div className="flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-full bg-violet-100 text-[11px] font-bold text-violet-700">
-                                        {fm.photoUrl ? (
-                                          <img
-                                            src={getFileUrl(fm.photoUrl)}
-                                            alt={fmName}
-                                            className="h-full w-full object-cover"
-                                          />
-                                        ) : (
-                                          fm.firstName[0]?.toUpperCase()
-                                        )}
-                                      </div>
-                                      <p className="flex flex-wrap items-center gap-1.5 text-xs font-semibold text-gray-800 dark:text-gray-100">
-                                        {fmName}
-                                        <span className="rounded-full border border-violet-200 bg-violet-50 px-2 py-px text-[10px] font-semibold capitalize text-violet-700">
-                                          {fm.relation || 'Family'}
-                                        </span>
-                                      </p>
-                                    </div>
-                                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pl-10 text-xs md:pl-0">
-                                      <LivingBadge status={fm.isResiding === false ? 'not' : 'here'} />
-                                      <span className="w-28 text-gray-600 dark:text-gray-300">{fm.phone || '—'}</span>
-                                      <span className="w-36" />
-                                      <span className="w-8" />
-                                    </div>
-                                  </li>
-                                )
-                              })}
-                            </ul>
-                          )}
-                        </li>
-                      )
-                    })}
-                  </ul>
-                </Card>
-              )
-            })
+            paginatedFlats.map((flat) => (
+              <FlatCard
+                key={flat.unitId}
+                flat={flat}
+                isGlobalMode={isGlobalMode}
+                offsiteOpen={openOffsite.has(flat.unitId) !== (filterResiding === 'OFFSITE')}
+                onToggleOffsite={() =>
+                  setOpenOffsite((prev) => {
+                    const next = new Set(prev)
+                    if (next.has(flat.unitId)) next.delete(flat.unitId)
+                    else next.add(flat.unitId)
+                    return next
+                  })
+                }
+                canView={canViewResident}
+                canUpdate={canUpdateResident}
+                canViewBilling={canViewBilling}
+                onOpenResident={goToResident}
+                onOpenMember={(residentId, memberId) => navigate(`${residentPath(residentId)}/member/${memberId}`)}
+                onEditHousehold={goToEditHousehold}
+                onOpenBilling={(unitId) => navigate(`/admin/billing-management/invoice/${unitId}?tab=invoices`)}
+              />
+            ))
           )}
           {/* Pagination Footer */}
           {totalGroups > 0 && (

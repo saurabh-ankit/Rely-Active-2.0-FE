@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Info, MapPin, Pencil } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -10,12 +10,12 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { useDepartmentsQuery } from '@/hooks/react-query/rbac'
-import { useListAreas, useListShifts, useUpdateEmployeeShift } from '@/hooks/react-query/roster'
+import { useListAreas, useListEmployeeShifts, useListShifts, useUpdateEmployeeShift } from '@/hooks/react-query/roster'
+import RosterPlacePicker, { type PlaceSelection } from './RosterPlacePicker'
 import { useUsersQuery } from '@/hooks/react-query/user'
 import { getPropertyByIdAPI } from '@/lib/services/propertyService'
 import type { EmployeeShiftAssignment, ShiftV2, WeekDay } from '@/lib/services/rosterService'
 import { useLocationStore } from '@/lib/stores/locationStore'
-import { floorLabel } from '@/utils/unitLabel'
 import {
   generateShiftSlots,
   generateSlotsByCount,
@@ -93,6 +93,24 @@ const EditRosterDialog = ({
   const { data: departments = [] } = useDepartmentsQuery()
   const update = useUpdateEmployeeShift()
   const { saved, flashSaved } = useSavedFlash()
+  const { data: employeeShiftsData } = useListEmployeeShifts(assignment.employeeId, open)
+
+  // A roster created for several blocks / floors / flats is one row per place. Its "group" is the
+  // rows with the same employee, shift, dates and slot; the edit shows and saves all their places.
+  const rosterGroup = useMemo(() => {
+    const rows = Array.isArray(employeeShiftsData?.data) ? employeeShiftsData.data : []
+    const same = (a: EmployeeShiftAssignment) =>
+      a.id === assignment.id ||
+      (a.shiftId === assignment.shiftId &&
+        a.locationId === assignment.locationId &&
+        ymd(a.startDate) === ymd(assignment.startDate) &&
+        ymd(a.endDate) === ymd(assignment.endDate) &&
+        (a.slotTimeRange || null) === (assignment.slotTimeRange || null) &&
+        !!(a.blockId || a.floorId || a.unitId) &&
+        !!(assignment.blockId || assignment.floorId || assignment.unitId))
+    const group = rows.filter(same)
+    return group.some((a) => a.id === assignment.id) ? group : [assignment, ...group]
+  }, [employeeShiftsData, assignment])
 
   const shifts: ShiftV2[] = useMemo(() => shiftsData?.data?.shifts || [], [shiftsData])
   const areas = useMemo(() => {
@@ -167,26 +185,22 @@ const EditRosterDialog = ({
   const [targetType, setTargetType] = useState<TargetType>(isMedicalUnitOnly ? 'unit' : initialTargetType)
   const [areaId, setAreaId] = useState(assignment.areaId || '')
   const [amenityId, setAmenityId] = useState(assignment.amenityId || '')
-  const [blockId, setBlockId] = useState(assignment.blockId || '')
-  const [floorId, setFloorId] = useState(assignment.floorId || '')
-  const [unitId, setUnitId] = useState(assignment.unitId || '')
-
-  const availableFloors = useMemo(() => {
-    const block = blocks.find((b) => b.id === blockId)
-    return (block?.floors || []).map((f) => ({
-      id: f.id,
-      floor_name: f.floor_name,
-      floor_number: f.floor_number,
-      is_virtual: f.is_virtual,
-      units: f.units,
-    }))
-  }, [blocks, blockId])
-
-  const availableUnits = useMemo(() => {
-    if (!floorId) return []
-    const floor = availableFloors.find((f) => f.id === floorId)
-    return floor?.units || []
-  }, [availableFloors, floorId])
+  const placesOf = (rows: EmployeeShiftAssignment[]): PlaceSelection => {
+    const uniq = (xs: Array<string | null | undefined>) => [...new Set(xs.filter((x): x is string => !!x))]
+    return {
+      blockIds: uniq(rows.map((r) => r.blockId)),
+      floorIds: uniq(rows.map((r) => r.floorId)),
+      unitIds: uniq(rows.map((r) => r.unitId)),
+    }
+  }
+  const [places, setPlaces] = useState<PlaceSelection>(() => placesOf([assignment]))
+  // Once the employee's rosters load, tick every place of this roster's group (only once).
+  const placesLoaded = useRef(false)
+  useEffect(() => {
+    if (placesLoaded.current || !employeeShiftsData) return
+    placesLoaded.current = true
+    setPlaces(placesOf(rosterGroup))
+  }, [employeeShiftsData, rosterGroup])
 
   const shift = shifts.find((s) => s.id === shiftId) || null
   const slots = useMemo(() => {
@@ -216,7 +230,7 @@ const EditRosterDialog = ({
   const locationError = useMemo(() => {
     if (!showLocation) return null
     if (isMedicalUnitOnly || targetType === 'unit') {
-      if (!blockId) return 'Select a block for this roster location.'
+      if (places.blockIds.length === 0) return 'Select at least one block for this roster location.'
       return null
     }
     if (targetType === 'amenity') {
@@ -225,7 +239,7 @@ const EditRosterDialog = ({
     }
     if (!areaId) return 'Select an area for this roster location.'
     return null
-  }, [showLocation, isMedicalUnitOnly, targetType, blockId, areaId, amenityId])
+  }, [showLocation, isMedicalUnitOnly, targetType, places.blockIds.length, areaId, amenityId])
 
   const error = useMemo(() => {
     if (!startDate || !endDate) return 'Pick both dates.'
@@ -283,29 +297,14 @@ const EditRosterDialog = ({
     setTargetType(next)
     if (next === 'area') {
       setAmenityId('')
-      setBlockId('')
-      setFloorId('')
-      setUnitId('')
+      setPlaces({ blockIds: [], floorIds: [], unitIds: [] })
     } else if (next === 'amenity') {
       setAreaId('')
-      setBlockId('')
-      setFloorId('')
-      setUnitId('')
+      setPlaces({ blockIds: [], floorIds: [], unitIds: [] })
     } else {
       setAreaId('')
       setAmenityId('')
     }
-  }
-
-  const changeBlock = (id: string) => {
-    setBlockId(id === NONE ? '' : id)
-    setFloorId('')
-    setUnitId('')
-  }
-
-  const changeFloor = (id: string) => {
-    setFloorId(id === NONE ? '' : id)
-    setUnitId('')
   }
 
   const save = async () => {
@@ -317,17 +316,22 @@ const EditRosterDialog = ({
       blockId: string | null
       floorId: string | null
       amenityId: string | null
+      blockIds?: string[]
+      floorIds?: string[]
+      unitIds?: string[]
     }
 
     if (!showLocation) {
       locationPayload = { areaId: null, unitId: null, blockId: null, floorId: null, amenityId: null }
     } else if (isMedicalUnitOnly || targetType === 'unit') {
+      // Lists: the server applies the edit to every row of this roster's group.
       locationPayload = {
         areaId: null,
         amenityId: null,
-        blockId: blockId || null,
-        floorId: floorId || null,
-        unitId: unitId || null,
+        blockId: null,
+        floorId: null,
+        unitId: null,
+        ...places,
       }
     } else if (targetType === 'amenity') {
       locationPayload = {
@@ -388,7 +392,7 @@ const EditRosterDialog = ({
 
         <p className="flex items-start gap-2 rounded-lg bg-sky-50 px-3 py-2 text-xs text-sky-800">
           <Info className="mt-px h-3.5 w-3.5 shrink-0" />
-          Changes apply to every day of this roster. It can be edited until its start date.
+          Changes apply to every day and every place of this roster. It can be edited until its first shift starts.
         </p>
 
         <div className="space-y-4">
@@ -576,65 +580,7 @@ const EditRosterDialog = ({
                   </Select>
                 </div>
               ) : (
-                <div className="space-y-3">
-                  <div className="space-y-2">
-                    <Label>Block *</Label>
-                    <Select value={blockId || NONE} onValueChange={changeBlock}>
-                      <SelectTrigger>
-                        <SelectValue placeholder="Select block" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value={NONE}>Select block…</SelectItem>
-                        {blocks.map((b) => (
-                          <SelectItem key={b.id} value={b.id}>
-                            {b.block_name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  {blockId && (
-                    <div className="space-y-2">
-                      <Label>Floor (optional)</Label>
-                      <Select value={floorId || NONE} onValueChange={changeFloor}>
-                        <SelectTrigger>
-                          <SelectValue placeholder="Entire block" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value={NONE}>Entire block</SelectItem>
-                          {availableFloors.map((f) => (
-                            <SelectItem key={f.id} value={f.id}>
-                              {floorLabel(f) ?? 'All units'}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  )}
-
-                  {blockId && floorId && (
-                    <div className="space-y-2">
-                      <Label>Flat (optional)</Label>
-                      <Select
-                        value={unitId || NONE}
-                        onValueChange={(v) => setUnitId(v === NONE || !v ? '' : String(v))}
-                      >
-                        <SelectTrigger>
-                          <SelectValue placeholder="Entire floor" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value={NONE}>Entire floor</SelectItem>
-                          {availableUnits.map((u) => (
-                            <SelectItem key={u.id} value={u.id}>
-                              {u.unit_number}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  )}
-                </div>
+                <RosterPlacePicker blocks={blocks} value={places} onChange={setPlaces} required />
               )}
             </div>
           )}

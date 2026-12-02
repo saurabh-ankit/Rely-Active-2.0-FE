@@ -129,7 +129,8 @@ export const assignShiftFormSchema = z
       return
     }
 
-    // Medical Nurse / In-house Doctor: Unit only (required)
+    // Medical Nurse / In-house Doctor: Unit only (required). They see residents on their care
+    // team ("Manage residents") who live in these blocks / floors / flats.
     if (role === 'NURSE' || role === 'DOCTOR_INHOUSE') {
       if (data.targetType !== 'unit') {
         ctx.addIssue({

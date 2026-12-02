@@ -139,6 +139,11 @@ export type AssignedTasksTabType = 'PENDING' | 'COMPLETED' | 'OVERDUE'
 export interface AssignedTasksTabProps {
   forcedPropertyId?: string | null
   forcedResidentId?: string | null
+  /**
+   * With forcedResidentId: whose tasks to show. A family member id, or null/undefined for the
+   * resident themselves (their family members' tasks are on each member's own profile).
+   */
+  forcedFamilyMemberId?: string | null
   isCompact?: boolean
   actionSlot?: React.ReactNode
 }
@@ -146,6 +151,7 @@ export interface AssignedTasksTabProps {
 export const AssignedTasksTab: React.FC<AssignedTasksTabProps> = ({
   forcedPropertyId,
   forcedResidentId,
+  forcedFamilyMemberId,
   isCompact = false,
   actionSlot,
 }) => {
@@ -188,6 +194,7 @@ export const AssignedTasksTab: React.FC<AssignedTasksTabProps> = ({
     }
     if (forcedResidentId) {
       params.residentId = forcedResidentId
+      params.familyMemberId = forcedFamilyMemberId || 'none'
     }
     if (sourceFilter !== 'ALL') {
       params.source = sourceFilter
@@ -196,7 +203,7 @@ export const AssignedTasksTab: React.FC<AssignedTasksTabProps> = ({
       params.search = searchTerm.trim()
     }
     return params
-  }, [effectiveLocId, forcedResidentId, sourceFilter, searchTerm])
+  }, [effectiveLocId, forcedResidentId, forcedFamilyMemberId, sourceFilter, searchTerm])
 
   const {
     data: assignmentsData,
@@ -335,6 +342,7 @@ export const AssignedTasksTab: React.FC<AssignedTasksTabProps> = ({
     }
     if (forcedResidentId) {
       params.residentId = forcedResidentId
+      params.familyMemberId = forcedFamilyMemberId || 'none'
     }
     if (sourceFilter !== 'ALL') {
       params.source = sourceFilter
@@ -343,7 +351,7 @@ export const AssignedTasksTab: React.FC<AssignedTasksTabProps> = ({
       params.search = searchTerm.trim()
     }
     return params
-  }, [effectiveLocId, forcedResidentId, sourceFilter, searchTerm])
+  }, [effectiveLocId, forcedResidentId, forcedFamilyMemberId, sourceFilter, searchTerm])
 
   const {
     data: completionsData,
@@ -1342,6 +1350,8 @@ export const AssignedTasksTab: React.FC<AssignedTasksTabProps> = ({
         open={isAssignModalOpen}
         onOpenChange={setIsAssignModalOpen}
         initialResidentId={forcedResidentId}
+        initialFamilyMemberId={forcedFamilyMemberId}
+        lockSubject={Boolean(forcedResidentId)}
         initialPropertyId={effectiveLocId}
         onSuccess={handleRefresh}
       />

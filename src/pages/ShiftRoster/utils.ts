@@ -128,6 +128,8 @@ export const isMedicalRosterDoctorRole = (rosterRoleCode: string): boolean => {
  * Nurse and In-house Doctor.
  */
 export const isMedicalUnitOnlyRosterRole = (rosterRoleCode: string): boolean => {
+  // Nurses and in-house doctors see the residents that are both on their care team
+  // ("Manage residents") and inside the roster's tower / floor / flat.
   const code = (rosterRoleCode || '').toUpperCase()
   return code === 'NURSE' || code === 'DOCTOR_INHOUSE'
 }

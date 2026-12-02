@@ -8,6 +8,10 @@ import { ClinicalCard } from './ClinicalShared'
 
 interface CareTaskTabProps {
   resident: ResidentItem
+  /** Set on a family member's profile: their own tasks; otherwise the resident's. */
+  familyMemberId?: string | null
+  /** Whether the person lives in the flat (the member's own status on a member profile). */
+  isResiding?: boolean
   propertyId: string | null
   canUpdateResident: boolean
   onAssignCareTask: () => void
@@ -15,11 +19,13 @@ interface CareTaskTabProps {
 
 export const CareTaskTab: React.FC<CareTaskTabProps> = ({
   resident,
+  familyMemberId = null,
+  isResiding = resident.isResiding,
   propertyId,
   canUpdateResident,
   onAssignCareTask,
 }) => {
-  if (!resident.isResiding) {
+  if (!isResiding) {
     return (
       <Card className="gap-0 rounded-3xl border border-dashed border-gray-200 bg-slate-50/80 p-10 text-center shadow-xs">
         <HeartPulse className="w-8 h-8 text-rose-300 mx-auto mb-3" />
@@ -35,6 +41,7 @@ export const CareTaskTab: React.FC<CareTaskTabProps> = ({
       <ClinicalCard icon={HeartPulse} title="Assigned Care Tasks & Clinical Care">
         <AssignedTasksTab
           forcedResidentId={resident.id}
+          forcedFamilyMemberId={familyMemberId}
           forcedPropertyId={propertyId}
           isCompact={true}
           actionSlot={
