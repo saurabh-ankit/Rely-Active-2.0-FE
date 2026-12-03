@@ -38,6 +38,8 @@ export const API_ENDPOINTS = {
     create: `${BASE_URL}/property`,
     update: (id: string) => `${BASE_URL}/property/${id}`,
     delete: (id: string) => `${BASE_URL}/property/${id}`,
+    /** Active admins employees can report to. */
+    admins: (id: string) => `${BASE_URL}/property/${id}/admins`,
   },
 
   resident: {
@@ -532,6 +534,7 @@ export const API_ENDPOINTS = {
 
     listResidentPools: `${BASE_URL}/location/:locationId/shift-resident-pools`,
     employeeCareTeam: `${BASE_URL}/location/:locationId/shift-roster/employees/:employeeId/care-team`,
+    employeeBusyElsewhere: `${BASE_URL}/location/:locationId/shift-roster/employees/:employeeId/busy-elsewhere`,
     createResidentPool: `${BASE_URL}/location/:locationId/shift-resident-pools`,
     deleteResidentPool: `${BASE_URL}/location/:locationId/shift-resident-pools/:poolId`,
 

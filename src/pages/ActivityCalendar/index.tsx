@@ -5,12 +5,10 @@ import { CalendarRange, ChevronLeft, ChevronRight, Eye, EyeOff, Loader2, Lock } 
 import { PageHeader } from '@/components/common/PageHeader'
 import { Calendar } from '@/components/ui/calendar'
 import { Checkbox } from '@/components/ui/checkbox'
-import { useAuth } from '@/hooks/useAuth'
 import { useLocation } from '@/hooks/useLocation'
 import { useActivityCalendar } from '@/hooks/react-query/activityCalendar'
 import type { CalendarCategory } from '@/lib/services/activityCalendarService'
 import { cn } from '@/lib/utils'
-import { isManagerAtLocation } from '@/utils/departmentManager'
 import {
   AGENDA_DAYS,
   CATEGORY_META,
@@ -61,7 +59,6 @@ const Notice = ({ text }: { text: string }) => (
 )
 
 const TaskCalendarPage = () => {
-  const { user } = useAuth()
   const { selectedLocationId, selectedLocationName } = useLocation()
   const [searchParams, setSearchParams] = useSearchParams()
   const localToday = toYmd(new Date())
@@ -78,9 +75,8 @@ const TaskCalendarPage = () => {
   const [direction, setDirection] = useState(0)
 
   const range = useMemo(() => viewRange(view, cursor), [view, cursor])
-  const isManager = isManagerAtLocation(user, selectedLocationId)
-  const { data, isFetching, isError, error } = useActivityCalendar(range, !isManager)
-  const { data: todayData } = useActivityCalendar({ from: localToday, to: localToday }, !isManager)
+  const { data, isFetching, isError, error } = useActivityCalendar(range)
+  const { data: todayData } = useActivityCalendar({ from: localToday, to: localToday })
   const today = data?.today ?? localToday
 
   const setPlace = useCallback(
@@ -157,10 +153,6 @@ const TaskCalendarPage = () => {
     }
     return out
   }, [todayData, localToday])
-
-  if (isManager) {
-    return <Notice text="The Task Calendar isn't available to Department Managers." />
-  }
 
   const status = (error as { response?: { status?: number } } | null)?.response?.status
   const title = viewTitle(view, cursor)

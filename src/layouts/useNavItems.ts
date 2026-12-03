@@ -20,7 +20,7 @@ import {
 import { useAuth } from '@/hooks/useAuth'
 import { useLocationContext } from '@/hooks/useLocation'
 import { REPORT_ROLES } from '@/pages/Reports/roles'
-import { getDepartmentManagerType, isManagerAtLocation } from '@/utils/departmentManager'
+import { getDepartmentManagerType } from '@/utils/departmentManager'
 
 export interface NavItem {
   icon: LucideIcon
@@ -96,13 +96,13 @@ export const NAV_ITEMS: NavItem[] = [
 /** The modules this user may open: the single source for the sidebar and the command palette. */
 export function useNavItems(): NavItem[] {
   const { user, isSuperAdmin, roles } = useAuth()
-  const { hasResourcePermission, selectedLocationId } = useLocationContext()
+  const { hasResourcePermission } = useLocationContext()
   const managerType = getDepartmentManagerType(user)
 
   return NAV_ITEMS.filter((item) => {
-    // Read-only property calendar: never for Department Managers (the API refuses them too).
+    // Read-only property calendar: not for department staff (they get their own department's screens).
     if (item.href === '/admin/task-calendar') {
-      if (managerType || isManagerAtLocation(user, selectedLocationId)) return false
+      if (managerType) return false
       return isSuperAdmin || hasResourcePermission('ACTIVITY_CALENDAR', 'view')
     }
     if (item.href === '/admin/reports') {
