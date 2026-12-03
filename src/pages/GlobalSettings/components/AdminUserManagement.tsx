@@ -314,6 +314,8 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
   const [editingUserId, setEditingUserId] = useState<string | null>(paramId || null)
   const [loadedUserId, setLoadedUserId] = useState<string | null>(null)
   const [selectedPropertyIds, setSelectedPropertyIds] = useState<Set<string>>(new Set())
+  /** Editing: each property's current "reports to" admin, kept as-is on save. */
+  const [existingReporting, setExistingReporting] = useState<Record<string, string | null>>({})
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [propertySelectionError, setPropertySelectionError] = useState<string | null>(null)
   const [selectedDepartmentFilter, setSelectedDepartmentFilter] = useState('ALL')
@@ -379,7 +381,6 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
   const isDoctorRole = roleUpper === 'DOCTOR'
   const isNurseOrCaretakerRole = ['NURSE', 'CARETAKER'].includes(roleUpper)
 
-  const isMultiPropertyRole = isAdminRole
   const selectedDepartmentId = useWatch({ control, name: 'selectedDepartmentId' })
   const selectedJobCategoryId = useWatch({ control, name: 'selectedJobCategoryId' })
   const weekOffDays = useWatch({ control, name: 'weekOffDays' }) || []
@@ -486,17 +487,6 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
     })
   }
 
-  useEffect(() => {
-    if (!isMultiPropertyRole && selectedPropertyIds.size > 1) {
-      const timer = setTimeout(() => {
-        const firstId = Array.from(selectedPropertyIds)[0]
-        setSelectedPropertyIds(new Set(firstId ? [firstId] : []))
-        setPropertySelectionError(null)
-      }, 0)
-      return () => clearTimeout(timer)
-    }
-  }, [isMultiPropertyRole, selectedPropertyIds])
-
   const populateFormForUser = (u: UserItem) => {
     setEditingUserId(u.id)
     setValue('username', (u.username || '').replace(/\s/g, '').slice(0, 30))
@@ -546,6 +536,15 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
       userLoc?.job_category_id ||
       (userLoc?.jobCategory as { id?: string } | undefined)?.id ||
       '') as string
+    // Reports to is per property; keep each one as it is when the profile is saved.
+    const reporting: Record<string, string | null> = {}
+    for (const ul of (u.userLocations || []) as Array<Record<string, unknown>>) {
+      const locId = (ul.locId || ul.loc_id || ul.locationId) as string | undefined
+      if (!locId) continue
+      reporting[locId] = ((ul.managerId || ul.manager_id || (ul.manager as { id?: string } | undefined)?.id) ??
+        null) as string | null
+    }
+    setExistingReporting(reporting)
     const firstMgr = (u.userLocations
       ?.map(
         (ul: Record<string, unknown>) =>
@@ -631,6 +630,7 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
     if (departments.length > 0) setValue('selectedDepartmentId', departments[0].id)
     setValue('selectedJobCategoryId', '')
     setValue('selectedManagerId', '')
+    setExistingReporting({})
     if (selectedLocationId) {
       setSelectedPropertyIds(new Set([selectedLocationId]))
     } else {
@@ -640,30 +640,14 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
     setPropertySelectionError(null)
   }
 
+  // Anyone may work at several properties: each click adds or removes that property.
   const togglePropertySelection = (pId: string) => {
-    const isMulti = ['SUPER_ADMIN', 'ADMIN'].includes((selectedRoleCode || '').toUpperCase())
-
     setSelectedPropertyIds((prev) => {
-      if (!isMulti) {
-        if (prev.has(pId)) {
-          const next = new Set<string>()
-          setPropertySelectionError('At least one property location is mandatory.')
-          return next
-        } else {
-          setPropertySelectionError(null)
-          return new Set([pId])
-        }
-      } else {
-        const next = new Set(prev)
-        if (next.has(pId)) next.delete(pId)
-        else next.add(pId)
-        if (next.size === 0) {
-          setPropertySelectionError('At least one property location is mandatory.')
-        } else {
-          setPropertySelectionError(null)
-        }
-        return next
-      }
+      const next = new Set(prev)
+      if (next.has(pId)) next.delete(pId)
+      else next.add(pId)
+      setPropertySelectionError(next.size === 0 ? 'At least one property location is mandatory.' : null)
+      return next
     })
   }
 
@@ -671,7 +655,6 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
     setErrorMsg(null)
 
     const propertyIdsToSave = Array.from(selectedPropertyIds)
-    const isMultiRole = ['SUPER_ADMIN', 'ADMIN'].includes((values.selectedRoleCode || '').toUpperCase())
     const isSuperAdminSubmission = (values.selectedRoleCode || '').toUpperCase() === 'SUPER_ADMIN'
     const isEditSubmission = initialMode === 'edit' || !!editingUserId || !!paramId
 
@@ -685,14 +668,6 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
 
     if (!isSuperAdminSubmission && propertyIdsToSave.length === 0) {
       const msg = 'At least one property location is mandatory.'
-      setErrorMsg(msg)
-      setPropertySelectionError(msg)
-      notifyError('Validation Error', msg)
-      return
-    }
-
-    if (!isMultiRole && propertyIdsToSave.length > 1) {
-      const msg = `Users with role '${values.selectedRoleCode}' can only be assigned to a single property location. Only Super Admin and Property Admin can have multiple properties.`
       setErrorMsg(msg)
       setPropertySelectionError(msg)
       notifyError('Validation Error', msg)
@@ -752,7 +727,10 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
         jobCategoryId: !['SUPER_ADMIN', 'ADMIN'].includes((values.selectedRoleCode || '').toUpperCase())
           ? values.selectedJobCategoryId || undefined
           : undefined,
-        managerId: isSuperAdminSubmission ? undefined : values.selectedManagerId || undefined,
+        // Reports to stays per property (new properties start as "Not reporting").
+        propertyManagers: isSuperAdminSubmission
+          ? undefined
+          : Object.fromEntries(propertyIdsToSave.map((id) => [id, existingReporting[id] ?? null])),
         // Super admins always get every property (the server assigns them).
         propertyIds: isSuperAdminSubmission ? undefined : propertyIdsToSave,
         consultantFee: isVisitingSubmission ? parsedConsultantFee : null,
@@ -1405,9 +1383,7 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
                   Assign Property <span className="text-red-500 font-bold">*</span>
                 </CardTitle>
                 <CardDescription className="text-xs text-gray-500 mt-1">
-                  {isMultiPropertyRole
-                    ? 'Select the property locations this user is authorized to access and operate (multiple allowed for Super Admin & Admin).'
-                    : 'Select the single property location this user is assigned to.'}
+                  Select the properties this person works at. Their shifts at different properties can&apos;t overlap.
                 </CardDescription>
                 {propertySelectionError && (
                   <p className="mt-2 text-xs font-semibold text-red-500 flex items-center gap-1">
@@ -1459,16 +1435,11 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
                           </div>
 
                           <div
-                            className={`w-5 h-5 ${isMultiPropertyRole ? 'rounded-md' : 'rounded-full'} flex items-center justify-center transition-colors shrink-0 ${
+                            className={`w-5 h-5 rounded-md flex items-center justify-center transition-colors shrink-0 ${
                               isChecked ? 'bg-[#005390] text-white' : 'border border-gray-300 bg-white'
                             }`}
                           >
-                            {isChecked &&
-                              (isMultiPropertyRole ? (
-                                <Check className="w-3.5 h-3.5 stroke-[3]" />
-                              ) : (
-                                <div className="w-2 h-2 rounded-full bg-white" />
-                              ))}
+                            {isChecked && <Check className="w-3.5 h-3.5 stroke-[3]" />}
                           </div>
                         </Button>
                       )

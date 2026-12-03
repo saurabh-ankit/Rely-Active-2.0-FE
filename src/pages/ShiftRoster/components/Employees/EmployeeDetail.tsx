@@ -39,7 +39,7 @@ import {
 } from '../../utils'
 import RosterDetailDialog, { type RosterCalendarEvent } from '../dialogs/RosterDetailDialog'
 import ManageResidentsDialog from '../dialogs/ManageResidentsDialog'
-import { useEmployeeCareTeam } from '@/hooks/react-query/roster'
+import { useEmployeeBusyElsewhere, useEmployeeCareTeam } from '@/hooks/react-query/roster'
 import { useLocation as useLocationContext } from '@/hooks/useLocation'
 import RosterShiftCard, { type RosterCardAction } from '../Roster/RosterShiftCard'
 import { RosterPermission } from '../RosterPermission'
@@ -102,6 +102,8 @@ const EmployeeDetail = ({ openManageResidents = false }: EmployeeDetailProps) =>
   const careTeam = careTeamQuery.data?.data
   const assignedCount = careTeam?.people.filter((p) => p.assigned).length ?? 0
   const [isManageResidentsOpen, setIsManageResidentsOpen] = useState(openManageResidents)
+  // Works at other properties too: when they're busy there (times only), to plan around.
+  const busyElsewhere = useEmployeeBusyElsewhere(employeeId).data?.data ?? []
   const navigate = useNavigate()
   const { data: users } = useUsersQuery()
   const { data: departments = [] } = useDepartmentsQuery()
@@ -414,6 +416,28 @@ const EmployeeDetail = ({ openManageResidents = false }: EmployeeDetailProps) =>
           </div>
         </div>
       </Card>
+
+      {busyElsewhere.length > 0 && (
+        <Card className="gap-0 rounded-2xl border-amber-200 bg-amber-50/60 px-4 py-3 shadow-none sm:px-5">
+          <p className="text-sm font-semibold text-amber-900">Also works at another property</p>
+          <p className="mt-0.5 text-xs text-amber-800">
+            Busy there at these times in the next 30 days, so they can&apos;t be rostered here then:
+          </p>
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {busyElsewhere.slice(0, 12).map((b) => (
+              <span
+                key={`${b.date}-${b.start}`}
+                className="rounded-full border border-amber-200 bg-white px-2.5 py-0.5 text-[11px] font-medium text-amber-900"
+              >
+                {format(new Date(`${b.date}T00:00:00`), 'EEE d MMM')} · {b.start}–{b.end}
+              </span>
+            ))}
+            {busyElsewhere.length > 12 && (
+              <span className="px-1 text-[11px] text-amber-800">+{busyElsewhere.length - 12} more</span>
+            )}
+          </div>
+        </Card>
+      )}
 
       <Card className="gap-0 rounded-2xl border-slate-200/80 bg-white p-4 shadow-none sm:p-5">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">

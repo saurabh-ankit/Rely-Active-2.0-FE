@@ -272,6 +272,13 @@ export const updateEmployeeCareTeamAPI = async (
   return response.data as ApiResponse<{ added: number; removed: number; total: number }>
 }
 
+/** Times an employee is on duty at other properties (no details), for planning around them. */
+export const getEmployeeBusyElsewhereAPI = async (locationId: string, employeeId: string) => {
+  const url = formatUrl(API_ENDPOINTS.shiftRoster.employeeBusyElsewhere, locationId, { employeeId })
+  const response = await api.get(url)
+  return response.data as ApiResponse<Array<{ date: string; start: string; end: string }>>
+}
+
 // ── Areas ─────────────────────────────────────────────────────────────────────
 
 export const listAreasAPI = async (locationId: string, params?: ListParams) => {
