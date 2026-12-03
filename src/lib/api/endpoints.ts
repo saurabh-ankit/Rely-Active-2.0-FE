@@ -492,6 +492,9 @@ export const API_ENDPOINTS = {
     invoiceDetail: (invoiceId: string) => `${BASE_URL}/billing/invoice-detail/${invoiceId}`,
     receipts: (unitId: string) => `${BASE_URL}/billing/receipts/${unitId}`,
     recordPayment: (invoiceId: string) => `${BASE_URL}/billing/invoice/${invoiceId}/record-payment`,
+    onlinePayment: `${BASE_URL}/billing/online-payment`,
+    paymentLinks: (invoiceId: string) => `${BASE_URL}/billing/invoice/${invoiceId}/payment-links`,
+    cancelPaymentLink: (linkId: string) => `${BASE_URL}/billing/payment-links/${linkId}/cancel`,
     document: (invoiceId: string, type: 'INVOICE' | 'RECEIPT') =>
       `${BASE_URL}/billing/invoice/${invoiceId}/download/${type}`,
     attachments: `${BASE_URL}/billing/attachments`,
@@ -499,6 +502,7 @@ export const API_ENDPOINTS = {
     createMiscItem: `${BASE_URL}/billing/misc-items`,
     deleteMiscItem: (itemId: string) => `${BASE_URL}/billing/misc-items/${itemId}`,
     taxSettings: `${BASE_URL}/billing/settings/tax`,
+    paymentGatewaySettings: `${BASE_URL}/billing/settings/payment-gateway`,
   },
 
   // Medical Management Endpoints (Care Tasks & Care Packages)

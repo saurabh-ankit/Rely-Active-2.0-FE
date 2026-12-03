@@ -1,4 +1,10 @@
-import type { BillingServiceType, InvoiceStatus, MonthBillingStatus, PaymentMethod } from '@/lib/types/billing'
+import type {
+  BillingServiceType,
+  InvoiceStatus,
+  MonthBillingStatus,
+  PaymentGateway,
+  PaymentMethod,
+} from '@/lib/types/billing'
 
 export const formatInr = (value: number | null | undefined) =>
   `₹${Number(value || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
@@ -35,6 +41,11 @@ export const SERVICE_TYPE_LABEL: Record<BillingServiceType, string> = {
 
 /** Rent and packages: billed per period, price editable on the invoice screen. */
 export const RECURRING_TYPES: BillingServiceType[] = ['RENT', 'CARE_PACKAGE', 'FOOD_PACKAGE']
+
+export const GATEWAY_LABEL: Record<PaymentGateway, string> = {
+  RAZORPAY: 'Razorpay',
+  ZOHO_PAYMENTS: 'Zoho Payments',
+}
 
 export const PAYMENT_METHOD_LABEL: Record<PaymentMethod, string> = {
   CASH: 'Cash',

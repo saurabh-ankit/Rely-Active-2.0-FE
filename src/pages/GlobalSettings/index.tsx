@@ -8,6 +8,7 @@ import {
   Briefcase,
   Building2,
   CalendarDays,
+  CreditCard,
   FlaskConical,
   HeartHandshake,
   Home,
@@ -56,6 +57,9 @@ const TasksTab = lazy(() => import('./components/TasksTab').then((m) => ({ defau
 const PackagesTab = lazy(() => import('./components/PackagesTab').then((m) => ({ default: m.PackagesTab })))
 const GstTaxSettingsTab = lazy(() =>
   import('./components/GstTaxSettingsTab').then((m) => ({ default: m.GstTaxSettingsTab })),
+)
+const PaymentGatewaySettingsTab = lazy(() =>
+  import('./components/PaymentGatewaySettingsTab').then((m) => ({ default: m.PaymentGatewaySettingsTab })),
 )
 const AmenitiesTab = lazy(() => import('./components/AmenitiesTab').then((m) => ({ default: m.AmenitiesTab })))
 import { PageHeader } from '@/components/common/PageHeader'
@@ -236,7 +240,7 @@ const SETTING_GROUPS: SettingGroup[] = [
   {
     id: 'finance',
     title: 'Finance & Tax Settings',
-    description: 'Tax rules applied to billing.',
+    description: 'Tax rules and online payment for billing.',
     icon: Receipt,
     items: [
       {
@@ -245,6 +249,13 @@ const SETTING_GROUPS: SettingGroup[] = [
         description: 'GST slabs, CGST/SGST split, and the company GSTIN.',
         link: '/global-settings/tax',
         icon: Receipt,
+      },
+      {
+        id: 'payment-gateway',
+        name: 'Payment Gateway',
+        description: 'Razorpay or Zoho Payments for online bill payment, by default and per property.',
+        link: '/global-settings/payment-gateway',
+        icon: CreditCard,
       },
     ],
   },
@@ -305,6 +316,7 @@ interface GlobalSettingsPageProps {
     | 'tasks'
     | 'packages'
     | 'gst-tax'
+    | 'payment-gateway'
     | 'amenities'
 }
 
@@ -449,6 +461,17 @@ export default function GlobalSettingsPage({ initialView = 'main' }: GlobalSetti
             <BackButton onClick={() => navigate('/global-settings')}>Back to Global Settings</BackButton>
           </div>
           <GstTaxSettingsTab />
+        </div>
+      )
+    }
+
+    if (activeView === 'payment-gateway') {
+      return (
+        <div className="space-y-4 pb-10">
+          <div>
+            <BackButton onClick={() => navigate('/global-settings')}>Back to Global Settings</BackButton>
+          </div>
+          <PaymentGatewaySettingsTab />
         </div>
       )
     }

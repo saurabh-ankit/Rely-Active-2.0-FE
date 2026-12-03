@@ -337,6 +337,45 @@ export interface RecordPaymentPayload {
   imageUrl?: string
 }
 
+export type PaymentGateway = 'RAZORPAY' | 'ZOHO_PAYMENTS'
+/** A gateway, or NONE: online payment off. */
+export type GatewayChoice = PaymentGateway | 'NONE'
+
+/** Global Settings → Payment Gateway. */
+export interface PaymentGatewaySettings {
+  defaultGateway: GatewayChoice
+  /** False until saved once (the default is then the first gateway with keys). */
+  saved: boolean
+  /** Gateways whose keys are set on the server; only these can be chosen. */
+  configured: Record<PaymentGateway, boolean>
+  /** gateway null: the property uses the default. */
+  properties: { propertyId: string; propertyName: string; gateway: GatewayChoice | null }[]
+}
+
+export type PaymentLinkStatus = 'CREATED' | 'PARTIALLY_PAID' | 'PAID' | 'CANCELLED' | 'EXPIRED'
+
+/** A payment link (Razorpay or Zoho Payments) sent to the resident; paying it records a receipt automatically. */
+export interface PaymentLink {
+  id: string
+  gateway: PaymentGateway
+  invoiceId: string
+  shortUrl: string
+  amount: number
+  status: PaymentLinkStatus
+  sentToPhone: string | null
+  sentToEmail: string | null
+  expiresAt: string | null
+  paidAt: string | null
+  createdAt: string
+  isTestMode: boolean
+}
+
+export interface CreatePaymentLinkPayload {
+  amount: number
+  notes?: string
+  handedOverTo?: string
+}
+
 export interface UnitMiscItem {
   id: string
   unitId: string

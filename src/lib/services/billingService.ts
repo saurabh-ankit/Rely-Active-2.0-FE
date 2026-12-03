@@ -2,6 +2,7 @@ import api from '@/lib/api/axios'
 import { API_ENDPOINTS } from '@/lib/api/endpoints'
 import type {
   BillingMode,
+  CreatePaymentLinkPayload,
   BillingUnitsResponse,
   CreateMiscItemPayload,
   Invoice,
@@ -9,6 +10,10 @@ import type {
   MonthBillingStatus,
   BillingPagination,
   PreviewService,
+  GatewayChoice,
+  PaymentGateway,
+  PaymentGatewaySettings,
+  PaymentLink,
   ReceiptListItem,
   RecordPaymentPayload,
   SaveInvoicePayload,
@@ -100,6 +105,46 @@ export const recordPaymentAPI = async (locationId: string | null, invoiceId: str
   return res.data
 }
 
+/** Whether online payment is on for the property, and through which gateway (Global Settings). */
+export const getOnlinePaymentStatusAPI = async (locationId: string | null) => {
+  const res = await api.get<Envelope<{ enabled: boolean; gateway: PaymentGateway | null }>>(
+    API_ENDPOINTS.billing.onlinePayment,
+    withLocation(locationId),
+  )
+  return res.data.data
+}
+
+/** The invoice's payment links (the server checks pending ones with the gateway first). */
+export const getPaymentLinksAPI = async (locationId: string | null, invoiceId: string) => {
+  const res = await api.get<Envelope<PaymentLink[]>>(
+    API_ENDPOINTS.billing.paymentLinks(invoiceId),
+    withLocation(locationId),
+  )
+  return res.data.data
+}
+
+export const createPaymentLinkAPI = async (
+  locationId: string | null,
+  invoiceId: string,
+  payload: CreatePaymentLinkPayload,
+) => {
+  const res = await api.post<Envelope<PaymentLink>>(
+    API_ENDPOINTS.billing.paymentLinks(invoiceId),
+    payload,
+    withLocation(locationId),
+  )
+  return res.data.data
+}
+
+export const cancelPaymentLinkAPI = async (locationId: string | null, linkId: string) => {
+  const res = await api.post<Envelope<PaymentLink>>(
+    API_ENDPOINTS.billing.cancelPaymentLink(linkId),
+    {},
+    withLocation(locationId),
+  )
+  return res.data.data
+}
+
 /** URL of the invoice PDF, or of a receipt PDF when receiptId is given (generated on first request). */
 export const getBillingDocumentAPI = async (locationId: string | null, invoiceId: string, receiptId?: string) => {
   const res = await api.get<Envelope<{ pdfUrl: string }>>(
@@ -141,6 +186,19 @@ export const deleteMiscItemAPI = async (locationId: string | null, itemId: strin
 export const getTaxSettingsAPI = async (): Promise<Envelope<TaxSettings>> => {
   const response = await api.get<Envelope<TaxSettings>>(API_ENDPOINTS.billing.taxSettings)
   return response.data
+}
+
+export const getPaymentGatewaySettingsAPI = async () => {
+  const res = await api.get<Envelope<PaymentGatewaySettings>>(API_ENDPOINTS.billing.paymentGatewaySettings)
+  return res.data.data
+}
+
+export const updatePaymentGatewaySettingsAPI = async (payload: {
+  defaultGateway: GatewayChoice
+  properties: { propertyId: string; gateway: GatewayChoice | null }[]
+}) => {
+  const res = await api.put<Envelope<PaymentGatewaySettings>>(API_ENDPOINTS.billing.paymentGatewaySettings, payload)
+  return res.data
 }
 
 export const updateTaxSettingsAPI = async (payload: Partial<TaxSettings>): Promise<Envelope<TaxSettings>> => {

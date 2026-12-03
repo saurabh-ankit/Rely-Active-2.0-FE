@@ -180,6 +180,14 @@ export default function RootRouter() {
           }
         />
         <Route
+          path="global-settings/payment-gateway"
+          element={
+            <ProtectedRoute requireSuperAdmin>
+              <GlobalSettingsPage initialView="payment-gateway" />
+            </ProtectedRoute>
+          }
+        />
+        <Route
           path="global-settings/amenities"
           element={
             <ProtectedRoute requireSuperAdmin>
