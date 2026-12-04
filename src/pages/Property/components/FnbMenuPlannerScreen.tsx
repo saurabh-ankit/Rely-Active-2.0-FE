@@ -1,20 +1,23 @@
-import { Input } from '@/components/ui/input'
-import { useCallback, useEffect, useState, useRef } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import {
   Calendar as CalendarIcon,
   Utensils,
-  Trash2,
   Sparkles,
   Send,
   Eye,
-  GripVertical,
-  Search,
-  ArrowRight,
   Edit3,
   ChevronLeft,
   ChevronRight,
   Plus,
   Clock,
+  RotateCcw,
+  Copy,
+  Sunrise,
+  Sun,
+  Coffee,
+  Moon,
+  IceCreamCone,
+  type LucideIcon,
 } from 'lucide-react'
 import { getFileUrl } from '@/lib/utils'
 import { notifyError, notifySuccess } from '@/utils/toast'
@@ -34,9 +37,10 @@ import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
+import { DishCatalogue, DishChip, DishPicker, MenuCell, type GridDish } from './FnbWeekMenuGrid'
 import { Calendar } from '@/components/ui/calendar'
 import { cn } from '@/lib/utils'
-import { ExpandChevron } from '@/components/common/Expand'
 
 interface Dish {
   id: string
@@ -140,6 +144,44 @@ const formatDDMMYYYY = (dateStr: string): string => {
   }
   return dateStr
 }
+
+/** "2026-12-03" + 1 → "2026-12-04", in local time. */
+const addDaysYmd = (ymd: string, days: number): string => {
+  const [y, m, d] = ymd.split('-').map(Number)
+  const dt = new Date(y, m - 1, d + days)
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`
+}
+
+/** "2026-12-03" → "Thursday, 3 December 2026" */
+const longDate = (ymd: string): string => {
+  if (!ymd) return ''
+  const [y, m, d] = ymd.split('-').map(Number)
+  return new Date(y, m - 1, d).toLocaleDateString('en-GB', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  })
+}
+
+/** Icon and accent colour for a meal slot row, from its name. */
+const slotLook = (name: string): { icon: LucideIcon; border: string; tile: string } => {
+  const n = name.toLowerCase()
+  if (n.includes('break') || n.includes('morn'))
+    return { icon: Sunrise, border: 'border-l-amber-400', tile: 'bg-amber-50 text-amber-600' }
+  if (n.includes('lunch') || n.includes('noon'))
+    return { icon: Sun, border: 'border-l-orange-400', tile: 'bg-orange-50 text-orange-600' }
+  if (n.includes('snack') || n.includes('tea') || n.includes('even'))
+    return { icon: Coffee, border: 'border-l-rose-400', tile: 'bg-rose-50 text-rose-600' }
+  if (n.includes('dinner') || n.includes('night'))
+    return { icon: Moon, border: 'border-l-indigo-400', tile: 'bg-indigo-50 text-indigo-600' }
+  if (n.includes('dessert') || n.includes('sweet'))
+    return { icon: IceCreamCone, border: 'border-l-pink-400', tile: 'bg-pink-50 text-pink-600' }
+  return { icon: Utensils, border: 'border-l-sky-400', tile: 'bg-sky-50 text-sky-600' }
+}
+
+/** "monday" → "Monday" */
+const dayName = (day: DayOfWeek) => DAYS_OF_WEEK.find((d) => d.value === day)?.label ?? day
 
 const getTodayDateStr = (): string => {
   const now = new Date()
@@ -264,16 +306,6 @@ export function FnbMenuPlannerScreen({ locId }: FnbMenuPlannerProps) {
   // Calendar Popover State
   const [isCalendarPopoverOpen, setIsCalendarPopoverOpen] = useState(false)
 
-  // Custom Menu Preview Mode State
-  const [isPreviewingCustomOverride, setIsPreviewingCustomOverride] = useState(false)
-
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setIsPreviewingCustomOverride(false)
-    }, 0)
-    return () => clearTimeout(timer)
-  }, [activeBaseDay, currentWeekRefDate])
-
   // Helper to select any date from calendar picker and switch week view & open customizer
   const handleSelectDateFromCalendar = (dStr: string) => {
     if (!dStr) return
@@ -286,67 +318,21 @@ export function FnbMenuPlannerScreen({ locId }: FnbMenuPlannerProps) {
   // Drag & Drop State for Base Menu Builder
   const [searchQuery, setSearchQuery] = useState('')
   const [selectedCategory, setSelectedCategory] = useState<string>('all')
-  const [dragOverSlotId, setDragOverSlotId] = useState<string | null>(null)
+  // A catalogue dish is being dragged: the grid outlines where it can go
+  const [draggingDish, setDraggingDish] = useState(false)
 
-  // Carousel refs & scroll handlers for Category Pills
-  const categoryScrollRef = useRef<HTMLDivElement>(null)
-  const modalCategoryScrollRef = useRef<HTMLDivElement>(null)
-
-  const scrollCategoryLeft = (ref: React.RefObject<HTMLDivElement | null>) => {
-    if (ref.current) {
-      ref.current.scrollBy({ left: -150, behavior: 'smooth' })
-    }
-  }
-
-  const scrollCategoryRight = (ref: React.RefObject<HTMLDivElement | null>) => {
-    if (ref.current) {
-      ref.current.scrollBy({ left: 150, behavior: 'smooth' })
-    }
-  }
+  // Meal slot whose week is open in the "View all" panel
+  const [viewAllSlotId, setViewAllSlotId] = useState<string | null>(null)
 
   // Property Meal Slots State
   const [propertyMealSlots, setPropertyMealSlots] = useState<PropertyMealSlot[]>([])
   const [propertySpecialSlots, setPropertySpecialSlots] = useState<PropertySpecialSlotInfo[]>([])
-
-  // Collapsible Meal Slots State
-  const [collapsedSlots, setCollapsedSlots] = useState<Record<string, boolean>>({})
-  const [modalCollapsedSlots, setModalCollapsedSlots] = useState<Record<string, boolean>>({})
-
-  const toggleSlotCollapse = (slotId: string) => {
-    setCollapsedSlots((prev) => ({
-      ...prev,
-      [slotId]: !prev[slotId],
-    }))
-  }
-
-  const toggleModalSlotCollapse = (slotId: string) => {
-    setModalCollapsedSlots((prev) => ({
-      ...prev,
-      [slotId]: !prev[slotId],
-    }))
-  }
-
-  const handleCollapseAll = () => {
-    const newMap: Record<string, boolean> = {}
-    propertyMealSlots.forEach((slot) => {
-      newMap[slot.id] = true
-    })
-    propertySpecialSlots.forEach((spSlot) => {
-      newMap[`special-${spSlot.id}`] = true
-    })
-    setCollapsedSlots(newMap)
-  }
-
-  const handleExpandAll = () => {
-    setCollapsedSlots({})
-  }
 
   // Date Customizer Modal State
   const [isDateCustomizerOpen, setIsDateCustomizerOpen] = useState(false)
   const [selectedDateForModal, setSelectedDateForModal] = useState<string>('')
   const [modalSearchQuery, setModalSearchQuery] = useState('')
   const [modalSelectedCategory, setModalSelectedCategory] = useState<string>('all')
-  const [modalDragOverSlotId, setModalDragOverSlotId] = useState<string | null>(null)
 
   // Review & Publish Modal State
   const [isReviewModalOpen, setIsReviewModalOpen] = useState(false)
@@ -447,6 +433,9 @@ export function FnbMenuPlannerScreen({ locId }: FnbMenuPlannerProps) {
     return matchesCategory && matchesSearch
   })
 
+  // Only categories that have dishes, 'All' first
+  const presentCategories = categories.filter((c) => c.value === 'all' || dishes.some((d) => d.category === c.value))
+
   const modalFilteredDishes = dishes.filter((dish) => {
     const matchesCategory = modalSelectedCategory === 'all' || dish.category === modalSelectedCategory
     const matchesSearch = !modalSearchQuery.trim() || dish.name.toLowerCase().includes(modalSearchQuery.toLowerCase())
@@ -471,23 +460,23 @@ export function FnbMenuPlannerScreen({ locId }: FnbMenuPlannerProps) {
   }
 
   // Add Dish to Recurring Weekly Template (Local state edit until published)
-  const handleAddBaseWeeklyDish = (slot: PropertyMealSlot, dishId: string) => {
+  const handleAddBaseWeeklyDish = (slot: PropertyMealSlot, dishId: string, day: DayOfWeek) => {
     const dishObj = dishes.find((d) => d.id === dishId)
     if (!dishObj) return
 
     const alreadyExists = menuItems.some(
-      (item) => item.dayOfWeek === activeBaseDay && !item.date && isItemInSlot(item, slot) && item.dishId === dishId,
+      (item) => item.dayOfWeek === day && !item.date && isItemInSlot(item, slot) && item.dishId === dishId,
     )
 
     if (alreadyExists) {
-      notifyError(`"${dishObj.name}" is already added to All ${activeBaseDay.toUpperCase()}s (${slot.name})!`)
+      notifyError(`"${dishObj.name}" is already on every ${dayName(day)} (${slot.name})`)
       return
     }
 
     const newItem: MenuItem = {
       id: `temp-${generateUUID()}`,
       locId,
-      dayOfWeek: activeBaseDay,
+      dayOfWeek: day,
       date: null,
       isOverride: false,
       mealSlot: slot.name.toLowerCase(),
@@ -500,7 +489,7 @@ export function FnbMenuPlannerScreen({ locId }: FnbMenuPlannerProps) {
 
     setMenuItems((prev) => [...prev, newItem])
     setHasUnpublishedChanges(true)
-    notifySuccess(`Added "${dishObj.name}" to draft menu (All ${activeBaseDay.toUpperCase()}s - ${slot.name})!`)
+    notifySuccess(`Added "${dishObj.name}" to every ${dayName(day)} · ${slot.name}`)
   }
 
   // Special Slot Dish Handlers (Local Draft Edits until Published)
@@ -566,6 +555,35 @@ export function FnbMenuPlannerScreen({ locId }: FnbMenuPlannerProps) {
     setIsDateCustomizerOpen(true)
   }
 
+  /** Give a date its own menu, starting from that weekday's weekly dishes. */
+  const handleCopyWeeklyToDate = (dateStr: string) => {
+    const day = getDayOfWeekFromDate(dateStr)
+    const base = menuItems.filter((i) => i.dayOfWeek === day && !i.date)
+    if (base.length === 0) {
+      notifyError(`Every ${dayName(day)} has no dishes yet`)
+      return
+    }
+    setMenuItems((prev) => [
+      ...prev,
+      ...base.map((i) => ({
+        ...i,
+        id: `temp-${generateUUID()}`,
+        date: dateStr,
+        dayOfWeek: day,
+        isOverride: true,
+      })),
+    ])
+    setHasUnpublishedChanges(true)
+    notifySuccess(`Copied ${base.length} dishes from the ${dayName(day)} menu to ${formatDDMMYYYY(dateStr)}`)
+  }
+
+  /** Drop a date's own menu: it goes back to the weekly menu. */
+  const handleResetDateToWeekly = (dateStr: string) => {
+    setMenuItems((prev) => prev.filter((i) => i.date !== dateStr))
+    setHasUnpublishedChanges(true)
+    notifySuccess(`${formatDDMMYYYY(dateStr)} now uses the weekly ${dayName(getDayOfWeekFromDate(dateStr))} menu`)
+  }
+
   // Add Item via Drag & Drop inside Date Customizer Modal (Local state edit until published)
   const handleModalAddDishViaDrag = (slot: PropertyMealSlot, dishId: string) => {
     if (!selectedDateForModal) return
@@ -601,30 +619,6 @@ export function FnbMenuPlannerScreen({ locId }: FnbMenuPlannerProps) {
     setMenuItems((prev) => [...prev, newItem])
     setHasUnpublishedChanges(true)
     notifySuccess(`Added "${dishObj.name}" to draft menu for ${formatDDMMYYYY(selectedDateForModal)} (${slot.name})!`)
-  }
-
-  // Helper theme for slots
-  const getSlotTheme = (name: string, index: number) => {
-    const lower = name.toLowerCase()
-    if (lower.includes('break') || lower.includes('morn')) {
-      return { icon: '🌅', bg: 'bg-amber-50/40 border-amber-100', text: 'text-amber-900' }
-    }
-    if (lower.includes('lunch') || lower.includes('after')) {
-      return { icon: '☀️', bg: 'bg-orange-50/40 border-orange-100', text: 'text-orange-900' }
-    }
-    if (lower.includes('snack') || lower.includes('even')) {
-      return { icon: '🌇', bg: 'bg-rose-50/40 border-rose-100', text: 'text-rose-900' }
-    }
-    if (lower.includes('dinn') || lower.includes('night')) {
-      return { icon: '🌙', bg: 'bg-indigo-50/40 border-indigo-100', text: 'text-indigo-900' }
-    }
-    const themes = [
-      { icon: '🌅', bg: 'bg-amber-50/40 border-amber-100', text: 'text-amber-900' },
-      { icon: '☀️', bg: 'bg-orange-50/40 border-orange-100', text: 'text-orange-900' },
-      { icon: '🌇', bg: 'bg-rose-50/40 border-rose-100', text: 'text-rose-900' },
-      { icon: '🌙', bg: 'bg-indigo-50/40 border-indigo-100', text: 'text-indigo-900' },
-    ]
-    return themes[index % themes.length]
   }
 
   // Publish Menu Action (Fires bulk publish API call with all items & special slot dishes)
@@ -683,1142 +677,633 @@ export function FnbMenuPlannerScreen({ locId }: FnbMenuPlannerProps) {
 
   // Active 7 dates for the selected week
   const weekDates = getWeekDates(currentWeekRefDate)
-  const todayStr = new Date().toISOString().split('T')[0]
-  const activeSelectedDate = weekDates.find((w) => w.dayOfWeek === activeBaseDay)?.dateStr || todayStr
+  const activeSelectedDate = weekDates.find((w) => w.dayOfWeek === activeBaseDay)?.dateStr || getTodayDateStr()
 
   return (
     <div className="space-y-6">
       {loading ? (
         <div className="p-12 text-center text-gray-400">Loading food menu...</div>
       ) : (
-        <div className="space-y-8">
-          {/* SECTION 1: RECURRING WEEKLY BASE TEMPLATE (ALL MONDAYS - SUNDAYS) */}
-          <Card className="gap-0 overflow-visible bg-white rounded-2xl border-gray-200/80 shadow-xs p-4 sm:p-6 space-y-4 sm:space-y-6">
-            <div className="space-y-5 border-b border-gray-100 pb-5">
-              {/* Header Title + Action Controls inside Card */}
-              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                <div className="min-w-0">
-                  <h2 className="text-lg font-bold text-gray-900 flex items-center gap-2">
-                    <CalendarIcon className="w-5 h-5 shrink-0 text-[#005390]" />
-                    Weekly Menu Planner
-                  </h2>
-                  <p className="text-xs text-gray-500 mt-0.5">
-                    Dishes served every <strong className="capitalize">{activeBaseDay}</strong> · pick a date to
-                    customize one day
-                  </p>
-                </div>
+        (() => {
+          const shortDate = (dStr: string, withYear = false) => {
+            const [y, m, d] = dStr.split('-').map(Number)
+            return new Date(y, m - 1, d).toLocaleDateString('en-GB', {
+              day: '2-digit',
+              month: 'short',
+              ...(withYear ? { year: 'numeric' } : {}),
+            })
+          }
+          const dayNum = (dStr: string) => Number(dStr.split('-')[2])
+          const monthShort = (dStr: string) => {
+            const [y, m, d] = dStr.split('-').map(Number)
+            return new Date(y, m - 1, d).toLocaleDateString('en-GB', { month: 'short' })
+          }
+          const today = getTodayDateStr()
+          const first = weekDates[0]?.dateStr
+          const last = weekDates[6]?.dateStr
+          const customDates = new Set(menuItems.filter((i) => i.date).map((i) => i.date as string))
+          const dishOf = (item: MenuItem) => dishes.find((d) => d.id === item.dishId) || item.dish
+          const toGrid = (items: MenuItem[]): GridDish[] =>
+            items.map((i) => ({
+              id: i.id,
+              name: dishOf(i)?.name || 'Dish',
+              imageUrl: getDishImageUrl(dishOf(i)),
+            }))
+          /** What a cell shows: the date's own menu if it has one, else the weekday's. */
+          const cellItems = (w: (typeof weekDates)[number], slot: PropertyMealSlot) =>
+            customDates.has(w.dateStr)
+              ? menuItems.filter((i) => i.date === w.dateStr && isItemInSlot(i, slot))
+              : getBaseDayItems(w.dayOfWeek, slot)
+          const isDraft = hasUnpublishedChanges || selectedMenu?.status === 'draft'
+          const isAlreadyPublished = selectedMenu?.status === 'published' && !hasUnpublishedChanges
+          const isMenuEmpty = menuItems.length === 0
+          const viewAllSlot = propertyMealSlots.find((sl) => sl.id === viewAllSlotId) || null
+          const weekServings = propertyMealSlots.reduce(
+            (n, slot) => n + weekDates.reduce((m, w) => m + cellItems(w, slot).length, 0),
+            0,
+          )
+          const customThisWeek = weekDates.filter((w) => customDates.has(w.dateStr)).length
+          const specialCount = propertySpecialSlots.reduce((n, sp) => n + (sp.specialDishes?.length || 0), 0)
+          const GRID_COLS = 'grid grid-cols-[148px_repeat(7,minmax(0,1fr))]'
 
-                {/* Action Buttons & Status Badge grouped inside card */}
-                <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-                  <Badge
-                    variant="outline"
-                    className={`capitalize px-3 py-1.5 text-xs font-bold rounded-xl ${
-                      hasUnpublishedChanges || selectedMenu?.status === 'draft'
-                        ? 'bg-amber-50 text-amber-700 border-amber-200'
-                        : 'bg-emerald-50 text-emerald-700 border-emerald-100'
-                    }`}
-                  >
-                    {hasUnpublishedChanges || selectedMenu?.status === 'draft' ? 'Draft / Unpublished' : 'Published'}
-                  </Badge>
-
-                  {/* Popover Calendar Date Picker */}
-                  <Popover open={isCalendarPopoverOpen} onOpenChange={setIsCalendarPopoverOpen}>
-                    <PopoverTrigger className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border border-blue-200 bg-blue-50/80 text-[#005390] hover:bg-blue-100 transition-colors cursor-pointer shadow-2xs">
-                      <CalendarIcon className="w-4 h-4 text-[#005390]" /> Select Date from Calendar
-                    </PopoverTrigger>
-                    <PopoverContent
-                      className="w-auto p-3 bg-white rounded-2xl shadow-xl border border-gray-200"
-                      align="end"
-                    >
-                      <Calendar
-                        mode="single"
-                        selected={currentWeekRefDate ? new Date(currentWeekRefDate) : undefined}
-                        onSelect={(date) => {
-                          if (date) {
-                            const dStr = date.toISOString().split('T')[0]
-                            handleSelectDateFromCalendar(dStr)
-                            setIsCalendarPopoverOpen(false)
-                          }
-                        }}
-                      />
-                    </PopoverContent>
-                  </Popover>
-
-                  {/* Customize / Edit Custom Menu Button */}
-                  {(() => {
-                    const hasCustomOverride = menuItems.some((i) => i.date === activeSelectedDate)
-                    let btnLabel = ''
-                    if (hasCustomOverride) {
-                      btnLabel = 'Edit Custom Menu'
-                    } else if (activeSelectedDate === todayStr) {
-                      btnLabel = "Customize Today's Menu"
-                    } else {
-                      btnLabel = `Customize ${formatDDMMYYYY(activeSelectedDate)} Menu`
-                    }
-
-                    return (
-                      canUpdateFnb && (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          onClick={() => handleOpenDateCustomizer(activeSelectedDate)}
-                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border-gray-200 bg-gray-50 text-gray-700 hover:bg-gray-100 transition-colors cursor-pointer shadow-2xs"
-                        >
-                          <Edit3 className="w-4 h-4 text-[#005390]" />
-                          {btnLabel}
-                        </Button>
-                      )
-                    )
-                  })()}
-                </div>
-              </div>
-
-              {/* WEEK NAVIGATOR: week range with arrows, one compact chip per day, and a jump back to today */}
-              {(() => {
-                const shortDate = (dStr: string, withYear = false) => {
-                  const [y, m, d] = dStr.split('-').map(Number)
-                  return new Date(y, m - 1, d).toLocaleDateString('en-GB', {
-                    day: '2-digit',
-                    month: 'short',
-                    ...(withYear ? { year: 'numeric' } : {}),
-                  })
-                }
-                const first = weekDates[0]?.dateStr
-                const last = weekDates[6]?.dateStr
-                return (
-                  <div className="flex flex-col gap-3 xl:flex-row xl:items-center">
-                    <div className="flex shrink-0 items-center rounded-xl border border-gray-200 bg-white shadow-2xs">
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        onClick={handlePrevWeek}
-                        className="h-10 w-10 rounded-l-xl rounded-r-none text-gray-600 cursor-pointer"
-                        title="Previous week"
-                        aria-label="Previous week"
+          return (
+            <Card className="gap-0 overflow-visible rounded-2xl border-gray-200/70 bg-white p-4 shadow-[0_1px_3px_rgba(15,23,42,0.06)] sm:p-5">
+              {/* Header: title, week navigation, publish */}
+              <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
+                <div className="flex min-w-0 items-center gap-3">
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#0a6cb5] to-[#005390] text-white shadow-[0_4px_12px_rgba(0,83,144,0.25)]">
+                    <CalendarIcon className="h-5 w-5" />
+                  </span>
+                  <div className="min-w-0">
+                    <h2 className="flex flex-wrap items-center gap-2 text-lg font-bold text-gray-900">
+                      Weekly Menu Planner
+                      <span
+                        className={cn(
+                          'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold',
+                          isDraft ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-700',
+                        )}
                       >
-                        <ChevronLeft className="w-4 h-4" />
-                      </Button>
-                      <span className="flex-1 border-x border-gray-200 px-4 text-center text-sm font-bold whitespace-nowrap text-gray-900">
-                        {first && last ? `${shortDate(first)} – ${shortDate(last, true)}` : ''}
+                        <span className={cn('h-1.5 w-1.5 rounded-full', isDraft ? 'bg-amber-500' : 'bg-emerald-500')} />
+                        {isDraft ? 'Unpublished changes' : 'Published'}
                       </span>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        onClick={handleNextWeek}
-                        className="h-10 w-10 rounded-l-none rounded-r-xl text-gray-600 cursor-pointer"
-                        title="Next week"
-                        aria-label="Next week"
-                      >
-                        <ChevronRight className="w-4 h-4" />
-                      </Button>
-                    </div>
-
-                    <div className="flex min-w-0 flex-1 gap-2 overflow-x-auto pb-1 xl:pb-0">
-                      {weekDates.map((wItem) => {
-                        const isSelected = activeBaseDay === wItem.dayOfWeek
-                        const isToday = wItem.dateStr === getTodayDateStr()
-                        return (
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            key={wItem.dayOfWeek}
-                            onClick={() => setActiveBaseDay(wItem.dayOfWeek)}
-                            aria-pressed={isSelected}
-                            title={isToday ? 'Today' : undefined}
-                            className={`relative flex h-auto min-w-[76px] flex-1 cursor-pointer flex-col items-center gap-0.5 rounded-xl border px-2 py-1.5 font-normal shadow-2xs transition-colors ${
-                              isSelected
-                                ? 'border-[#005390] bg-[#005390] text-white hover:bg-[#005390] hover:text-white'
-                                : isToday
-                                  ? 'border-blue-300 bg-blue-50/70 text-gray-900 hover:bg-blue-50'
-                                  : 'border-gray-200 bg-white text-gray-900 hover:border-blue-300 hover:bg-blue-50/50'
-                            }`}
-                          >
-                            <span className={`text-[11px] ${isSelected ? 'text-blue-100' : 'text-gray-500'}`}>
-                              {wItem.label.slice(0, 3)}
-                            </span>
-                            <span className="text-sm font-bold whitespace-nowrap">{shortDate(wItem.dateStr)}</span>
-                            {isToday && !isSelected && (
-                              <span className="absolute top-1 right-1.5 h-1.5 w-1.5 rounded-full bg-[#005390]" />
-                            )}
-                          </Button>
-                        )
-                      })}
-                    </div>
-
+                    </h2>
+                    <p className="mt-0.5 text-xs text-gray-500">
+                      Drag a dish onto a cell to serve it on that weekday every week · click a date to give just that
+                      day its own menu
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex items-center rounded-xl bg-gray-100/80 p-1">
                     <Button
                       type="button"
-                      variant="outline"
+                      variant="ghost"
+                      size="icon"
+                      onClick={handlePrevWeek}
+                      className="h-8 w-8 cursor-pointer rounded-lg text-gray-600 hover:bg-white"
+                      aria-label="Previous week"
+                    >
+                      <ChevronLeft className="h-4 w-4" />
+                    </Button>
+                    <span className="min-w-[150px] px-2 text-center text-sm font-bold whitespace-nowrap text-gray-900 tabular-nums">
+                      {first && last ? `${shortDate(first)} – ${shortDate(last, true)}` : ''}
+                    </span>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      onClick={handleNextWeek}
+                      className="h-8 w-8 cursor-pointer rounded-lg text-gray-600 hover:bg-white"
+                      aria-label="Next week"
+                    >
+                      <ChevronRight className="h-4 w-4" />
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
                       onClick={handleResetToCurrentWeek}
-                      className="h-10 shrink-0 rounded-xl border-blue-200 bg-blue-50/80 px-5 text-sm font-bold text-[#005390] hover:bg-blue-100 cursor-pointer"
-                      title="Go to today"
+                      className="h-8 cursor-pointer rounded-lg px-3 text-xs font-bold text-[#005390] hover:bg-white"
                     >
                       Today
                     </Button>
                   </div>
-                )
-              })()}
-            </div>
-
-            {/* Custom Menu Override Preview Toggle Banner (if custom override exists for active selected date) */}
-            {(() => {
-              const activeDateStr = weekDates.find((w) => w.dayOfWeek === activeBaseDay)?.dateStr || ''
-              const dateOverridesCount = menuItems.filter((i) => i.date === activeDateStr).length
-
-              if (dateOverridesCount === 0) return null
-
-              return (
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-amber-50/90 border border-amber-200 p-3.5 rounded-2xl shadow-2xs">
-                  <div className="flex items-center gap-2">
-                    <Sparkles className="w-4 h-4 text-amber-700 shrink-0" />
-                    <span className="text-xs font-bold text-amber-900">
-                      Custom Menu on {formatDDMMYYYY(activeDateStr)}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center gap-2 shrink-0">
-                    <Button
-                      type="button"
-                      variant={isPreviewingCustomOverride ? 'default' : 'outline'}
-                      onClick={() => setIsPreviewingCustomOverride(!isPreviewingCustomOverride)}
-                      className={`h-8 px-3.5 text-xs font-extrabold rounded-xl cursor-pointer transition-all ${
-                        isPreviewingCustomOverride
-                          ? 'bg-amber-600 hover:bg-amber-700 text-white shadow-xs'
-                          : 'bg-white text-amber-900 border-amber-300 hover:bg-amber-100'
-                      }`}
-                    >
-                      {isPreviewingCustomOverride ? 'View Weekly Menu' : 'Preview Custom Menu'}
-                    </Button>
-                  </div>
-                </div>
-              )
-            })()}
-
-            {/* 2-Column Drag & Drop Area for Recurring Base Day / Custom Preview */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-              {/* Left Sidebar Palette */}
-              <div className="lg:col-span-4 relative min-h-[380px]">
-                <div className="h-[480px] lg:h-auto lg:absolute lg:inset-0 bg-gray-50/70 p-5 rounded-2xl border border-gray-200/80 space-y-4 flex flex-col shadow-2xs overflow-hidden">
-                  <div className="flex items-center justify-between border-b border-gray-200/60 pb-3 shrink-0">
-                    <h4 className="text-xs font-bold text-gray-900 flex items-center gap-2">
-                      <GripVertical className="w-4 h-4 text-[#005390]" /> Available Dishes
-                    </h4>
-                    <span className="text-[10px] font-extrabold px-2 py-0.5 bg-blue-100 text-[#005390] rounded-full shrink-0">
-                      {isPreviewingCustomOverride ? 'Preview Mode' : `Drag to ${activeBaseDay.toUpperCase()} Slot`}
-                    </span>
-                  </div>
-
-                  <div className="relative shrink-0">
-                    <Search className="w-3.5 h-3.5 text-gray-400 absolute left-3 top-2.5" />
-                    <Input
-                      type="text"
-                      placeholder="Search dishes by name..."
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                      className="w-full pl-9 pr-3 py-1.5 text-xs font-medium border border-gray-200 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-[#005390]"
-                    />
-                  </div>
-
-                  {/* Category Filter Pills Carousel with Nav Buttons */}
-                  <div className="relative border-b border-gray-200/60 pb-2 flex items-center gap-1 shrink-0">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="icon-xs"
-                      onClick={() => scrollCategoryLeft(categoryScrollRef)}
-                      className="w-6 h-6 rounded-full bg-white border border-gray-200 hover:bg-gray-100 flex items-center justify-center text-gray-600 shrink-0 cursor-pointer shadow-2xs transition-colors p-0"
-                      title="Scroll Left"
-                      aria-label="Scroll categories left"
-                    >
-                      <ChevronLeft className="w-3.5 h-3.5" />
-                    </Button>
-
-                    <div
-                      ref={categoryScrollRef}
-                      className="flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-none scroll-smooth flex-1"
-                    >
-                      {categories.map((cat) => (
-                        <Button
-                          key={cat.value}
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => setSelectedCategory(cat.value)}
-                          className={cn(
-                            'px-3 py-1 rounded-xl text-[11px] font-extrabold whitespace-nowrap transition-all shrink-0 cursor-pointer h-auto',
-                            selectedCategory === cat.value
-                              ? 'bg-[#005390] text-white hover:bg-[#005390] hover:text-white shadow-2xs'
-                              : 'bg-white text-gray-600 hover:bg-gray-100 border border-gray-200',
-                          )}
-                        >
-                          {cat.label}
-                        </Button>
-                      ))}
-                    </div>
-
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="icon-xs"
-                      onClick={() => scrollCategoryRight(categoryScrollRef)}
-                      className="w-6 h-6 rounded-full bg-white border border-gray-200 hover:bg-gray-100 flex items-center justify-center text-gray-600 shrink-0 cursor-pointer shadow-2xs transition-colors p-0"
-                      title="Scroll Right"
-                      aria-label="Scroll categories right"
-                    >
-                      <ChevronRight className="w-3.5 h-3.5" />
-                    </Button>
-                  </div>
-
-                  <div className="space-y-2 overflow-y-auto flex-1 min-h-0 pr-1">
-                    {filteredDishes.length === 0 ? (
-                      <div className="py-8 text-center text-xs text-gray-400 italic">No dishes found.</div>
-                    ) : (
-                      filteredDishes.map((dish) => (
-                        <div
-                          key={dish.id}
-                          draggable={!isPreviewingCustomOverride}
-                          onDragStart={(e) => {
-                            if (isPreviewingCustomOverride) return
-                            e.dataTransfer.setData('text/plain', dish.id)
-                            e.dataTransfer.effectAllowed = 'copy'
+                  {canUpdateFnb && (
+                    <Popover open={isCalendarPopoverOpen} onOpenChange={setIsCalendarPopoverOpen}>
+                      <PopoverTrigger className="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3.5 text-xs font-bold text-gray-700 shadow-2xs transition hover:border-[#005390]/30 hover:text-[#005390]">
+                        <Edit3 className="h-4 w-4 text-[#005390]" /> Customize a date
+                      </PopoverTrigger>
+                      <PopoverContent
+                        className="w-auto rounded-2xl border border-gray-200 bg-white p-3 shadow-xl"
+                        align="end"
+                      >
+                        <p className="px-1 pb-2 text-xs font-bold text-gray-700">Pick the date to customize</p>
+                        <Calendar
+                          mode="single"
+                          selected={currentWeekRefDate ? new Date(`${currentWeekRefDate}T00:00:00`) : undefined}
+                          // onDayClick fires for every day, including the one already selected
+                          onDayClick={(date) => {
+                            const dStr = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+                            handleSelectDateFromCalendar(dStr)
+                            setIsCalendarPopoverOpen(false)
                           }}
-                          className={`p-3 bg-white rounded-xl border border-gray-200 transition-all flex items-center justify-between group shadow-2xs ${
-                            isPreviewingCustomOverride
-                              ? 'opacity-60 cursor-not-allowed'
-                              : 'hover:bg-blue-50/60 hover:border-blue-300 cursor-grab active:cursor-grabbing'
-                          }`}
-                        >
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <GripVertical className="w-4 h-4 text-gray-400 group-hover:text-[#005390] shrink-0" />
-                            {(() => {
-                              const imgUrl = getDishImageUrl(dish)
-                              return imgUrl ? (
-                                <img
-                                  src={imgUrl}
-                                  alt={dish.name}
-                                  className="w-8 h-8 rounded-lg object-cover shrink-0 border border-gray-200"
-                                />
-                              ) : (
-                                <div className="w-8 h-8 rounded-lg bg-orange-100/70 text-orange-600 flex items-center justify-center shrink-0 border border-orange-200/50">
-                                  <Utensils className="w-3.5 h-3.5" />
-                                </div>
-                              )
-                            })()}
-                            <div className="min-w-0">
-                              <div className="font-bold text-xs text-gray-900 truncate">{dish.name}</div>
-                              <div className="text-[10px] text-gray-500 capitalize truncate mt-0.5">
-                                <span className="font-semibold text-gray-700">{dish.category.replace('_', ' ')}</span> •
-                                ₹{dish.basePrice}
-                              </div>
-                            </div>
-                          </div>
-                          {canUpdateFnb &&
-                            !isPreviewingCustomOverride &&
-                            (propertyMealSlots.length > 0 || propertySpecialSlots.length > 0) && (
-                              <Popover>
-                                <PopoverTrigger
-                                  className="px-2 py-1 bg-blue-50 hover:bg-blue-100 text-[#005390] text-[10px] font-extrabold rounded-lg border border-blue-200 shrink-0 flex items-center gap-0.5 transition-colors cursor-pointer"
-                                  title="1-Click Add to Meal Slot"
-                                >
-                                  <Plus className="w-3 h-3" /> Add
-                                </PopoverTrigger>
-                                <PopoverContent
-                                  className="w-52 p-1.5 bg-white rounded-xl shadow-lg border border-gray-200 text-xs"
-                                  align="end"
-                                >
-                                  {propertyMealSlots.length > 0 && (
-                                    <>
-                                      <div className="text-[10px] font-bold text-gray-400 px-2 py-1 uppercase tracking-wider">
-                                        Regular Slots:
-                                      </div>
-                                      {propertyMealSlots.map((s) => (
-                                        <Button
-                                          key={s.id}
-                                          type="button"
-                                          variant="ghost"
-                                          size="sm"
-                                          onClick={() => handleAddBaseWeeklyDish(s, dish.id)}
-                                          className="w-full text-left justify-between px-2.5 py-1.5 h-auto rounded-lg hover:bg-blue-50 text-gray-800 font-bold hover:text-[#005390] transition-colors flex items-center text-xs cursor-pointer"
-                                        >
-                                          <span>{s.name}</span>
-                                          <span className="text-[10px] text-gray-400 font-normal">{s.startTime}</span>
-                                        </Button>
-                                      ))}
-                                    </>
-                                  )}
-
-                                  {propertySpecialSlots.length > 0 && (
-                                    <>
-                                      <div className="text-[10px] font-bold text-amber-600 px-2 py-1 mt-1 border-t border-gray-100 uppercase tracking-wider flex items-center gap-1">
-                                        <Sparkles className="w-3 h-3" /> Special Slots (Every Day):
-                                      </div>
-                                      {propertySpecialSlots.map((sp) => (
-                                        <Button
-                                          key={sp.id}
-                                          type="button"
-                                          variant="ghost"
-                                          size="sm"
-                                          onClick={() => handleAddSpecialDish(sp.id, dish.id)}
-                                          className="w-full text-left justify-between px-2.5 py-1.5 h-auto rounded-lg hover:bg-amber-50 text-gray-800 font-bold hover:text-amber-800 transition-colors flex items-center text-xs cursor-pointer"
-                                        >
-                                          <span>{sp.name}</span>
-                                          <span className="text-[10px] text-amber-600 font-semibold">Special</span>
-                                        </Button>
-                                      ))}
-                                    </>
-                                  )}
-                                </PopoverContent>
-                              </Popover>
-                            )}
-                        </div>
-                      ))
-                    )}
-                  </div>
+                        />
+                      </PopoverContent>
+                    </Popover>
+                  )}
+                  {canUpdateFnb && (
+                    <Button
+                      type="button"
+                      disabled={isMenuEmpty || isAlreadyPublished}
+                      title={
+                        isAlreadyPublished
+                          ? 'Menu is already published'
+                          : isMenuEmpty
+                            ? 'Add at least 1 dish first'
+                            : undefined
+                      }
+                      onClick={() => setIsReviewModalOpen(true)}
+                      className={cn(
+                        'h-10 cursor-pointer gap-1.5 rounded-xl px-4 text-xs font-bold shadow-sm',
+                        isDraft && !isMenuEmpty
+                          ? 'bg-amber-500 text-white hover:bg-amber-600'
+                          : 'bg-[#005390] text-white hover:bg-[#004070]',
+                      )}
+                    >
+                      <Send className="h-4 w-4" /> Review & Publish
+                    </Button>
+                  )}
                 </div>
               </div>
 
-              {/* Right Dynamic Property Meal Slots for Active Day of Week / Custom Preview */}
-              <div className="lg:col-span-8">
-                {propertyMealSlots.length === 0 ? (
-                  <div className="bg-white p-12 text-center rounded-2xl border border-gray-100 shadow-2xs space-y-3">
-                    <Clock className="w-12 h-12 text-gray-300 mx-auto" />
-                    <h3 className="text-base font-bold text-gray-800">No Meal Slots Assigned to This Property</h3>
-                    <p className="text-xs text-gray-500 max-w-md mx-auto">
-                      Go to the <strong>Meal Slots & Timings</strong> tab to assign meal slots to this property
-                      location.
+              {/* This week at a glance */}
+              <div className="mt-4 flex flex-wrap gap-2 border-b border-gray-100 pb-4 text-xs">
+                {[
+                  {
+                    icon: Utensils,
+                    label: 'dishes served this week',
+                    value: weekServings,
+                    tone: 'text-[#005390] bg-[#005390]/5',
+                  },
+                  {
+                    icon: Clock,
+                    label: 'meal slots',
+                    value: propertyMealSlots.length,
+                    tone: 'text-gray-700 bg-gray-100/80',
+                  },
+                  {
+                    icon: Edit3,
+                    label: customThisWeek === 1 ? 'date with its own menu' : 'dates with their own menu',
+                    value: customThisWeek,
+                    tone: 'text-amber-800 bg-amber-50',
+                  },
+                  {
+                    icon: Sparkles,
+                    label: 'special dishes, every day',
+                    value: specialCount,
+                    tone: 'text-amber-800 bg-amber-50',
+                  },
+                ].map((s) => (
+                  <span
+                    key={s.label}
+                    className={cn('inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5', s.tone)}
+                  >
+                    <s.icon className="h-3.5 w-3.5" />
+                    <b className="tabular-nums">{s.value}</b> {s.label}
+                  </span>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 pt-4 lg:grid-cols-[264px_minmax(0,1fr)]">
+                {/* Dish catalogue: drag onto the grid */}
+                <DishCatalogue
+                  className="lg:sticky lg:top-0 lg:max-h-[calc(100dvh-200px)] lg:self-start"
+                  dishes={filteredDishes}
+                  categories={presentCategories}
+                  query={searchQuery}
+                  onQueryChange={setSearchQuery}
+                  category={selectedCategory}
+                  onCategoryChange={setSelectedCategory}
+                  canDrag={canUpdateFnb}
+                  onDragChange={setDraggingDish}
+                  imageOf={(dish) => getDishImageUrl(dish)}
+                />
+
+                {/* Week grid: meal slots × days */}
+                {propertyMealSlots.length === 0 && propertySpecialSlots.length === 0 ? (
+                  <div className="space-y-2 rounded-2xl border border-dashed border-gray-200 p-10 text-center">
+                    <Clock className="mx-auto h-10 w-10 text-gray-300" />
+                    <p className="text-sm font-bold text-gray-800">No meal slots at this property</p>
+                    <p className="text-xs text-gray-500">
+                      Assign meal slots in the <strong>Meal Slots & Timings</strong> tab first.
                     </p>
                   </div>
                 ) : (
-                  <div>
-                    {/* Meal Slots Toolbar with Collapse All / Expand All */}
-                    <div className="flex items-center justify-between gap-3 mb-3.5 bg-white px-4 py-2.5 rounded-2xl border border-gray-200/80 shadow-2xs">
-                      <span className="text-xs font-bold text-gray-700">
-                        {propertyMealSlots.length} Meal Slot{propertyMealSlots.length !== 1 ? 's' : ''} Configured
-                      </span>
-                      <div className="flex items-center gap-2">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={handleCollapseAll}
-                          className="px-2.5 py-1 text-[11px] font-bold text-gray-600 hover:text-gray-900 bg-gray-50 hover:bg-gray-100 border border-gray-200 rounded-lg cursor-pointer transition-colors shadow-2xs h-auto"
-                        >
-                          ↕️ Collapse All
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={handleExpandAll}
-                          className="px-2.5 py-1 text-[11px] font-bold text-[#005390] hover:bg-blue-50 bg-blue-50/50 border border-blue-200 rounded-lg cursor-pointer transition-colors shadow-2xs h-auto"
-                        >
-                          ↕️ Expand All
-                        </Button>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      {propertyMealSlots.map((slot, index) => {
-                        const theme = getSlotTheme(slot.name, index)
-                        const activeDateStr = weekDates.find((w) => w.dayOfWeek === activeBaseDay)?.dateStr || ''
-                        const slotItems = isPreviewingCustomOverride
-                          ? menuItems.filter((i) => i.date === activeDateStr && isItemInSlot(i, slot))
-                          : getBaseDayItems(activeBaseDay, slot)
-
-                        const isHovering = !isPreviewingCustomOverride && dragOverSlotId === slot.id
-                        const isCollapsed = Boolean(collapsedSlots[slot.id])
-
-                        return (
-                          <div
-                            key={slot.id}
-                            onDragOver={(e) => {
-                              if (isPreviewingCustomOverride) return
-                              e.preventDefault()
-                              e.dataTransfer.dropEffect = 'copy'
-                            }}
-                            onDragEnter={(e) => {
-                              if (isPreviewingCustomOverride) return
-                              e.preventDefault()
-                              setDragOverSlotId(slot.id)
-                            }}
-                            onDragLeave={() => {
-                              setDragOverSlotId(null)
-                            }}
-                            onDrop={(e) => {
-                              if (isPreviewingCustomOverride) return
-                              e.preventDefault()
-                              setDragOverSlotId(null)
-                              const dishId = e.dataTransfer.getData('text/plain')
-                              if (dishId) {
-                                handleAddBaseWeeklyDish(slot, dishId)
-                              }
-                            }}
-                            className={`p-4 rounded-2xl border transition-all flex flex-col justify-between space-y-3 ${
-                              isCollapsed ? 'min-h-[70px]' : 'min-h-[220px]'
-                            } ${
-                              isHovering
-                                ? 'bg-blue-50/90 border-2 border-dashed border-[#005390] ring-4 ring-blue-100 scale-[1.01] shadow-md'
-                                : `${theme.bg}`
-                            }`}
-                          >
-                            <div className="space-y-3">
-                              <div className="flex items-center justify-between border-b border-gray-200/60 pb-2.5">
-                                <div className="flex items-center gap-2">
-                                  <span className="text-sm">{theme.icon}</span>
-                                  <div>
-                                    <span className="text-xs font-extrabold text-gray-800">{slot.name}</span>
-                                    <div className="flex items-center gap-1 text-[10px] text-gray-500 font-semibold mt-0.5">
-                                      <Clock className="w-3 h-3 text-[#005390]" />
-                                      <span>
-                                        {slot.startTime} - {slot.endTime}
-                                      </span>
-                                    </div>
-                                  </div>
-                                </div>
-                                <div className="flex items-center gap-2">
-                                  <span className="text-[10px] font-bold text-gray-500 shrink-0">
-                                    {slotItems.length} Dish{slotItems.length !== 1 ? 'es' : ''}
-                                  </span>
-                                  <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="icon-xs"
-                                    onClick={() => toggleSlotCollapse(slot.id)}
-                                    className="p-1 rounded-lg hover:bg-white/80 text-gray-500 hover:text-gray-900 transition-colors cursor-pointer h-auto"
-                                    title={isCollapsed ? 'Expand Meal Slot' : 'Collapse Meal Slot'}
-                                    aria-label={isCollapsed ? `Expand ${slot.name}` : `Collapse ${slot.name}`}
-                                  >
-                                    <ExpandChevron open={!isCollapsed} from="down" className="w-4 h-4" />
-                                  </Button>
-                                </div>
-                              </div>
-
-                              {isHovering ? (
-                                <div className="py-4 text-center font-extrabold text-xs text-[#005390] bg-white/90 rounded-xl border border-dashed border-[#005390] animate-pulse shadow-2xs">
-                                  ⬇️ Drop Dish to add to {slot.name}
-                                </div>
-                              ) : isCollapsed ? (
-                                <div className="text-[11px] text-gray-600 font-medium italic truncate flex items-center justify-between pt-0.5">
-                                  <span className="truncate">
-                                    {slotItems.length > 0
-                                      ? slotItems
-                                          .map((i) => (dishes.find((d) => d.id === i.dishId) || i.dish)?.name)
-                                          .filter(Boolean)
-                                          .join(', ')
-                                      : 'No dishes added yet.'}
-                                  </span>
-                                </div>
-                              ) : slotItems.length === 0 ? (
-                                <div className="py-8 text-center text-xs text-gray-400 italic bg-white/50 rounded-xl border border-dashed border-gray-200">
-                                  {isPreviewingCustomOverride
-                                    ? `No custom dishes configured for ${slot.name}.`
-                                    : `Drag & drop dish here to serve on All ${activeBaseDay.toUpperCase()}s.`}
-                                </div>
-                              ) : (
-                                <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
-                                  {slotItems.map((item) => {
-                                    const fullDish = dishes.find((d) => d.id === item.dishId) || item.dish
-                                    const imgUrl = getDishImageUrl(fullDish)
-
-                                    return (
-                                      <div
-                                        key={item.id}
-                                        className="bg-white p-2.5 rounded-xl border border-gray-200/80 shadow-2xs flex items-center justify-between gap-2.5"
-                                      >
-                                        <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                                          {imgUrl ? (
-                                            <img
-                                              src={imgUrl}
-                                              alt={fullDish?.name || 'Dish'}
-                                              className="w-8 h-8 rounded-lg object-cover shrink-0 border border-gray-200"
-                                            />
-                                          ) : (
-                                            <div className="w-8 h-8 rounded-lg bg-orange-100/70 text-orange-600 flex items-center justify-center shrink-0 border border-orange-200/50">
-                                              <Utensils className="w-3.5 h-3.5" />
-                                            </div>
-                                          )}
-                                          <div className="space-y-0.5 flex-1 min-w-0">
-                                            <div className="font-bold text-gray-900 text-xs truncate">
-                                              {fullDish?.name || 'Dish'}
-                                            </div>
-                                            <div className="text-[10px] text-gray-400 capitalize truncate">
-                                              {fullDish?.category ? fullDish.category.replace('_', ' ') : ''} • ₹
-                                              {dishes.find((d) => d.id === item.dishId)?.basePrice ??
-                                                fullDish?.basePrice ??
-                                                0}
-                                            </div>
-                                          </div>
-                                        </div>
-                                        {canUpdateFnb && !isPreviewingCustomOverride && (
-                                          <Button
-                                            type="button"
-                                            variant="ghost"
-                                            size="icon-xs"
-                                            onClick={() => handleDeleteMenuItem(item.id)}
-                                            className="p-1.5 text-gray-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer shrink-0 h-auto"
-                                            aria-label={`Delete ${fullDish?.name || 'dish'} from menu`}
-                                          >
-                                            <Trash2 className="w-3.5 h-3.5" />
-                                          </Button>
-                                        )}
-                                      </div>
-                                    )
-                                  })}
-                                </div>
-                              )}
-                            </div>
-                          </div>
-                        )
-                      })}
-                    </div>
-                  </div>
-                )}
-
-                {/* Special Meal Slots Section (Continuous / Available Every Day) */}
-                {propertySpecialSlots.length > 0 && (
-                  <div className="mt-6 space-y-3 pt-6 border-t border-gray-200/80">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-amber-50/60 p-3.5 rounded-2xl border border-amber-200/80 shadow-2xs">
-                      <div className="flex items-center gap-2">
-                        <Sparkles className="w-5 h-5 text-amber-600 shrink-0" />
-                        <div>
-                          <h4 className="text-xs font-black text-amber-950 flex items-center gap-1.5">
-                            Special Meal Slot
-                          </h4>
-                          <p className="text-[11px] text-amber-800/80 font-medium">
-                            Dishes added to special meal slots remain active continuously on every day without date
-                            restrictions.
-                          </p>
+                  <div className="min-w-0 overflow-x-auto rounded-2xl bg-white shadow-[0_1px_3px_rgba(15,23,42,0.06)] ring-1 ring-gray-200/80">
+                    <div className="min-w-[940px] divide-y divide-gray-100">
+                      {/* Day headers */}
+                      <div className={cn(GRID_COLS, 'divide-x divide-gray-100 bg-gradient-to-b from-gray-50 to-white')}>
+                        <div className="sticky left-0 z-10 flex items-end bg-gray-50 px-3 py-3 text-[10px] font-bold tracking-[0.12em] text-gray-400 uppercase">
+                          Meal slot
                         </div>
-                      </div>
-                      <Badge className="bg-amber-100 text-amber-900 border-amber-300 text-[10px] font-extrabold uppercase shrink-0">
-                        {propertySpecialSlots.length} Special Slot{propertySpecialSlots.length !== 1 ? 's' : ''}
-                      </Badge>
-                    </div>
-
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      {propertySpecialSlots.map((spSlot) => {
-                        const specDishes = spSlot.specialDishes || []
-                        const isHovering = dragOverSlotId === `special-${spSlot.id}`
-                        const isCollapsed = Boolean(collapsedSlots[`special-${spSlot.id}`])
-
-                        return (
-                          <div
-                            key={spSlot.id}
-                            onDragOver={(e) => {
-                              e.preventDefault()
-                              e.dataTransfer.dropEffect = 'copy'
-                            }}
-                            onDragEnter={(e) => {
-                              e.preventDefault()
-                              setDragOverSlotId(`special-${spSlot.id}`)
-                            }}
-                            onDragLeave={() => {
-                              setDragOverSlotId(null)
-                            }}
-                            onDrop={(e) => {
-                              e.preventDefault()
-                              setDragOverSlotId(null)
-                              const dishId = e.dataTransfer.getData('text/plain')
-                              if (dishId) {
-                                handleAddSpecialDish(spSlot.id, dishId)
+                        {weekDates.map((w, i) => {
+                          const isToday = w.dateStr === today
+                          const isCustom = customDates.has(w.dateStr)
+                          return (
+                            <button
+                              key={w.dateStr}
+                              type="button"
+                              disabled={!canUpdateFnb}
+                              onClick={() => {
+                                setActiveBaseDay(w.dayOfWeek)
+                                handleOpenDateCustomizer(w.dateStr)
+                              }}
+                              title={
+                                canUpdateFnb
+                                  ? isCustom
+                                    ? `Edit ${formatDDMMYYYY(w.dateStr)}'s own menu`
+                                    : `Give ${formatDDMMYYYY(w.dateStr)} its own menu`
+                                  : undefined
                               }
-                            }}
-                            className={`p-4 rounded-2xl border transition-all flex flex-col justify-between space-y-3 bg-amber-50/30 border-amber-200/70 ${
-                              isCollapsed ? 'min-h-[70px]' : 'min-h-[220px]'
-                            } ${
-                              isHovering
-                                ? 'bg-amber-100/90 border-2 border-dashed border-amber-500 ring-4 ring-amber-100 scale-[1.01] shadow-md'
-                                : ''
-                            }`}
-                          >
-                            <div className="space-y-3">
-                              <div className="flex items-center justify-between border-b border-amber-200/60 pb-2.5">
-                                <div className="flex items-center gap-2">
-                                  <span className="text-sm">⭐</span>
-                                  <div>
-                                    <span className="text-xs font-black text-amber-950">{spSlot.name}</span>
-                                    <div className="flex items-center gap-1 text-[10px] text-amber-700 font-bold mt-0.5">
-                                      <Sparkles className="w-3 h-3 text-amber-500" />
-                                      <span>Available Every Day</span>
-                                    </div>
-                                  </div>
-                                </div>
-                                <div className="flex items-center gap-2">
-                                  <span className="text-[10px] font-bold text-amber-800 shrink-0">
-                                    {specDishes.length} Dish{specDishes.length !== 1 ? 'es' : ''}
-                                  </span>
-                                  <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="icon-xs"
-                                    onClick={() => toggleSlotCollapse(`special-${spSlot.id}`)}
-                                    className="p-1 rounded-lg hover:bg-amber-100 text-amber-800 transition-colors cursor-pointer h-auto"
-                                    title={isCollapsed ? 'Expand Special Slot' : 'Collapse Special Slot'}
-                                    aria-label={isCollapsed ? `Expand ${spSlot.name}` : `Collapse ${spSlot.name}`}
-                                  >
-                                    <ExpandChevron open={!isCollapsed} from="down" className="w-4 h-4" />
-                                  </Button>
+                              className={cn(
+                                'group/day relative flex flex-col items-center gap-1 px-1 pt-2.5 pb-2 transition enabled:cursor-pointer enabled:hover:bg-[#005390]/[0.04]',
+                                i >= 5 && !isToday && 'bg-slate-50/60',
+                              )}
+                            >
+                              <span
+                                className={cn(
+                                  'text-[10px] font-bold tracking-[0.12em] uppercase',
+                                  isToday ? 'text-[#005390]' : i >= 5 ? 'text-gray-400' : 'text-gray-500',
+                                )}
+                              >
+                                {w.label.slice(0, 3)}
+                              </span>
+                              <span
+                                className={cn(
+                                  'flex h-9 w-9 items-center justify-center rounded-full text-base font-bold tabular-nums transition',
+                                  isToday
+                                    ? 'bg-gradient-to-br from-[#0a6cb5] to-[#005390] text-white shadow-[0_0_0_4px_rgba(0,83,144,0.12)]'
+                                    : 'text-gray-900 group-hover/day:bg-white group-hover/day:shadow-sm',
+                                )}
+                              >
+                                {dayNum(w.dateStr)}
+                              </span>
+                              <span className="text-[10px] font-medium text-gray-400">
+                                {isToday ? 'Today' : monthShort(w.dateStr)}
+                              </span>
+                              {isCustom ? (
+                                <span className="absolute top-1.5 right-1.5 rounded-full bg-amber-100 px-1.5 py-px text-[9px] font-bold tracking-wide text-amber-800 uppercase">
+                                  Custom
+                                </span>
+                              ) : (
+                                canUpdateFnb && (
+                                  <Edit3 className="absolute top-2 right-2 h-3 w-3 text-[#005390] opacity-0 transition group-hover/day:opacity-60" />
+                                )
+                              )}
+                            </button>
+                          )
+                        })}
+                      </div>
+
+                      {/* One row per meal slot */}
+                      {propertyMealSlots.map((slot) => {
+                        const look = slotLook(slot.name)
+                        const weekCount = weekDates.reduce((n, w) => n + cellItems(w, slot).length, 0)
+                        return (
+                          <div key={slot.id} className={cn(GRID_COLS, 'divide-x divide-gray-100')}>
+                            <div
+                              className={cn(
+                                'sticky left-0 z-10 flex flex-col justify-between gap-2 border-l-[3px] bg-white px-3 py-2.5',
+                                look.border,
+                              )}
+                            >
+                              <div className="flex items-start gap-2">
+                                <span
+                                  className={cn(
+                                    'flex h-7 w-7 shrink-0 items-center justify-center rounded-lg',
+                                    look.tile,
+                                  )}
+                                >
+                                  <look.icon className="h-3.5 w-3.5" />
+                                </span>
+                                <div className="min-w-0">
+                                  <p className="text-[13px] leading-tight font-bold text-gray-900">{slot.name}</p>
+                                  <p className="mt-0.5 text-[11px] font-medium text-gray-500 tabular-nums">
+                                    {slot.startTime} – {slot.endTime}
+                                  </p>
                                 </div>
                               </div>
-
-                              {isHovering ? (
-                                <div className="py-4 text-center font-extrabold text-xs text-amber-800 bg-white/90 rounded-xl border border-dashed border-amber-500 animate-pulse shadow-2xs">
-                                  ⬇️ Drop Dish to add to {spSlot.name} (Special)
-                                </div>
-                              ) : isCollapsed ? (
-                                <div className="text-[11px] text-amber-900 font-medium italic truncate flex items-center justify-between pt-0.5">
-                                  <span className="truncate">
-                                    {specDishes.length > 0
-                                      ? specDishes.map((sd) => sd.dish?.name || 'Dish').join(', ')
-                                      : 'No special dishes added yet.'}
-                                  </span>
-                                </div>
-                              ) : specDishes.length === 0 ? (
-                                <div className="py-8 text-center text-xs text-amber-800/60 italic bg-white/60 rounded-xl border border-dashed border-amber-200">
-                                  Drag & drop dish here to serve on Every Day for {spSlot.name}.
-                                </div>
-                              ) : (
-                                <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
-                                  {specDishes.map((sdItem) => {
-                                    const fullDish = sdItem.dish
-                                    const imgUrl = getDishImageUrl(fullDish)
-
-                                    return (
-                                      <div
-                                        key={sdItem.id}
-                                        className="bg-white p-2.5 rounded-xl border border-amber-200/80 shadow-2xs flex items-center justify-between gap-2.5"
-                                      >
-                                        <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                                          {imgUrl ? (
-                                            <img
-                                              src={imgUrl}
-                                              alt={fullDish?.name || 'Dish'}
-                                              className="w-8 h-8 rounded-lg object-cover shrink-0 border border-gray-200"
-                                            />
-                                          ) : (
-                                            <div className="w-8 h-8 rounded-lg bg-amber-100/70 text-amber-700 flex items-center justify-center shrink-0 border border-amber-200/50">
-                                              <Utensils className="w-3.5 h-3.5" />
-                                            </div>
-                                          )}
-                                          <div className="space-y-0.5 flex-1 min-w-0">
-                                            <div className="font-bold text-gray-900 text-xs truncate">
-                                              {fullDish?.name || 'Special Dish'}
-                                            </div>
-                                            <div className="text-[10px] text-amber-700 font-semibold capitalize truncate">
-                                              Special Dish • ₹{sdItem.price}
-                                            </div>
-                                          </div>
-                                        </div>
-
-                                        <Button
-                                          type="button"
-                                          variant="ghost"
-                                          size="icon-xs"
-                                          onClick={() => handleRemoveSpecialDish(sdItem.id, fullDish?.name)}
-                                          className="p-1.5 text-gray-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer shrink-0 h-auto"
-                                          title="Remove from Special Slot"
-                                          aria-label={`Remove ${fullDish?.name || 'dish'} from special slot`}
-                                        >
-                                          <Trash2 className="w-3.5 h-3.5" />
-                                        </Button>
-                                      </div>
-                                    )
-                                  })}
-                                </div>
-                              )}
+                              <button
+                                type="button"
+                                onClick={() => setViewAllSlotId(slot.id)}
+                                className="flex w-fit cursor-pointer items-center gap-0.5 rounded-md text-[11px] font-semibold text-gray-500 transition hover:text-[#005390]"
+                              >
+                                {weekCount} {weekCount === 1 ? 'dish' : 'dishes'} · View all
+                                <ChevronRight className="h-3 w-3" />
+                              </button>
                             </div>
+                            {weekDates.map((w, i) => {
+                              const isCustom = customDates.has(w.dateStr)
+                              const editable = canUpdateFnb && !isCustom
+                              return (
+                                <MenuCell
+                                  key={w.dateStr}
+                                  dishes={toGrid(cellItems(w, slot))}
+                                  tone={isCustom ? 'custom' : 'regular'}
+                                  pickerDishes={dishes}
+                                  highlight={w.dateStr === today}
+                                  weekend={i >= 5}
+                                  dragging={draggingDish}
+                                  addTitle={`Add to ${slot.name} · every ${w.label}`}
+                                  onAdd={
+                                    editable
+                                      ? (dishId) => handleAddBaseWeeklyDish(slot, dishId, w.dayOfWeek)
+                                      : undefined
+                                  }
+                                  onRemove={editable ? handleDeleteMenuItem : undefined}
+                                />
+                              )
+                            })}
                           </div>
                         )
                       })}
+
+                      {/* Special slots: same dishes every day, so one cell spans the week */}
+                      {propertySpecialSlots.map((sp) => (
+                        <div
+                          key={sp.id}
+                          className={cn(GRID_COLS, 'bg-gradient-to-r from-amber-50 via-amber-50/40 to-white')}
+                        >
+                          <div className="sticky left-0 z-10 flex items-start gap-2 border-l-[3px] border-l-amber-400 bg-amber-50 px-3 py-2.5">
+                            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-100 text-amber-600">
+                              <Sparkles className="h-3.5 w-3.5" />
+                            </span>
+                            <div className="min-w-0">
+                              <p className="text-[13px] leading-tight font-bold text-amber-950">{sp.name}</p>
+                              <p className="mt-0.5 text-[11px] font-medium text-amber-700">Every day</p>
+                            </div>
+                          </div>
+                          <MenuCell
+                            dragging={draggingDish}
+                            className="col-span-7 flex-row flex-wrap items-center bg-transparent [&>*]:max-w-[220px]"
+                            visible={Number.POSITIVE_INFINITY}
+                            dishes={(sp.specialDishes || []).map((d) => ({
+                              id: d.id,
+                              name: d.dish?.name || dishes.find((x) => x.id === d.dishId)?.name || 'Dish',
+                              price: d.price,
+                              imageUrl: getDishImageUrl(d.dish || dishes.find((x) => x.id === d.dishId)),
+                            }))}
+                            tone="special"
+                            pickerDishes={dishes}
+                            addTitle={`Add to ${sp.name}`}
+                            onAdd={canUpdateFnb ? (dishId) => handleAddSpecialDish(sp.id, dishId) : undefined}
+                            onRemove={
+                              canUpdateFnb
+                                ? (id) =>
+                                    handleRemoveSpecialDish(id, sp.specialDishes?.find((d) => d.id === id)?.dish?.name)
+                                : undefined
+                            }
+                          />
+                        </div>
+                      ))}
                     </div>
                   </div>
                 )}
               </div>
-            </div>
 
-            {/* Footer: publish the week's menu once it has been reviewed. Sticky, so it stays in view while the menu scrolls behind it. */}
-            {canUpdateFnb &&
-              (() => {
-                const isAlreadyPublished = selectedMenu?.status === 'published' && !hasUnpublishedChanges
-                const isMenuEmpty = menuItems.length === 0
-                const isDisabled = isMenuEmpty || isAlreadyPublished
-                // Disabled buttons show no tooltip, so the reason is written out beside the button.
-                const hint = isAlreadyPublished
-                  ? 'Menu is already published.'
-                  : isMenuEmpty
-                    ? 'Add at least 1 dish to the menu before reviewing or publishing.'
-                    : hasUnpublishedChanges || selectedMenu?.status === 'draft'
-                      ? 'You have unpublished changes.'
-                      : ''
-
-                return (
-                  <div className="sticky bottom-0 z-20 -mx-6 -mb-6 flex flex-col gap-3 rounded-b-2xl border-t border-gray-200 bg-white/95 px-6 py-4 shadow-[0_-6px_16px_-8px_rgba(0,0,0,0.12)] backdrop-blur-sm sm:flex-row sm:items-center sm:justify-end">
-                    {hint && <p className="text-xs text-gray-500 sm:mr-auto">{hint}</p>}
-                    <Button
-                      type="button"
-                      disabled={isDisabled}
-                      onClick={() => setIsReviewModalOpen(true)}
-                      className={`inline-flex h-11 items-center justify-center gap-2 rounded-xl px-6 text-sm font-bold transition-all shadow-2xs ${
-                        isAlreadyPublished
-                          ? 'bg-gray-100 text-gray-400 border border-gray-200 cursor-not-allowed opacity-70 shadow-none'
-                          : isMenuEmpty
-                            ? 'bg-gray-200 text-gray-400 cursor-not-allowed opacity-60'
-                            : hasUnpublishedChanges || selectedMenu?.status === 'draft'
-                              ? 'bg-amber-600 text-white hover:bg-amber-700 animate-pulse cursor-pointer'
-                              : 'bg-[#005390] text-white hover:bg-[#004070] cursor-pointer'
-                      }`}
-                    >
-                      <Eye className="w-4 h-4" /> Review & Publish Menu
-                    </Button>
-                  </div>
-                )
-              })()}
-          </Card>
-        </div>
+              {/* View all: one meal slot across the week */}
+              <Sheet open={!!viewAllSlot} onOpenChange={(open) => !open && setViewAllSlotId(null)}>
+                <SheetContent side="right" className="w-full gap-0 p-0 sm:max-w-md">
+                  {viewAllSlot && (
+                    <>
+                      <SheetHeader className="border-b border-gray-100 px-5 py-4">
+                        <SheetTitle className="text-base font-bold text-gray-900">{viewAllSlot.name}</SheetTitle>
+                        <SheetDescription className="text-xs text-gray-500">
+                          {viewAllSlot.startTime}–{viewAllSlot.endTime} ·{' '}
+                          {first && last ? `${shortDate(first)} – ${shortDate(last, true)}` : ''}
+                        </SheetDescription>
+                      </SheetHeader>
+                      <div className="divide-y divide-gray-100 overflow-y-auto">
+                        {weekDates.map((w) => {
+                          const isCustom = customDates.has(w.dateStr)
+                          const items = isCustom
+                            ? menuItems.filter((i) => i.date === w.dateStr && isItemInSlot(i, viewAllSlot))
+                            : getBaseDayItems(w.dayOfWeek, viewAllSlot)
+                          const editable = canUpdateFnb && !isCustom
+                          return (
+                            <div key={w.dateStr} className="space-y-1.5 px-5 py-3">
+                              <div className="flex items-center justify-between gap-2">
+                                <p className="text-xs font-bold text-gray-900">
+                                  {w.label} · {shortDate(w.dateStr)}
+                                  {w.dateStr === today && <span className="ml-1.5 text-[#005390]">Today</span>}
+                                </p>
+                                <span className="text-[10px] font-semibold text-gray-400">
+                                  {isCustom ? 'Own menu for this date' : `Every ${w.label}`}
+                                </span>
+                              </div>
+                              <div className="flex flex-wrap gap-1">
+                                {toGrid(items).map((d) => (
+                                  <DishChip
+                                    key={d.id}
+                                    dish={d}
+                                    tone={isCustom ? 'custom' : 'regular'}
+                                    onRemove={editable ? () => handleDeleteMenuItem(d.id) : undefined}
+                                  />
+                                ))}
+                                {items.length === 0 && <span className="text-[11px] text-gray-400">No dishes</span>}
+                              </div>
+                              {editable && (
+                                <div className="w-32">
+                                  <DishPicker
+                                    dishes={dishes}
+                                    onPick={(dishId) => handleAddBaseWeeklyDish(viewAllSlot, dishId, w.dayOfWeek)}
+                                    title={`Add to ${viewAllSlot.name} · every ${w.label}`}
+                                    trigger={
+                                      <>
+                                        <Plus className="h-3 w-3" /> Add dish
+                                      </>
+                                    }
+                                  />
+                                </div>
+                              )}
+                            </div>
+                          )
+                        })}
+                      </div>
+                    </>
+                  )}
+                </SheetContent>
+              </Sheet>
+            </Card>
+          )
+        })()
       )}
 
       {/* SHADCN UI DIALOG: DATE CUSTOMIZER MODAL WITH SCOPE SWITCHER */}
       <Dialog open={isDateCustomizerOpen} onOpenChange={setIsDateCustomizerOpen}>
         <DialogContent className="sm:max-w-[92vw] lg:max-w-[1280px] w-full h-[88vh] max-h-[850px] p-6 sm:p-7 flex flex-col gap-4 overflow-hidden border-none bg-white rounded-3xl shadow-2xl">
-          {/* Modal Header */}
-          <DialogHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-gray-100 pb-4 shrink-0 pr-8">
-            <div>
-              <DialogTitle className="text-lg font-bold text-gray-900 flex items-center gap-2">
-                <Edit3 className="w-5 h-5 text-[#005390]" />
-                Customize Food Menu
-              </DialogTitle>
-              <DialogDescription className="text-xs text-gray-500 mt-0.5">
-                Target Date:{' '}
-                <span className="font-bold text-[#005390]">
-                  {selectedDateForModal
-                    ? `${new Date(selectedDateForModal).toLocaleDateString('en-US', { weekday: 'long' })}, ${formatDDMMYYYY(selectedDateForModal)}`
-                    : ''}
-                </span>
-              </DialogDescription>
-            </div>
-
-            {/* Carousel Navigation inside Modal */}
-            <div className="flex items-center gap-2 bg-gray-100/80 p-1.5 rounded-2xl border border-gray-200 shrink-0">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  const d = new Date(selectedDateForModal)
-                  d.setDate(d.getDate() - 1)
-                  setSelectedDateForModal(d.toISOString().split('T')[0])
-                }}
-                className="h-8 px-2.5 bg-white hover:bg-gray-100 text-xs font-bold text-gray-700 border border-gray-200 rounded-xl cursor-pointer"
-                title="Previous Day"
-              >
-                <ChevronLeft className="w-3.5 h-3.5 mr-0.5" /> Prev Day
-              </Button>
-
-              <Badge
-                variant="outline"
-                className="px-3.5 py-1.5 bg-blue-50 text-[#005390] border-blue-200 text-xs font-bold rounded-xl shrink-0"
-              >
-                📅{' '}
-                {selectedDateForModal
-                  ? `${new Date(selectedDateForModal).toLocaleDateString('en-US', { weekday: 'short' })} (${formatDDMMYYYY(selectedDateForModal)})`
-                  : ''}
-              </Badge>
-
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  const d = new Date(selectedDateForModal)
-                  d.setDate(d.getDate() + 1)
-                  setSelectedDateForModal(d.toISOString().split('T')[0])
-                }}
-                className="h-8 px-2.5 bg-white hover:bg-gray-100 text-xs font-bold text-gray-700 border border-gray-200 rounded-xl cursor-pointer"
-                title="Next Day"
-              >
-                Next Day <ChevronRight className="w-3.5 h-3.5 ml-0.5" />
-              </Button>
-            </div>
-          </DialogHeader>
-
-          {/* Modal Drag & Drop Body */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 flex-1 min-h-0 py-1 overflow-hidden">
-            {/* Left Sidebar Palette */}
-            <div className="lg:col-span-4 bg-gray-50/70 p-4 rounded-2xl border border-gray-200/80 space-y-4 flex flex-col h-full overflow-hidden">
-              <div className="flex items-center justify-between border-b border-gray-200/60 pb-2.5">
-                <h4 className="text-xs font-bold text-gray-900 flex items-center gap-2">
-                  <GripVertical className="w-4 h-4 text-[#005390]" /> Available Dishes
-                </h4>
-                <span className="text-[10px] font-extrabold px-2 py-0.5 bg-blue-100 text-[#005390] rounded-full shrink-0">
-                  Drag to Slot
-                </span>
-              </div>
-
-              <div className="relative">
-                <Search className="w-3.5 h-3.5 text-gray-400 absolute left-3 top-2.5" />
-                <Input
-                  type="text"
-                  placeholder="Search dishes by name..."
-                  value={modalSearchQuery}
-                  onChange={(e) => setModalSearchQuery(e.target.value)}
-                  className="w-full pl-9 pr-3 py-1.5 text-xs font-medium border border-gray-200 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-[#005390]"
-                />
-              </div>
-
-              {/* Category Filter Pills Carousel with Nav Buttons inside Modal */}
-              <div className="relative border-b border-gray-200/60 pb-2 flex items-center gap-1">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="icon-xs"
-                  onClick={() => scrollCategoryLeft(modalCategoryScrollRef)}
-                  className="w-6 h-6 rounded-full bg-white border border-gray-200 hover:bg-gray-100 flex items-center justify-center text-gray-600 shrink-0 cursor-pointer shadow-2xs transition-colors p-0"
-                  title="Scroll Left"
-                  aria-label="Scroll modal categories left"
-                >
-                  <ChevronLeft className="w-3.5 h-3.5" />
-                </Button>
-
-                <div
-                  ref={modalCategoryScrollRef}
-                  className="flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-none scroll-smooth flex-1"
-                >
-                  {categories.map((cat) => (
+          {/* Modal Header: which date is being edited, and what that means */}
+          {(() => {
+            const day = selectedDateForModal ? getDayOfWeekFromDate(selectedDateForModal) : null
+            const ownCount = menuItems.filter((i) => i.date === selectedDateForModal).length
+            const weeklyCount = day ? menuItems.filter((i) => i.dayOfWeek === day && !i.date).length : 0
+            const isToday = selectedDateForModal === getTodayDateStr()
+            return (
+              <DialogHeader className="shrink-0 gap-3 border-b border-gray-100 pr-8 pb-4">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-bold tracking-wide text-[#005390] uppercase">Customizing one date</p>
+                    <DialogTitle className="flex flex-wrap items-center gap-2 text-xl font-bold text-gray-900">
+                      {longDate(selectedDateForModal)}
+                      {isToday && (
+                        <span className="rounded-md bg-sky-100 px-2 py-0.5 text-[11px] font-bold text-[#005390]">
+                          Today
+                        </span>
+                      )}
+                    </DialogTitle>
+                  </div>
+                  <div className="flex shrink-0 items-center rounded-xl border border-gray-200 bg-white shadow-2xs">
                     <Button
-                      key={cat.value}
                       type="button"
                       variant="ghost"
                       size="sm"
-                      onClick={() => setModalSelectedCategory(cat.value)}
-                      className={cn(
-                        'px-3 py-1 rounded-xl text-[11px] font-extrabold whitespace-nowrap transition-all shrink-0 cursor-pointer h-auto',
-                        modalSelectedCategory === cat.value
-                          ? 'bg-[#005390] text-white hover:bg-[#005390] hover:text-white shadow-2xs'
-                          : 'bg-white text-gray-600 hover:bg-gray-100 border border-gray-200',
-                      )}
+                      onClick={() => setSelectedDateForModal(addDaysYmd(selectedDateForModal, -1))}
+                      className="h-9 cursor-pointer gap-1 rounded-l-xl rounded-r-none px-3 text-xs font-bold text-gray-700"
                     >
-                      {cat.label}
+                      <ChevronLeft className="h-3.5 w-3.5" /> Previous day
                     </Button>
-                  ))}
-                </div>
-
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="icon-xs"
-                  onClick={() => scrollCategoryRight(modalCategoryScrollRef)}
-                  className="w-6 h-6 rounded-full bg-white border border-gray-200 hover:bg-gray-100 flex items-center justify-center text-gray-600 shrink-0 cursor-pointer shadow-2xs transition-colors p-0"
-                  title="Scroll Right"
-                  aria-label="Scroll modal categories right"
-                >
-                  <ChevronRight className="w-3.5 h-3.5" />
-                </Button>
-              </div>
-
-              <div className="space-y-2 overflow-y-auto flex-1 pr-1">
-                {modalFilteredDishes.length === 0 ? (
-                  <div className="py-8 text-center text-xs text-gray-400 italic">No dishes found.</div>
-                ) : (
-                  modalFilteredDishes.map((dish) => (
-                    <div
-                      key={dish.id}
-                      draggable
-                      onDragStart={(e) => {
-                        e.dataTransfer.setData('text/plain', dish.id)
-                        e.dataTransfer.effectAllowed = 'copy'
-                      }}
-                      className="p-3 bg-white hover:bg-blue-50/60 rounded-xl border border-gray-200 hover:border-blue-300 transition-all cursor-grab active:cursor-grabbing flex items-center justify-between group shadow-2xs"
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setSelectedDateForModal(addDaysYmd(selectedDateForModal, 1))}
+                      className="h-9 cursor-pointer gap-1 rounded-l-none rounded-r-xl border-l border-gray-200 px-3 text-xs font-bold text-gray-700"
                     >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <GripVertical className="w-4 h-4 text-gray-400 group-hover:text-[#005390] shrink-0" />
-                        {(() => {
-                          const imgUrl = getDishImageUrl(dish)
-                          return imgUrl ? (
-                            <img
-                              src={imgUrl}
-                              alt={dish.name}
-                              className="w-8 h-8 rounded-lg object-cover shrink-0 border border-gray-200"
-                            />
-                          ) : (
-                            <div className="w-8 h-8 rounded-lg bg-orange-100/70 text-orange-600 flex items-center justify-center shrink-0 border border-orange-200/50">
-                              <Utensils className="w-3.5 h-3.5" />
-                            </div>
-                          )
-                        })()}
-                        <div className="min-w-0">
-                          <div className="font-bold text-xs text-gray-900 truncate">{dish.name}</div>
-                          <div className="text-[10px] text-gray-500 capitalize truncate mt-0.5">
-                            <span className="font-semibold text-gray-700">{dish.category.replace('_', ' ')}</span> • ₹
-                            {dish.basePrice}
-                          </div>
-                        </div>
-                      </div>
-                      <span className="text-[10px] font-bold text-[#005390] opacity-0 group-hover:opacity-100 transition-opacity shrink-0 flex items-center gap-0.5">
-                        Drag <ArrowRight className="w-3 h-3" />
-                      </span>
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
-
-            {/* Right Main Area: Dynamic Property Meal Slots */}
-            <div className="lg:col-span-8 h-full overflow-y-auto pr-1">
-              {propertyMealSlots.length === 0 ? (
-                <div className="bg-white p-12 text-center rounded-2xl border border-gray-100 shadow-2xs space-y-3">
-                  <Clock className="w-12 h-12 text-gray-300 mx-auto" />
-                  <h3 className="text-base font-bold text-gray-800">No Meal Slots Assigned</h3>
-                  <p className="text-xs text-gray-500 max-w-md mx-auto">
-                    Please configure meal slots for this location first.
-                  </p>
+                      Next day <ChevronRight className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
                 </div>
-              ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  {propertyMealSlots.map((slot, index) => {
-                    const theme = getSlotTheme(slot.name, index)
-                    const modalDateOverrideItems = menuItems.filter(
-                      (i) => i.date === selectedDateForModal && isItemInSlot(i, slot),
-                    )
-                    const isHovering = modalDragOverSlotId === slot.id
-                    const isCollapsed = Boolean(modalCollapsedSlots[slot.id])
+                <DialogDescription
+                  render={<div />}
+                  className={cn(
+                    'flex flex-col gap-2 rounded-xl border p-3 text-xs sm:flex-row sm:items-center sm:justify-between',
+                    ownCount > 0
+                      ? 'border-amber-200 bg-amber-50 text-amber-900'
+                      : 'border-gray-200 bg-gray-50 text-gray-700',
+                  )}
+                >
+                  <span>
+                    {ownCount > 0 ? (
+                      <>
+                        <b>{formatDDMMYYYY(selectedDateForModal)} has its own menu</b> ({ownCount} dishes). It replaces
+                        the weekly {day && dayName(day)} menu on this date only; other {day && dayName(day)}s are not
+                        changed.
+                      </>
+                    ) : (
+                      <>
+                        <b>
+                          {formatDDMMYYYY(selectedDateForModal)} uses the weekly {day && dayName(day)} menu
+                        </b>{' '}
+                        ({weeklyCount} dishes). Dishes you add here make a menu for this date only; it replaces the
+                        weekly menu on this date.
+                      </>
+                    )}
+                  </span>
+                  {ownCount > 0 ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => handleResetDateToWeekly(selectedDateForModal)}
+                      className="h-8 shrink-0 cursor-pointer gap-1.5 rounded-lg border-amber-300 bg-white text-xs font-bold text-amber-900 hover:bg-amber-100"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" /> Back to weekly menu
+                    </Button>
+                  ) : weeklyCount > 0 ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => handleCopyWeeklyToDate(selectedDateForModal)}
+                      className="h-8 shrink-0 cursor-pointer gap-1.5 rounded-lg border-gray-300 bg-white text-xs font-bold text-gray-800 hover:bg-gray-100"
+                    >
+                      <Copy className="h-3.5 w-3.5" /> Start from the weekly menu
+                    </Button>
+                  ) : null}
+                </DialogDescription>
+              </DialogHeader>
+            )
+          })()}
 
+          {/* Modal body: catalogue + this date's meal slots */}
+          <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 overflow-hidden lg:grid-cols-[264px_minmax(0,1fr)]">
+            <DishCatalogue
+              className="lg:h-full"
+              dishes={modalFilteredDishes}
+              categories={presentCategories}
+              query={modalSearchQuery}
+              onQueryChange={setModalSearchQuery}
+              category={modalSelectedCategory}
+              onCategoryChange={setModalSelectedCategory}
+              canDrag={canUpdateFnb}
+              onDragChange={setDraggingDish}
+              imageOf={(dish) => getDishImageUrl(dish)}
+            />
+
+            {propertyMealSlots.length === 0 ? (
+              <div className="space-y-2 rounded-2xl border border-dashed border-gray-200 p-10 text-center">
+                <Clock className="mx-auto h-10 w-10 text-gray-300" />
+                <p className="text-sm font-bold text-gray-800">No meal slots at this property</p>
+              </div>
+            ) : (
+              <div className="min-h-0 overflow-y-auto rounded-2xl bg-white shadow-[0_1px_3px_rgba(15,23,42,0.06)] ring-1 ring-gray-200/80">
+                <div className="sticky top-0 z-10 grid grid-cols-[180px_minmax(0,1fr)] border-b border-gray-100 bg-gradient-to-b from-gray-50 to-white text-[10px] font-bold tracking-[0.12em] text-gray-400 uppercase">
+                  <span className="px-3 py-2.5">Meal slot</span>
+                  <span className="px-3 py-2.5">
+                    Dishes on {selectedDateForModal ? formatDDMMYYYY(selectedDateForModal) : ''} only
+                  </span>
+                </div>
+                <div className="divide-y divide-gray-100">
+                  {propertyMealSlots.map((slot) => {
+                    const look = slotLook(slot.name)
+                    const items = menuItems.filter((i) => i.date === selectedDateForModal && isItemInSlot(i, slot))
                     return (
-                      <div
-                        key={slot.id}
-                        onDragOver={(e) => {
-                          e.preventDefault()
-                          e.dataTransfer.dropEffect = 'copy'
-                        }}
-                        onDragEnter={(e) => {
-                          e.preventDefault()
-                          setModalDragOverSlotId(slot.id)
-                        }}
-                        onDragLeave={() => {
-                          setModalDragOverSlotId(null)
-                        }}
-                        onDrop={(e) => {
-                          e.preventDefault()
-                          setModalDragOverSlotId(null)
-                          const dishId = e.dataTransfer.getData('text/plain')
-                          if (dishId) {
-                            handleModalAddDishViaDrag(slot, dishId)
-                          }
-                        }}
-                        className={`p-4 rounded-2xl border transition-all flex flex-col justify-between space-y-3 ${
-                          isCollapsed ? 'min-h-[70px]' : 'min-h-[220px]'
-                        } ${
-                          isHovering
-                            ? 'bg-blue-50/90 border-2 border-dashed border-[#005390] ring-4 ring-blue-100 scale-[1.01] shadow-md'
-                            : `${theme.bg}`
-                        }`}
-                      >
-                        <div className="space-y-3">
-                          <div className="flex items-center justify-between border-b border-gray-200/60 pb-2">
-                            <div className="flex items-center gap-2">
-                              <span className="text-sm">{theme.icon}</span>
-                              <div>
-                                <span className="text-xs font-extrabold text-gray-800">{slot.name}</span>
-                                <div className="flex items-center gap-1 text-[10px] text-gray-500 font-semibold mt-0.5">
-                                  <Clock className="w-3 h-3 text-[#005390]" />
-                                  <span>
-                                    {slot.startTime} - {slot.endTime}
-                                  </span>
-                                </div>
-                              </div>
-                            </div>
-                            <div className="flex items-center gap-2">
-                              <span className="text-[10px] font-bold text-gray-400 shrink-0">
-                                {modalDateOverrideItems.length} Dish{modalDateOverrideItems.length !== 1 ? 'es' : ''}
-                              </span>
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon-xs"
-                                onClick={() => toggleModalSlotCollapse(slot.id)}
-                                className="p-1 rounded-lg hover:bg-white/80 text-gray-500 hover:text-gray-900 transition-colors cursor-pointer h-auto"
-                                title={isCollapsed ? 'Expand Meal Slot' : 'Collapse Meal Slot'}
-                                aria-label={isCollapsed ? `Expand ${slot.name}` : `Collapse ${slot.name}`}
-                              >
-                                <ExpandChevron open={!isCollapsed} from="down" className="w-4 h-4" />
-                              </Button>
-                            </div>
+                      <div key={slot.id} className="grid grid-cols-[180px_minmax(0,1fr)] divide-x divide-gray-100">
+                        <div className={cn('flex items-start gap-2 border-l-[3px] px-3 py-3', look.border)}>
+                          <span
+                            className={cn('flex h-7 w-7 shrink-0 items-center justify-center rounded-lg', look.tile)}
+                          >
+                            <look.icon className="h-3.5 w-3.5" />
+                          </span>
+                          <div className="min-w-0">
+                            <p className="text-[13px] leading-tight font-bold text-gray-900">{slot.name}</p>
+                            <p className="mt-0.5 text-[11px] font-medium text-gray-500 tabular-nums">
+                              {slot.startTime} – {slot.endTime}
+                            </p>
+                            <p className="mt-1 text-[11px] font-semibold text-gray-400">
+                              {items.length} {items.length === 1 ? 'dish' : 'dishes'}
+                            </p>
                           </div>
-
-                          {isHovering ? (
-                            <div className="py-4 text-center font-extrabold text-xs text-[#005390] bg-white/90 rounded-xl border border-dashed border-[#005390] animate-pulse shadow-2xs">
-                              ⬇️ Drop Dish to add to {slot.name} ({formatDDMMYYYY(selectedDateForModal)} ONLY)
-                            </div>
-                          ) : isCollapsed ? (
-                            <div className="text-[11px] text-gray-600 font-medium italic truncate flex items-center justify-between pt-0.5">
-                              <span className="truncate">
-                                {modalDateOverrideItems.length > 0
-                                  ? modalDateOverrideItems
-                                      .map((i) => (dishes.find((d) => d.id === i.dishId) || i.dish)?.name)
-                                      .filter(Boolean)
-                                      .join(', ')
-                                  : 'No dishes added yet.'}
-                              </span>
-                            </div>
-                          ) : modalDateOverrideItems.length === 0 ? (
-                            <div className="py-8 text-center text-xs text-gray-400 italic bg-white/50 rounded-xl border border-dashed border-gray-200">
-                              Drag & drop dish here to configure {slot.name}.
-                            </div>
-                          ) : (
-                            <div className="space-y-2">
-                              {modalDateOverrideItems.map((item) => {
-                                const fullDish = dishes.find((d) => d.id === item.dishId) || item.dish
-                                const imgUrl = getDishImageUrl(fullDish)
-
-                                return (
-                                  <div
-                                    key={item.id}
-                                    className="bg-white p-2.5 rounded-xl border border-gray-200 shadow-2xs flex items-center justify-between gap-2.5"
-                                  >
-                                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                                      {imgUrl ? (
-                                        <img
-                                          src={imgUrl}
-                                          alt={fullDish?.name || 'Dish'}
-                                          className="w-8 h-8 rounded-lg object-cover shrink-0 border border-gray-200"
-                                        />
-                                      ) : (
-                                        <div className="w-8 h-8 rounded-lg bg-orange-100/70 text-orange-600 flex items-center justify-center shrink-0 border border-orange-200/50">
-                                          <Utensils className="w-3.5 h-3.5" />
-                                        </div>
-                                      )}
-                                      <div className="space-y-0.5 flex-1 min-w-0">
-                                        <div className="font-bold text-gray-900 text-xs truncate">
-                                          {fullDish?.name || 'Dish'}
-                                        </div>
-                                        <div className="text-[10px] text-gray-400 capitalize truncate">
-                                          {fullDish?.category ? fullDish.category.replace('_', ' ') : ''} • ₹
-                                          {dishes.find((d) => d.id === item.dishId)?.basePrice ??
-                                            fullDish?.basePrice ??
-                                            0}
-                                        </div>
-                                      </div>
-                                    </div>
-                                    <Button
-                                      type="button"
-                                      variant="ghost"
-                                      size="icon-xs"
-                                      onClick={() => item.id && handleDeleteMenuItem(item.id)}
-                                      className="p-1.5 text-gray-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer shrink-0 h-auto"
-                                      aria-label={`Delete ${fullDish?.name || 'dish'} from menu`}
-                                    >
-                                      <Trash2 className="w-3.5 h-3.5" />
-                                    </Button>
-                                  </div>
-                                )
-                              })}
-                            </div>
-                          )}
                         </div>
+                        <MenuCell
+                          className="min-h-[76px] flex-row flex-wrap content-start items-center [&>*]:max-w-[240px]"
+                          visible={Number.POSITIVE_INFINITY}
+                          dishes={items.map((i) => {
+                            const dish = dishes.find((d) => d.id === i.dishId) || i.dish
+                            return { id: i.id, name: dish?.name || 'Dish', imageUrl: getDishImageUrl(dish) }
+                          })}
+                          tone="regular"
+                          pickerDishes={dishes}
+                          dragging={draggingDish}
+                          addTitle={`Add to ${slot.name} · ${formatDDMMYYYY(selectedDateForModal)} only`}
+                          onAdd={canUpdateFnb ? (dishId) => handleModalAddDishViaDrag(slot, dishId) : undefined}
+                          onRemove={canUpdateFnb ? handleDeleteMenuItem : undefined}
+                        />
                       </div>
                     )
                   })}
                 </div>
-              )}
-            </div>
+              </div>
+            )}
           </div>
 
           <DialogFooter className="flex items-center justify-end pt-3 border-t border-gray-100 shrink-0">
