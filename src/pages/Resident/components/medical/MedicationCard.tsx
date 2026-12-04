@@ -3,9 +3,12 @@ import { format } from 'date-fns'
 import { CheckCircle2, Moon, Pill, Sun, Sunrise, Sunset, Syringe, XCircle, type LucideIcon } from 'lucide-react'
 import { MedicationMealTiming } from '@/lib/constants/medication'
 import type { MedicationAdministrationKind, MedicationTimeOfDay, ResidentMedicationItem } from '@/lib/types/resident'
+import type { ServicePause } from '@/lib/types/servicePause'
 import { cn } from '@/lib/utils'
 import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
+import { PausedBadge, ResumeServiceButton } from '../servicePause/PausedService'
+import { pauseSummary } from '../servicePause/usePausedServices'
 import { ClinicalRowActions } from './ClinicalRowActions'
 import { MEAL_TIMING_SHORT_LABELS, ROUTE_LABELS, TIME_OF_DAY_LABELS } from './clinicalConstants'
 import {
@@ -49,6 +52,8 @@ interface MedicationCardProps {
   today: string
   administrations: TodayAdministrations
   canUpdate: boolean
+  /** Set while this medicine is paused: no dose is due until it is resumed. */
+  pause?: ServicePause
   onEdit: () => void
   onDelete: () => void
   onViewLog: () => void
@@ -60,6 +65,7 @@ export const MedicationCard: React.FC<MedicationCardProps> = ({
   today,
   administrations,
   canUpdate,
+  pause,
   onEdit,
   onDelete,
   onViewLog,
@@ -69,6 +75,7 @@ export const MedicationCard: React.FC<MedicationCardProps> = ({
   const unit = doseUnitLabel(kind, med)
   const status = medicationDayStatus(med, kind, today, administrations)
   const badge = STATUS_BADGES[status]
+  const paused = status === 'ENDED' ? undefined : pause
   const showTodayMarks = status === 'PENDING' || status === 'COMPLETED' || status === 'CANCELLED'
   const timings = TIME_OF_DAY_ORDER.map((timeOfDay) => med.timings.find((t) => t.timeOfDay === timeOfDay) ?? null)
   const selectedTimes = timings.flatMap((t) => (t?.selected ? [formatTime12h(t.time)] : []))
@@ -78,6 +85,7 @@ export const MedicationCard: React.FC<MedicationCardProps> = ({
       className={cn(
         'gap-0 rounded-2xl border-gray-200 bg-gradient-to-br from-slate-50 to-white p-3.5 shadow-sm space-y-2.5 dark:border-gray-800 dark:from-slate-900 dark:to-slate-900/60',
         status === 'ENDED' && 'opacity-70',
+        paused && 'border-orange-200 dark:border-orange-900/60',
       )}
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -113,7 +121,7 @@ export const MedicationCard: React.FC<MedicationCardProps> = ({
           </div>
         </div>
 
-        <div className="grid shrink-0 grid-cols-4 gap-1.5">
+        <div className={cn('grid shrink-0 grid-cols-4 gap-1.5', paused && 'opacity-45 grayscale')}>
           {timings.map((timing, index) => {
             const timeOfDay = TIME_OF_DAY_ORDER[index]
             const Icon = TIME_OF_DAY_ICONS[timeOfDay]
@@ -189,16 +197,26 @@ export const MedicationCard: React.FC<MedicationCardProps> = ({
         <span className="italic text-gray-500 dark:text-gray-400">{med.note || 'No special instructions'}</span>
       </div>
 
+      {paused && (
+        <p className="rounded-lg border border-orange-200 bg-orange-50 px-2.5 py-1.5 text-[11px] font-semibold text-orange-800 dark:border-orange-900/60 dark:bg-orange-950/30 dark:text-orange-300">
+          {pauseSummary(paused)}
+        </p>
+      )}
+
       <div className="flex items-center justify-between gap-2 border-t border-gray-200 pt-2 dark:border-gray-800">
         <div className="flex min-w-0 items-center gap-2">
-          <span
-            className={cn(
-              'rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide',
-              badge.className,
-            )}
-          >
-            {badge.label}
-          </span>
+          {paused ? (
+            <PausedBadge />
+          ) : (
+            <span
+              className={cn(
+                'rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide',
+                badge.className,
+              )}
+            >
+              {badge.label}
+            </span>
+          )}
           <Button
             variant="link"
             type="button"
@@ -209,7 +227,10 @@ export const MedicationCard: React.FC<MedicationCardProps> = ({
           </Button>
         </div>
         {canUpdate && (
-          <ClinicalRowActions label={isInsulin ? 'insulin' : 'medication'} onEdit={onEdit} onDelete={onDelete} />
+          <div className="flex items-center gap-2">
+            {paused && <ResumeServiceButton pause={paused} />}
+            <ClinicalRowActions label={isInsulin ? 'insulin' : 'medication'} onEdit={onEdit} onDelete={onDelete} />
+          </div>
         )}
       </div>
     </Card>

@@ -31,6 +31,7 @@ export const SERVICE_TYPE_LABEL: Record<BillingServiceType, string> = {
   MISCELLANEOUS_AS_SERVICE: 'Miscellaneous',
   MISCELLANEOUS_AT_BILLING: 'Miscellaneous',
   CARRY_FORWARD: 'Carried Forward',
+  CREDIT_FORWARD: 'Credit from Earlier Bills',
 }
 
 /** Rent and packages: billed per period, price editable on the invoice screen. */

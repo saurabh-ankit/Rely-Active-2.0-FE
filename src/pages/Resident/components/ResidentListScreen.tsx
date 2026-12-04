@@ -69,6 +69,13 @@ const ResidingBadge = () => (
   </span>
 )
 
+const OutBadge = () => (
+  <span className="inline-flex items-center gap-1.5 rounded-full border border-orange-200 bg-orange-50 px-2.5 py-1 text-xs font-semibold text-orange-700">
+    <span className="h-1.5 w-1.5 rounded-full bg-orange-500" />
+    Out
+  </span>
+)
+
 interface PersonRowProps {
   name: string
   photoUrl?: string | null
@@ -77,6 +84,8 @@ interface PersonRowProps {
   phone?: string | null
   rent?: React.ReactNode
   residing?: boolean
+  /** Marked out of the property. */
+  out?: boolean
   /** Off-site people: smaller, grey row. */
   muted?: boolean
   /** Off-site family member: indented under the off-site list. */
@@ -102,6 +111,7 @@ const PersonRow = ({
   phone,
   rent,
   residing,
+  out,
   muted,
   nested,
   branch,
@@ -171,7 +181,7 @@ const PersonRow = ({
     </div>
 
     <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pl-12 text-sm md:pl-0">
-      <span className="w-28">{residing && <ResidingBadge />}</span>
+      <span className="w-28">{out ? <OutBadge /> : residing && <ResidingBadge />}</span>
       <span className={cn('w-32', muted ? 'text-gray-500' : 'text-gray-700 dark:text-gray-300')}>{phone || '—'}</span>
       <span className="w-40">{rent}</span>
     </div>
@@ -377,6 +387,7 @@ const FlatCard = ({
                   phone={head.phone}
                   rent={rentCell(head)}
                   residing
+                  out={head.isOut}
                   hasBranches={family.length > 0}
                   onOpen={!canView ? undefined : () => onOpenResident(head.id)}
                 />
@@ -395,6 +406,7 @@ const FlatCard = ({
                   subline={fm.email}
                   phone={fm.phone}
                   residing
+                  out={fm.isOut}
                   branch={head.isResiding ? (i === family.length - 1 ? 'last' : 'mid') : undefined}
                   nested={!head.isResiding}
                   onOpen={!canView ? undefined : () => (fm.id ? onOpenMember(head.id, fm.id) : onOpenResident(head.id))}

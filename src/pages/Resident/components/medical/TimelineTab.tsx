@@ -9,11 +9,14 @@ import {
   ChevronRight,
   Clock,
   Droplets,
+  Hospital,
   ExternalLink,
   FlaskConical,
   HeartPulse,
   History,
   ListChecks,
+  LogOut,
+  PauseCircle,
   Pill,
   Stethoscope,
   Syringe,
@@ -84,6 +87,24 @@ const TYPE_STYLES: Record<ResidentTimelineEventType, { label: string; icon: Luci
       dot: 'bg-orange-600',
       badge: 'border-orange-200 bg-orange-50 text-orange-700',
     },
+    hospitalization: {
+      label: 'Hospitalization',
+      icon: Hospital,
+      dot: 'bg-fuchsia-600',
+      badge: 'border-fuchsia-200 bg-fuchsia-50 text-fuchsia-700',
+    },
+    service_pause: {
+      label: 'Service Pause',
+      icon: PauseCircle,
+      dot: 'bg-slate-600',
+      badge: 'border-slate-200 bg-slate-50 text-slate-700',
+    },
+    in_out: {
+      label: 'In / Out',
+      icon: LogOut,
+      dot: 'bg-orange-500',
+      badge: 'border-orange-200 bg-orange-50 text-orange-700',
+    },
     fluid_balance: {
       label: 'Fluid Balance',
       icon: Droplets,
@@ -103,7 +124,52 @@ const TYPE_FILTERS: Array<{ value: ResidentTimelineEventType; label: string }> =
   { value: 'condition', label: 'Condition' },
   { value: 'incident', label: 'Incidents' },
   { value: 'fluid_balance', label: 'Fluid Balance' },
+  { value: 'hospitalization', label: 'Hospitalization' },
+  { value: 'service_pause', label: 'Service Pause' },
+  { value: 'in_out', label: 'In / Out' },
 ]
+
+/**
+ * An In / Out entry opens with "OUT: … | IN: … | Away: …"; those are coloured and bold, as are the
+ * labels of the service lists underneath.
+ */
+const EXIT_TIME_COLORS: Record<string, string> = {
+  OUT: 'text-orange-600 dark:text-orange-400',
+  IN: 'text-emerald-600 dark:text-emerald-400',
+  Away: 'text-violet-600 dark:text-violet-400',
+}
+
+function ExitDescription({ text }: { text: string }) {
+  const [times = '', ...rest] = text.split('\n')
+  return (
+    <>
+      {times.split('|').map((part, index) => {
+        const value = part.trim()
+        const color = EXIT_TIME_COLORS[value.split(':')[0] ?? '']
+        return (
+          <span key={part}>
+            {index > 0 && '  |  '}
+            {color ? <strong className={`font-bold ${color}`}>{value}</strong> : value}
+          </span>
+        )
+      })}
+      {rest.length > 0 && '\n'}
+      {rest
+        .join('\n')
+        .split(/(Services paused:|Services resumed:|Left paused:|No services paused)/)
+        .map((part, index) =>
+          // The captured labels are the odd pieces of the split.
+          index % 2 ? (
+            <strong key={index} className="font-bold text-gray-900 dark:text-white">
+              {part}
+            </strong>
+          ) : (
+            part
+          ),
+        )}
+    </>
+  )
+}
 
 const PAGE_SIZE = 25
 
@@ -156,7 +222,7 @@ const TimelineEntry: React.FC<{ event: ResidentTimelineEvent; isLast: boolean }>
         </div>
         {event.description && (
           <p className="mt-2 whitespace-pre-wrap break-words text-xs text-gray-600 dark:text-gray-300">
-            {event.description}
+            {event.type === 'in_out' ? <ExitDescription text={event.description} /> : event.description}
           </p>
         )}
         {(event.createdBy?.name || event.fileUrl) && (

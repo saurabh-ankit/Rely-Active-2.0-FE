@@ -69,6 +69,8 @@ export interface EmployeeShiftAssignment {
   amenityId?: string | null
   slotTimeRange?: string | null
   isDeleted?: boolean
+  /** Days of this roster that still exist (deleted days are excluded). */
+  dates?: Array<{ id: string; date: string; status: string }>
   employee?: {
     id: string
     email?: string

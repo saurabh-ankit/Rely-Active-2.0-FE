@@ -27,3 +27,7 @@ export const clinicalResidentUrl = (baseUrl: string, subjectId: ClinicalSubjectI
   const url = `${baseUrl}/residents/${residentId}${path}`
   return familyMemberId ? `${url}?familyMemberId=${encodeURIComponent(familyMemberId)}` : url
 }
+
+/** What to call this person on screen. */
+export const personNoun = (subjectId: ClinicalSubjectId): 'resident' | 'family member' =>
+  parseClinicalSubject(subjectId).familyMemberId ? 'family member' : 'resident'

@@ -81,6 +81,30 @@ export const API_ENDPOINTS = {
       clinicalResidentUrl(BASE_URL, residentId, `/incidents/${incidentId}/sop/${stepId}`),
     documents: (residentId: string) => clinicalResidentUrl(BASE_URL, residentId, `/documents`),
     timeline: (residentId: string) => clinicalResidentUrl(BASE_URL, residentId, `/timeline`),
+    hospitalizationRequests: (residentId: string) =>
+      clinicalResidentUrl(BASE_URL, residentId, `/hospitalization/requests`),
+    hospitalizationActive: (residentId: string) =>
+      clinicalResidentUrl(BASE_URL, residentId, `/hospitalization/requests/active`),
+    hospitalizationRequest: (residentId: string, requestId: string) =>
+      clinicalResidentUrl(BASE_URL, residentId, `/hospitalization/requests/${requestId}`),
+    hospitalizationNote: (residentId: string, requestId: string) =>
+      clinicalResidentUrl(BASE_URL, residentId, `/hospitalization/requests/${requestId}/note`),
+    hospitalizationSubmit: (residentId: string, requestId: string) =>
+      clinicalResidentUrl(BASE_URL, residentId, `/hospitalization/requests/${requestId}/submit`),
+    hospitalizationDetailsPdf: (residentId: string, requestId: string) =>
+      clinicalResidentUrl(BASE_URL, residentId, `/hospitalization/requests/${requestId}/details-pdf`),
+    hospitalizationReturn: (residentId: string) => clinicalResidentUrl(BASE_URL, residentId, `/hospitalization/return`),
+    hospitalizationReturnDraft: (residentId: string) =>
+      clinicalResidentUrl(BASE_URL, residentId, `/hospitalization/return-draft`),
+    hospitalizationHistory: (residentId: string) =>
+      clinicalResidentUrl(BASE_URL, residentId, `/hospitalization/history`),
+    servicePausesAvailable: (residentId: string) =>
+      clinicalResidentUrl(BASE_URL, residentId, `/service-pauses/available`),
+    servicePauses: (residentId: string) => clinicalResidentUrl(BASE_URL, residentId, `/service-pauses`),
+    servicePausesResume: (residentId: string) => clinicalResidentUrl(BASE_URL, residentId, `/service-pauses/resume`),
+    inOut: (residentId: string) => clinicalResidentUrl(BASE_URL, residentId, `/in-out`),
+    markOut: (residentId: string) => clinicalResidentUrl(BASE_URL, residentId, `/in-out/out`),
+    markIn: (residentId: string) => clinicalResidentUrl(BASE_URL, residentId, `/in-out/in`),
     guardians: (residentId: string) => `${BASE_URL}/residents/${residentId}/guardians`,
     guardian: (residentId: string, id: string) => `${BASE_URL}/residents/${residentId}/guardians/${id}`,
   },

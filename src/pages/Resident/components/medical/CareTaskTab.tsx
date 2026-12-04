@@ -1,3 +1,4 @@
+import { clinicalSubjectId } from '@/lib/clinicalSubject'
 import React from 'react'
 import { HeartPulse } from 'lucide-react'
 import type { ResidentItem } from '@/lib/types'
@@ -42,6 +43,8 @@ export const CareTaskTab: React.FC<CareTaskTabProps> = ({
         <AssignedTasksTab
           forcedResidentId={resident.id}
           forcedFamilyMemberId={familyMemberId}
+          pauseResidentId={clinicalSubjectId(resident.id, familyMemberId)}
+          canResume={canUpdateResident}
           forcedPropertyId={propertyId}
           isCompact={true}
           actionSlot={

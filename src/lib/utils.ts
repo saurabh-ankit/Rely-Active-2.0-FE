@@ -40,7 +40,12 @@ export function formatDisplayDateTime(date?: string | Date | null): string {
 
 export function getFileUrl(path?: string | null): string {
   if (!path) return ''
-  if (path.startsWith('http://') || path.startsWith('https://') || path.startsWith('data:')) {
+  if (
+    path.startsWith('http://') ||
+    path.startsWith('https://') ||
+    path.startsWith('data:') ||
+    path.startsWith('blob:')
+  ) {
     return path
   }
   const apiBase = (import.meta.env.VITE_API_URL as string) || 'http://localhost:3002'

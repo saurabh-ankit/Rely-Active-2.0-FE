@@ -8,6 +8,7 @@ import {
   useResidentMedicationAdministrationsQuery,
 } from '@/hooks/react-query/resident'
 import type { MedicationAdministrationKind, ResidentMedicationItem } from '@/lib/types/resident'
+import { usePausedServices, type PausedLookup } from '../servicePause/usePausedServices'
 import { ClinicalCard, ClinicalEmptyState, ClinicalLoadingState } from './ClinicalShared'
 import { todayDateInputValue } from './clinicalFormUtils'
 import MedicationAdministrationLogModal from './MedicationAdministrationLogModal'
@@ -29,6 +30,7 @@ interface MedicationColumnProps {
   emptyDescription: string
   today: string
   administrations: TodayAdministrations
+  pausedService: PausedLookup
   onAdd: () => void
   onHistory: () => void
   onEdit: (item: ResidentMedicationItem) => void
@@ -49,6 +51,7 @@ const MedicationColumn: React.FC<MedicationColumnProps> = ({
   emptyDescription,
   today,
   administrations,
+  pausedService,
   onAdd,
   onHistory,
   onEdit,
@@ -106,6 +109,7 @@ const MedicationColumn: React.FC<MedicationColumnProps> = ({
               today={today}
               administrations={administrations}
               canUpdate={canUpdate}
+              pause={pausedService(kind, med.id)}
               onEdit={() => onEdit(med)}
               onDelete={() => onDelete(med)}
               onViewLog={() => onViewLog(med)}
@@ -119,6 +123,8 @@ const MedicationColumn: React.FC<MedicationColumnProps> = ({
 
 interface MedicationsTabProps {
   residentId: string
+  /** The resident whose paused services to show; unset on a family member's profile. */
+  pauseResidentId?: string
   canUpdateResident: boolean
   medications: ResidentMedicationItem[]
   insulin: ResidentMedicationItem[]
@@ -138,6 +144,7 @@ function isEnded(
 
 export const MedicationsTab: React.FC<MedicationsTabProps> = ({
   residentId,
+  pauseResidentId,
   canUpdateResident,
   medications,
   insulin,
@@ -151,6 +158,7 @@ export const MedicationsTab: React.FC<MedicationsTabProps> = ({
   } | null>(null)
   const [historyKind, setHistoryKind] = useState<MedicationAdministrationKind | null>(null)
   const [today] = useState(todayDateInputValue)
+  const pausedService = usePausedServices(pauseResidentId)
   const { data: todayRows = [] } = useResidentMedicationAdministrationsQuery(residentId, { date: today })
   const todayAdministrations = useMemo<TodayAdministrations>(
     () => new Map(todayRows.map((row) => [administrationKey(row.kind, row.medicationId, row.timeOfDay), row])),
@@ -185,6 +193,7 @@ export const MedicationsTab: React.FC<MedicationsTabProps> = ({
           emptyDescription="No medications have been prescribed yet."
           today={today}
           administrations={todayAdministrations}
+          pausedService={pausedService}
           onAdd={() => setFormTarget({ kind: 'medication', item: null })}
           onHistory={() => setHistoryKind('MEDICATION')}
           onEdit={(item) => setFormTarget({ kind: 'medication', item })}
@@ -204,6 +213,7 @@ export const MedicationsTab: React.FC<MedicationsTabProps> = ({
           emptyDescription="Insulin records for this resident will appear here."
           today={today}
           administrations={todayAdministrations}
+          pausedService={pausedService}
           onAdd={() => setFormTarget({ kind: 'insulin', item: null })}
           onHistory={() => setHistoryKind('INSULIN')}
           onEdit={(item) => setFormTarget({ kind: 'insulin', item })}
