@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Building2, CheckCircle2, Clock3, IndianRupee, Search, Sparkles } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { Building2, CheckCircle2, Clock3, History, IndianRupee, Search, Sparkles } from 'lucide-react'
 import { PageHeader } from '@/components/common/PageHeader'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -7,7 +8,6 @@ import PageLoader from '@/components/shared/PageLoader'
 import { useLocationContext } from '@/hooks/useLocation'
 import { getAmenitySlotConfigAPI, type AmenitySlotConfigResponse } from '@/lib/services/amenitySlotService'
 import { getPropertyByIdAPI } from '@/lib/services/propertyService'
-import SlotManagerDrawer from '@/pages/Amenities/components/SlotManagerDrawer'
 import { Input } from '@/components/ui/input'
 
 interface AmenityItem {
@@ -63,14 +63,13 @@ const readTimeWindow = (item: AmenityItem): string | null => {
 
 export default function AmenitiesPage() {
   const { selectedLocationId, selectedLocationName } = useLocationContext()
+  const navigate = useNavigate()
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [search, setSearch] = useState('')
   const [propertyName, setPropertyName] = useState<string | null>(null)
   const [amenities, setAmenities] = useState<AmenityItem[]>([])
   const [slotConfigByAmenity, setSlotConfigByAmenity] = useState<Record<string, AmenitySlotConfigResponse>>({})
-  const [selectedAmenity, setSelectedAmenity] = useState<AmenityItem | null>(null)
-  const [slotDrawerOpen, setSlotDrawerOpen] = useState(false)
   const displayPropertyName = selectedLocationId
     ? propertyName || selectedLocationName || null
     : selectedLocationName || null
@@ -193,13 +192,8 @@ export default function AmenitiesPage() {
 
   const openSlotManager = (item: AmenityItem) => {
     if (!item.slotBookable || !selectedLocationId) return
-    setSelectedAmenity(item)
-    setSlotDrawerOpen(true)
+    navigate(`/admin/amenities/${item.id}`)
   }
-
-  const handleSlotConfigUpdated = useCallback((amenityId: string, config: AmenitySlotConfigResponse) => {
-    setSlotConfigByAmenity((prev) => ({ ...prev, [amenityId]: config }))
-  }, [])
 
   return (
     <div className="space-y-6">
@@ -207,6 +201,17 @@ export default function AmenitiesPage() {
         icon={Sparkles}
         title="Amenities"
         description={`Amenities for ${displayPropertyName || 'selected property'}`}
+        actions={
+          selectedLocationId && slotCount > 0 ? (
+            <Button
+              variant="outline"
+              icon={<History className="h-4 w-4" />}
+              onClick={() => navigate('/admin/amenities/bookings')}
+            >
+              Booking history
+            </Button>
+          ) : null
+        }
       />
 
       {!selectedLocationId ? (
@@ -254,12 +259,19 @@ export default function AmenitiesPage() {
               {filteredAmenities.map((item) => {
                 const timeWindow = readTimeWindow(item)
                 return (
-                  <Button
-                    variant="ghost"
-                    type="button"
+                  <div
                     key={item.id}
+                    role={item.slotBookable ? 'button' : undefined}
+                    tabIndex={item.slotBookable ? 0 : undefined}
                     onClick={() => openSlotManager(item)}
-                    className={`rounded-2xl border border-gray-200 bg-white p-4 h-auto text-left shadow-xs flex-col items-stretch justify-start whitespace-normal font-normal hover:bg-white ${
+                    onKeyDown={(event) => {
+                      if (event.target !== event.currentTarget) return
+                      if (event.key === 'Enter' || event.key === ' ') {
+                        event.preventDefault()
+                        openSlotManager(item)
+                      }
+                    }}
+                    className={`flex flex-col rounded-2xl border border-gray-200 bg-white p-4 text-left text-sm shadow-xs outline-none focus-visible:ring-2 focus-visible:ring-[#005390]/30 ${
                       item.slotBookable
                         ? 'cursor-pointer transition hover:border-[#005390]/40 hover:shadow-sm'
                         : 'cursor-default'
@@ -289,31 +301,29 @@ export default function AmenitiesPage() {
                       <p className="mt-2 text-[11px] font-semibold text-[#005390] w-full">Available: {timeWindow}</p>
                     ) : null}
                     {item.slotBookable ? (
-                      <p className="mt-2 text-[11px] font-semibold text-[#005390] w-full">
-                        Manage slots &amp; bookings
-                      </p>
+                      <div className="mt-2 flex w-full flex-wrap items-center gap-x-4 gap-y-1 text-[11px] font-semibold text-[#005390]">
+                        <span>Manage slots &amp; bookings</span>
+                        <button
+                          type="button"
+                          onClick={(event) => {
+                            event.stopPropagation()
+                            navigate(`/admin/amenities/${item.id}?tab=history`)
+                          }}
+                          className="inline-flex cursor-pointer items-center gap-1 rounded-md hover:underline focus-visible:ring-2 focus-visible:ring-[#005390]/30 focus-visible:outline-none"
+                        >
+                          <History className="h-3 w-3" />
+                          Booking history
+                        </button>
+                      </div>
                     ) : null}
                     <p className="mt-3 flex items-center gap-1 text-[11px] text-gray-400 w-full">
                       <Building2 className="h-3.5 w-3.5" /> {displayPropertyName || 'Property'}
                     </p>
-                  </Button>
+                  </div>
                 )
               })}
             </div>
           )}
-
-          {selectedLocationId && selectedAmenity?.slotBookable ? (
-            <SlotManagerDrawer
-              open={slotDrawerOpen}
-              onOpenChange={(isOpen) => {
-                setSlotDrawerOpen(isOpen)
-                if (!isOpen) setSelectedAmenity(null)
-              }}
-              amenity={selectedAmenity}
-              locationId={selectedLocationId}
-              onConfigUpdated={handleSlotConfigUpdated}
-            />
-          ) : null}
         </>
       )}
     </div>
