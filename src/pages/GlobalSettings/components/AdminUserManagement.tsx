@@ -55,8 +55,18 @@ import { notifyError, notifySuccess } from '@/utils/toast'
 import { getSpecializationsAPI, type Specialization } from '@/lib/services/specializationService'
 import { RoleModuleManagement } from './RoleModuleManagement'
 import { Checkbox } from '@/components/ui/checkbox'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { WEEK_DAYS } from '@/pages/ShiftRoster/utils'
 import type { WeekDay } from '@/lib/types/roster'
+
+const MAX_VISIBLE_PROPS = 3
+
+const PropertyChip = ({ name }: { name: string }) => (
+  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+    <Building2 className="w-3 h-3" />
+    {name}
+  </span>
+)
 
 const ROLE_HIERARCHY_ORDER: Record<string, number> = {
   SUPER_ADMIN: 1,
@@ -322,6 +332,7 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
   const [selectedJobCategoryFilter, setSelectedJobCategoryFilter] = useState('ALL')
   const [selectedRoleFilter, setSelectedRoleFilter] = useState('ALL')
   const [selectedStatusFilter, setSelectedStatusFilter] = useState('ALL')
+  const [selectedLocationFilter, setSelectedLocationFilter] = useState('ALL')
   const [dateOfBirthInputKey, setDateOfBirthInputKey] = useState(0)
 
   // React Hook Form + Zod
@@ -646,6 +657,20 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
       const next = new Set(prev)
       if (next.has(pId)) next.delete(pId)
       else next.add(pId)
+      setPropertySelectionError(next.size === 0 ? 'At least one property location is mandatory.' : null)
+      return next
+    })
+  }
+
+  const allPropertiesSelected =
+    availableProperties.length > 0 && availableProperties.every((p) => selectedPropertyIds.has(p.id))
+
+  const toggleAllProperties = () => {
+    const ids = availableProperties.map((p) => p.id)
+    setSelectedPropertyIds((prev) => {
+      const next = new Set(prev)
+      if (allPropertiesSelected) ids.forEach((id) => next.delete(id))
+      else ids.forEach((id) => next.add(id))
       setPropertySelectionError(next.size === 0 ? 'At least one property location is mandatory.' : null)
       return next
     })
@@ -1381,6 +1406,23 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
                 <CardTitle className="text-base font-bold text-gray-900 flex items-center gap-2 border-b border-gray-100 pb-3">
                   <Building2 className="w-5 h-5 text-[#005390]" />
                   Assign Property <span className="text-red-500 font-bold">*</span>
+                  {availableProperties.length > 0 && (
+                    <span className="ml-auto flex items-center gap-3">
+                      <span className="text-xs font-medium text-gray-500">
+                        {availableProperties.filter((p) => selectedPropertyIds.has(p.id)).length} of{' '}
+                        {availableProperties.length} selected
+                      </span>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={toggleAllProperties}
+                        className="h-8 rounded-lg text-xs font-semibold text-[#005390]"
+                      >
+                        {allPropertiesSelected ? 'Unselect all' : 'Select all'}
+                      </Button>
+                    </span>
+                  )}
                 </CardTitle>
                 <CardDescription className="text-xs text-gray-500 mt-1">
                   Select the properties this person works at. Their shifts at different properties can&apos;t overlap.
@@ -1542,6 +1584,16 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
       if (!roleCodes.includes(targetRole) && !roleNames.includes(targetRole)) return false
     }
 
+    // Location filter (global view only). Super admins cover every property.
+    if (!isLocationScoped && selectedLocationFilter !== 'ALL' && !isSa) {
+      const locName = availableProperties.find((p) => p.id === selectedLocationFilter)?.property_name?.toLowerCase()
+      const atLocation =
+        u.assignedProperties?.some(
+          (p) => p.id === selectedLocationFilter || (!!locName && p.property_name?.toLowerCase() === locName),
+        ) || u.userLocations?.some((ul) => ul.locId === selectedLocationFilter)
+      if (!atLocation) return false
+    }
+
     if (selectedStatusFilter === 'ACTIVE' && (!u.isActive || u.status !== 'ACTIVE')) return false
     if (selectedStatusFilter === 'INACTIVE' && u.isActive && u.status === 'ACTIVE') return false
 
@@ -1666,15 +1718,36 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
                 All Properties (Super Admin)
               </span>
             ) : displayedProps.length > 0 ? (
-              displayedProps.map((pName, i) => (
-                <span
-                  key={i}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200"
-                >
-                  <Building2 className="w-3 h-3" />
-                  {pName}
-                </span>
-              ))
+              <>
+                {displayedProps.slice(0, MAX_VISIBLE_PROPS).map((pName) => (
+                  <PropertyChip key={pName} name={pName} />
+                ))}
+                {displayedProps.length > MAX_VISIBLE_PROPS && (
+                  <Popover>
+                    <PopoverTrigger
+                      render={
+                        <button
+                          type="button"
+                          onClick={(e) => e.stopPropagation()}
+                          className="inline-flex cursor-pointer items-center rounded-full border border-gray-200 bg-gray-50 px-2 py-0.5 text-[10px] font-semibold text-gray-600 hover:bg-gray-100"
+                        />
+                      }
+                    >
+                      +{displayedProps.length - MAX_VISIBLE_PROPS} more
+                    </PopoverTrigger>
+                    <PopoverContent align="start" className="w-64 p-3" onClick={(e) => e.stopPropagation()}>
+                      <p className="mb-2 text-xs font-semibold text-gray-700">
+                        All locations ({displayedProps.length})
+                      </p>
+                      <div className="flex flex-wrap gap-1">
+                        {displayedProps.map((pName) => (
+                          <PropertyChip key={pName} name={pName} />
+                        ))}
+                      </div>
+                    </PopoverContent>
+                  </Popover>
+                )}
+              </>
             ) : (
               <span className="text-gray-400 text-[10px]">All / Unassigned</span>
             )}
@@ -1816,6 +1889,27 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
         }
         filterActions={
           <div className="flex items-center gap-2 flex-wrap">
+            {!isLocationScoped && (
+              <Select value={selectedLocationFilter} onValueChange={(val) => setSelectedLocationFilter(val ?? 'ALL')}>
+                <SelectTrigger className="h-9 rounded-xl border border-gray-200 bg-white px-3 py-1 text-xs text-gray-700 dark:border-gray-800 dark:bg-slate-900 dark:text-gray-200 shadow-2xs w-auto min-w-[140px]">
+                  <SelectValue placeholder="All locations">
+                    {(val: string) =>
+                      val === 'ALL'
+                        ? 'All locations'
+                        : availableProperties.find((p) => p.id === val)?.property_name || 'All locations'
+                    }
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="ALL">All locations</SelectItem>
+                  {availableProperties.map((p) => (
+                    <SelectItem key={p.id} value={p.id}>
+                      {p.property_name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
             <Select
               value={selectedDepartmentFilter}
               onValueChange={(val) => {
