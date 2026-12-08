@@ -20,6 +20,7 @@ import { FieldGroup } from '@/components/ui/field'
 import { useCenterOptions, useCenterMutation } from '@/hooks/react-query/centerInventory'
 import type { PurchaseOrder, ReceiptInput, StockTransaction } from '@/lib/types/centerInventory'
 import { ErrorNotice, FormField } from './shared'
+import { playStockMovement } from '@/components/inventory/stockMovement'
 import { baseQuantity, today, quantityDisplay } from './utils'
 const newLine = () => ({
   key: generateUUID(),
@@ -68,6 +69,14 @@ export function StockInForm({
       i.suppliers.some((s) => s.id === supplierId && s.isActive) &&
       (!po || po.items.some((l) => l.itemId === i.id && l.remainingQuantity > 0)),
   )
+  // PO receipts: packages entered per item across all batch lines vs. what is still outstanding.
+  const overReceived = (itemId: string) => {
+    const orderLine = po?.items.find((l) => l.itemId === itemId)
+    if (!orderLine) return null
+    const entered = lines.filter((l) => l.itemId === itemId).reduce((n, l) => n + (l.packages || 0), 0)
+    const remaining = orderLine.remainingQuantity / orderLine.packQuantity
+    return entered > remaining ? { entered, remaining, orderLine } : null
+  }
   const update = (index: number, patch: Partial<(typeof lines)[number]>) =>
     setLines((current) => current.map((l, i) => (i === index ? { ...l, ...patch } : l)))
   return (
@@ -105,6 +114,13 @@ export function StockInForm({
               const received = lines.filter((l) => l.packages > 0)
               if (!received.length) throw new Error('Enter at least one received quantity')
               if (!po && received.length !== lines.length) throw new Error('Complete or remove empty receipt lines')
+              for (const itemId of new Set(received.map((l) => l.itemId))) {
+                const over = overReceived(itemId)
+                if (over)
+                  throw new Error(
+                    `${over.orderLine.itemName}: you can receive at most ${quantityDisplay(over.orderLine.remainingQuantity, over.orderLine)} (ordered ${over.orderLine.orderedDisplay}, already received ${over.orderLine.receivedDisplay})`,
+                  )
+              }
               const input: ReceiptInput = {
                 requestId,
                 supplierId,
@@ -131,7 +147,10 @@ export function StockInForm({
                 data: input,
               })
               toast.success('Stock received')
-              flashSaved(() => onSaved(receipt.id))
+              flashSaved(() => {
+                onSaved(receipt.id)
+                playStockMovement(receipt)
+              })
             } catch (err) {
               setError(err)
             }
@@ -169,6 +188,7 @@ export function StockInForm({
             {lines.map((line, index) => {
               const item = eligible.find((i) => i.id === line.itemId)
               const orderLine = po?.items.find((l) => l.itemId === line.itemId)
+              const over = overReceived(line.itemId)
               return (
                 <div className="rounded-2xl border border-gray-200 bg-gray-50/50 p-4 space-y-3" key={line.key}>
                   <div className="flex items-center justify-between">
@@ -223,6 +243,7 @@ export function StockInForm({
                         min="0"
                         step={item?.wholePackagesOnly || po ? 1 : 'any'}
                         max={orderLine ? orderLine.remainingQuantity / orderLine.packQuantity : undefined}
+                        aria-invalid={over ? true : undefined}
                         required
                         value={line.packages}
                         onChange={(e) => update(index, { packages: Number(e.target.value) })}
@@ -244,6 +265,16 @@ export function StockInForm({
                       />
                     </FormField>
                   </div>
+                  {over && line.packages > 0 && (
+                    <p role="alert" className="text-xs font-medium text-red-600">
+                      Only {quantityDisplay(over.orderLine.remainingQuantity, over.orderLine)} still to receive on this
+                      order
+                      {lines.filter((l) => l.itemId === line.itemId).length > 1
+                        ? ' across all batches of this item'
+                        : ''}
+                      . Received quantity cannot exceed the ordered quantity.
+                    </p>
+                  )}
                   <div className="grid gap-3 sm:grid-cols-3">
                     <FormField
                       id={`receipt-transit-${index}`}

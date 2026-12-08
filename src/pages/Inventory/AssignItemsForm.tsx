@@ -38,6 +38,7 @@ import type {
 } from '@/lib/types/centerInventory'
 import type { InventoryList } from '@/lib/types/inventory'
 import { ErrorNotice, FormField } from './shared'
+import { playStockMovement } from '@/components/inventory/stockMovement'
 import { money, quantityDisplay, today } from './utils'
 
 function Picker<T extends { id: string; name: string }>({
@@ -185,7 +186,10 @@ export function AssignItemsForm({
                   toast.success(
                     `Items assigned · ${record.mrpAmount == null ? 'Amount unavailable' : money(record.mrpAmount)}`,
                   )
-                  flashSaved(() => onSaved(record.id))
+                  flashSaved(() => {
+                    onSaved(record.id)
+                    playStockMovement(record)
+                  })
                 },
               },
             )

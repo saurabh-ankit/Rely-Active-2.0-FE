@@ -1,4 +1,4 @@
-import { useState, useMemo, type ReactNode } from 'react'
+import { Suspense, lazy, useState, useMemo, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import type { ColumnDef } from '@tanstack/react-table'
 import {
@@ -13,6 +13,9 @@ import {
   Eye,
   Plus,
   Truck,
+  LayoutGrid,
+  Box as Box3D,
+  List,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { BackButton } from '@/components/common/BackButton'
@@ -49,6 +52,12 @@ import { SupplierList } from './Suppliers'
 import { PODetail, TransactionDetail, ItemDetail } from './Details'
 import { PageHeader } from '@/components/common/PageHeader'
 import { CountBadge, EntityCell, LocationChips, RowActionButtons } from '@/components/inventory/InventoryCells'
+import { StockMovementHost, StockShelf } from '@/components/inventory/StockShelf'
+import { PharmacyShelfList } from '@/components/inventory/PharmacyShelfList'
+import { isPharmacyCategory } from '@/components/inventory/shelfLayout'
+// Three.js is only downloaded when someone opens the 3D view.
+const PharmacyRoom3D = lazy(() => import('@/components/inventory/PharmacyRoom3D'))
+type ItemView = 'shelf' | 'list'
 export default function InventoryPage() {
   const { selectedLocationId } = useLocation()
   return (
@@ -152,6 +161,7 @@ function CategoryInventory({
   const [modal, setModal] = useState<'po' | 'stock' | 'assign' | null>(null)
   // Set when the PO is raised from an item row, so the form is limited to that item
   const [poItem, setPoItem] = useState<CenterItem>()
+  const [itemView, setItemView] = useState<ItemView>('shelf')
   // Each tab is an Inventory sub-module with its own access.
   const itemsAccess = sectionAccess(access, 'INVENTORY.ITEMS')
   const suppliersAccess = sectionAccess(access, 'INVENTORY.SUPPLIERS')
@@ -257,17 +267,35 @@ function CategoryInventory({
                     onTransaction={showTransaction}
                   />
                 ) : (
-                  <Section title={`Items in ${category.data.name}`}>
-                    <ItemList
-                      locationId={locationId}
-                      categoryId={categoryId}
-                      onSelect={(id) => go({ tab: 'items', itemId: id })}
-                      onPO={(item) => {
-                        setPoItem(item)
-                        setModal('po')
-                      }}
-                      canCreate={poAccess.create}
-                    />
+                  <Section
+                    title={`Items in ${category.data.name}`}
+                    action={
+                      <ItemViewToggle
+                        value={itemView}
+                        onChange={setItemView}
+                        pharmacy={isPharmacyCategory(category.data.name)}
+                      />
+                    }
+                  >
+                    {itemView !== 'list' ? (
+                      <ShelfItems
+                        locationId={locationId}
+                        categoryId={categoryId}
+                        categoryName={category.data.name}
+                        onSelect={(id) => go({ tab: 'items', itemId: id })}
+                      />
+                    ) : (
+                      <ItemList
+                        locationId={locationId}
+                        categoryId={categoryId}
+                        onSelect={(id) => go({ tab: 'items', itemId: id })}
+                        onPO={(item) => {
+                          setPoItem(item)
+                          setModal('po')
+                        }}
+                        canCreate={poAccess.create}
+                      />
+                    )}
                   </Section>
                 )}
               </>
@@ -361,6 +389,7 @@ function CategoryInventory({
           },
         ].filter((tab) => tabAccess[tab.value])}
       />
+      <StockMovementHost />
       {modal === 'po' && (
         <PurchaseOrderForm
           locationId={locationId}
@@ -394,6 +423,97 @@ function CategoryInventory({
             showTransaction(id)
           }}
         />
+      )}
+    </div>
+  )
+}
+function ItemViewToggle({
+  value,
+  onChange,
+  pharmacy,
+}: {
+  value: ItemView
+  onChange: (v: ItemView) => void
+  /** Pharmacy shelves are shown as the 3D room. */
+  pharmacy: boolean
+}) {
+  const options: { value: ItemView; label: string; icon: typeof List }[] = [
+    pharmacy ? { value: 'shelf', label: '3D', icon: Box3D } : { value: 'shelf', label: 'Shelf', icon: LayoutGrid },
+    { value: 'list', label: 'List', icon: List },
+  ]
+  return (
+    <div role="group" aria-label="Item view" className="inline-flex rounded-xl border border-gray-200 bg-gray-50 p-0.5">
+      {options.map((o) => (
+        <button
+          key={o.value}
+          type="button"
+          aria-pressed={value === o.value}
+          onClick={() => onChange(o.value)}
+          className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+            value === o.value ? 'bg-[#005390] text-white shadow-sm' : 'text-gray-600 hover:text-[#005390]'
+          }`}
+        >
+          <o.icon className="size-3.5" />
+          {o.label}
+        </button>
+      ))}
+    </div>
+  )
+}
+function ShelfItems({
+  locationId,
+  categoryId,
+  categoryName,
+  onSelect,
+}: {
+  locationId: string
+  categoryId: string
+  categoryName: string
+  onSelect: (id: string) => void
+}) {
+  const items = useCenterOptions(locationId, 'items', { categoryId })
+  if (items.isPending) return <Skeleton className="h-56 rounded-2xl" />
+  if (items.isError) return <ErrorNotice error={items.error} retry={() => void items.refetch()} />
+  const active = items.data.filter((i) => i.isActive)
+  if (!active.length)
+    return (
+      <Empty>
+        <EmptyHeader>
+          <EmptyTitle>Shelves are empty</EmptyTitle>
+          <EmptyDescription>No active items in this category yet.</EmptyDescription>
+        </EmptyHeader>
+      </Empty>
+    )
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-3 text-[11px] font-medium text-gray-500">
+        <span className="inline-flex items-center gap-1.5">
+          <span className="size-2 rounded-full bg-emerald-500" />
+          In stock
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="size-2 rounded-full bg-amber-500" />
+          Below reorder level
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="size-2 rounded-full bg-red-500" />
+          Out of stock
+        </span>
+        <span className="ml-auto">Select an item for details</span>
+      </div>
+      {isPharmacyCategory(categoryName) ? (
+        <div className="rounded-2xl border border-slate-200 bg-gradient-to-b from-slate-50 to-white p-2">
+          <Suspense fallback={<Skeleton className="h-[440px] rounded-xl sm:h-[560px]" />}>
+            {/* Browsers without WebGL get the same grouping as a list. */}
+            <PharmacyRoom3D
+              items={active}
+              onSelect={onSelect}
+              fallback={<PharmacyShelfList items={active} onSelect={onSelect} />}
+            />
+          </Suspense>
+        </div>
+      ) : (
+        <StockShelf items={active} onSelect={onSelect} />
       )}
     </div>
   )

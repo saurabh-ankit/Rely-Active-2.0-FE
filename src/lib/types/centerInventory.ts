@@ -24,6 +24,8 @@ export type CenterCategory = Omit<InventoryCategory, 'locationIds' | 'fieldDefin
 export interface CenterItem extends Omit<InventoryItem, 'locationIds' | 'vendorAssignments'> {
   quantity: number
   stockDisplay: string
+  /** Unreceived quantity on open purchase orders (base units). */
+  onOrderQuantity?: number
   wholePackagesOnly: boolean
   suppliers: InventoryVendor[]
   batches?: ReceiptLine[]

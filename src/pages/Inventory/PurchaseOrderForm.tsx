@@ -20,7 +20,17 @@ import { FieldGroup } from '@/components/ui/field'
 import { useCenterOptions, useCenterMutation } from '@/hooks/react-query/centerInventory'
 import type { CenterItem, PurchaseOrder, PurchaseOrderInput } from '@/lib/types/centerInventory'
 import { ErrorNotice, FormField } from './shared'
-import { baseQuantity, money } from './utils'
+import { baseQuantity, money, quantityDisplay } from './utils'
+
+/** Whole packages that still fit under max stock, counting stock on hand and other open orders. */
+function orderablePackages(item: CenterItem, record?: PurchaseOrder) {
+  if (!(item.maxQuantity > 0)) return null
+  // The list counts this order's own lines as "on order"; give them back while editing it.
+  const own = record?.items.find((l) => l.itemId === item.id)
+  const onOrder = (item.onOrderQuantity ?? 0) - (own ? own.orderedQuantity - own.receivedQuantity : 0)
+  const room = item.maxQuantity - item.quantity - Math.max(0, onOrder)
+  return { packages: Math.max(0, Math.floor(room / item.packQuantity)), onOrder: Math.max(0, onOrder) }
+}
 export function PurchaseOrderForm({
   locationId,
   categoryId,
@@ -106,7 +116,15 @@ export function PurchaseOrderForm({
                   const item = eligible.find((i) => i.id === l.itemId)
                   if (!item) throw new Error('Select an item supplied by this supplier')
                   const agreedPrice = l.price
-                  if (!Number.isInteger(l.packages)) throw new Error('Purchase orders must contain whole packages')
+                  if (!Number.isInteger(l.packages) || l.packages < 1)
+                    throw new Error('Purchase orders must contain whole packages')
+                  const limit = orderablePackages(item, record)
+                  if (limit && l.packages > limit.packages)
+                    throw new Error(
+                      limit.packages > 0
+                        ? `${item.name}: you can order at most ${limit.packages} ${item.packType}${limit.packages === 1 ? '' : 's'} (max stock ${quantityDisplay(item.maxQuantity, item)})`
+                        : `${item.name} is already at maximum stock (${quantityDisplay(item.maxQuantity, item)}) including open orders`,
+                    )
                   return {
                     itemId: l.itemId,
                     orderedQuantity: baseQuantity(l.packages, item.packQuantity),
@@ -151,6 +169,8 @@ export function PurchaseOrderForm({
             </FormField>
             {lines.map((line, index) => {
               const item = eligible.find((i) => i.id === line.itemId)
+              const limit = item ? orderablePackages(item, record) : null
+              const over = !!limit && line.packages > limit.packages
               return (
                 <div key={line.key} className="rounded-2xl border border-gray-200 bg-gray-50/50 p-4 space-y-3">
                   <div className="flex items-center justify-between">
@@ -195,6 +215,8 @@ export function PurchaseOrderForm({
                         type="number"
                         min={1}
                         step={1}
+                        max={limit ? Math.max(1, limit.packages) : undefined}
+                        aria-invalid={over || undefined}
                         value={line.packages}
                         required
                         onChange={(e) => update(index, { packages: Number(e.target.value) })}
@@ -216,7 +238,30 @@ export function PurchaseOrderForm({
                     <div className="rounded-xl bg-blue-50/70 border border-blue-100 px-3 py-1.5 text-xs text-blue-700 font-medium">
                       {item.packQuantity} {item.packUnit} per {item.packType} · Stock:{' '}
                       <span className="font-bold">{item.stockDisplay}</span>
+                      {limit && (
+                        <>
+                          {limit.onOrder > 0 && (
+                            <>
+                              {' '}
+                              · On order: <span className="font-bold">{quantityDisplay(limit.onOrder, item)}</span>
+                            </>
+                          )}{' '}
+                          · Max stock: <span className="font-bold">{quantityDisplay(item.maxQuantity, item)}</span> ·
+                          Can order up to{' '}
+                          <span className="font-bold">
+                            {limit.packages} {item.packType}
+                            {limit.packages === 1 ? '' : 's'}
+                          </span>
+                        </>
+                      )}
                     </div>
+                  )}
+                  {over && (
+                    <p role="alert" className="text-xs font-medium text-red-600">
+                      {limit.packages > 0
+                        ? `Quantity exceeds max stock. Order at most ${limit.packages} ${item!.packType}${limit.packages === 1 ? '' : 's'}.`
+                        : `${item!.name} is already at max stock including open orders; it can't be ordered now.`}
+                    </p>
                   )}
                 </div>
               )
