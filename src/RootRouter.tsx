@@ -1,5 +1,5 @@
 import { lazy } from 'react'
-import { Navigate, Route, Routes } from 'react-router-dom'
+import { Navigate, Route, Routes, useParams } from 'react-router-dom'
 import Layout from '@/layouts/Layout'
 import LoginPage from '@/pages/Login'
 import { ProtectedRoute } from '@/components/common/ProtectedRoute'
@@ -33,6 +33,12 @@ const SettingsPage = lazy(() => import('@/pages/Settings'))
 const MedicalPage = lazy(() => import('@/pages/Medical'))
 const AppointmentBookingsPage = lazy(() => import('@/pages/Medical/components/appointments/AppointmentBookings'))
 const AmenitiesPage = lazy(() => import('@/pages/Amenities'))
+const AmenityPage = lazy(() => import('@/pages/Amenities/AmenityPage'))
+/** Old one-amenity history link → the amenity page's history tab. */
+const AmenityHistoryRedirect = () => {
+  const { amenityId } = useParams<{ amenityId: string }>()
+  return <Navigate to={`/admin/amenities/${amenityId}?tab=history`} replace />
+}
 const InventoryPage = lazy(() => import('@/pages/Inventory'))
 const FeedbackPage = lazy(() => import('@/pages/Feedback'))
 const AdvertisementsPage = lazy(() => import('@/pages/Feedback/AdvertisementsPage'))
@@ -355,6 +361,23 @@ export default function RootRouter() {
             </ProtectedRoute>
           }
         />
+        <Route
+          path="admin/amenities/bookings"
+          element={
+            <ProtectedRoute>
+              <AmenityPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="admin/amenities/:amenityId"
+          element={
+            <ProtectedRoute>
+              <AmenityPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route path="admin/amenities/:amenityId/bookings" element={<AmenityHistoryRedirect />} />
         <Route
           path="admin/employees"
           element={

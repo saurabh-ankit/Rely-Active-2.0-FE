@@ -1,9 +1,6 @@
 import {
   Armchair,
-  CalendarClock,
   Dumbbell,
-  HeartPulse,
-  MessageSquareText,
   PartyPopper,
   ShieldCheck,
   Stethoscope,
@@ -164,24 +161,6 @@ export const CATEGORY_META: Record<CalendarCategory, CategoryMeta> = {
     soft: 'bg-teal-50',
     text: 'text-teal-700',
   },
-  careTasks: {
-    label: 'Care Tasks',
-    module: 'Medical',
-    icon: HeartPulse,
-    dot: 'bg-rose-500',
-    chip: 'border-l-rose-500 bg-rose-50 text-rose-900 hover:bg-rose-100',
-    soft: 'bg-rose-50',
-    text: 'text-rose-700',
-  },
-  shifts: {
-    label: 'Staff Shifts',
-    module: 'Shift & Roster',
-    icon: CalendarClock,
-    dot: 'bg-slate-500',
-    chip: 'border-l-slate-500 bg-slate-100 text-slate-800 hover:bg-slate-200',
-    soft: 'bg-slate-100',
-    text: 'text-slate-700',
-  },
   amenities: {
     label: 'Amenity Bookings',
     module: 'Amenities',
@@ -226,15 +205,6 @@ export const CATEGORY_META: Record<CalendarCategory, CategoryMeta> = {
     chip: 'border-l-lime-600 bg-lime-50 text-lime-900 hover:bg-lime-100',
     soft: 'bg-lime-50',
     text: 'text-lime-700',
-  },
-  feedback: {
-    label: 'Feedback Forms',
-    module: 'Feedback',
-    icon: MessageSquareText,
-    dot: 'bg-pink-500',
-    chip: 'border-l-pink-500 bg-pink-50 text-pink-900 hover:bg-pink-100',
-    soft: 'bg-pink-50',
-    text: 'text-pink-700',
   },
 }
 

@@ -178,6 +178,17 @@ const PersonRow = ({
   </div>
 )
 
+const OnboardTenantButton = ({ onClick }: { onClick: () => void }) => (
+  <button
+    type="button"
+    onClick={onClick}
+    className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-[#005390]/25 bg-[#005390]/5 px-3 text-xs font-semibold text-[#005390] transition-colors hover:border-[#005390]/50 hover:bg-[#005390]/10 active:scale-[0.98] dark:text-sky-300"
+  >
+    <UserPlus className="h-3.5 w-3.5" />
+    Onboard tenant
+  </button>
+)
+
 interface FlatCardProps {
   flat: FlatGroup
   isGlobalMode: boolean
@@ -190,6 +201,8 @@ interface FlatCardProps {
   onOpenMember: (residentId: string, familyMemberId: string) => void
   onEditHousehold: (residentId: string) => void
   onOpenBilling: (unitId: string) => void
+  /** Present when the user may onboard: opens the form with this flat and Tenant preselected. */
+  onOnboardTenant?: (unitId: string) => void
 }
 
 /**
@@ -208,6 +221,7 @@ const FlatCard = ({
   onOpenMember,
   onEditHousehold,
   onOpenBilling,
+  onOnboardTenant,
 }: FlatCardProps) => {
   const households = flat.allOccupants
   const livingCount = households.reduce(
@@ -279,6 +293,13 @@ const FlatCard = ({
     headerButtonClass,
     'border-[#005390]/25 bg-[#005390]/5 text-[#005390] hover:border-[#005390]/50 hover:bg-[#005390]/10 dark:text-sky-300',
   )
+  // A tenant can move in only where the owner lives elsewhere and nobody resides yet.
+  const canTakeTenant =
+    !!onOnboardTenant &&
+    flat.unitId !== 'UNASSIGNED' &&
+    households.some((h) => h.residentType === 'OWNER' && !h.isResiding) &&
+    !households.some((h) => h.isResiding)
+
   // Billing is per flat; only flats someone lives in have invoices.
   const showBilling = canViewBilling && livingCount > 0 && flat.unitId !== 'UNASSIGNED'
 
@@ -408,18 +429,21 @@ const FlatCard = ({
       {/* Off-site people: one small line, expandable */}
       {offsite.length > 0 && (
         <div className={cn(residingBlocks.length > 0 && 'border-t border-gray-100 dark:border-gray-800')}>
-          <button
-            type="button"
-            onClick={onToggleOffsite}
-            aria-expanded={offsiteOpen}
-            className="flex w-full cursor-pointer items-center gap-1.5 px-4 py-2.5 text-left text-xs text-gray-500 transition-colors hover:text-gray-700 dark:hover:text-gray-300"
-          >
-            <ChevronRight className={cn('h-3.5 w-3.5 shrink-0 transition-transform', offsiteOpen && 'rotate-90')} />
-            <span className="shrink-0 font-semibold">+{offsite.length} off-site</span>
-            {!offsiteOpen && (
-              <span className="truncate">· {offsite.map((p) => `${p.name} (${p.chip})`).join(', ')}</span>
-            )}
-          </button>
+          <div className="flex items-center gap-2 pr-4">
+            <button
+              type="button"
+              onClick={onToggleOffsite}
+              aria-expanded={offsiteOpen}
+              className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 px-4 py-2.5 text-left text-xs text-gray-500 transition-colors hover:text-gray-700 dark:hover:text-gray-300"
+            >
+              <ChevronRight className={cn('h-3.5 w-3.5 shrink-0 transition-transform', offsiteOpen && 'rotate-90')} />
+              <span className="shrink-0 font-semibold">+{offsite.length} off-site</span>
+              {!offsiteOpen && (
+                <span className="truncate">· {offsite.map((p) => `${p.name} (${p.chip})`).join(', ')}</span>
+              )}
+            </button>
+            {canTakeTenant && <OnboardTenantButton onClick={() => onOnboardTenant(flat.unitId)} />}
+          </div>
           {offsiteOpen && (
             <ul className="divide-y divide-gray-50 bg-gray-50/40 pb-1 dark:divide-gray-800/60 dark:bg-slate-800/20">
               {offsite.map((p) => (
@@ -780,6 +804,11 @@ export const ResidentListScreen: React.FC<ResidentListScreenProps> = ({ isGlobal
                 onOpenMember={(residentId, memberId) => navigate(`${residentPath(residentId)}/member/${memberId}`)}
                 onEditHousehold={goToEditHousehold}
                 onOpenBilling={(unitId) => navigate(`/admin/billing-management/invoice/${unitId}?tab=invoices`)}
+                onOnboardTenant={
+                  !isGlobalMode && canCreateResident
+                    ? (unitId) => navigate(`/admin/residents/create?unitId=${unitId}&type=TENANT`)
+                    : undefined
+                }
               />
             ))
           )}
