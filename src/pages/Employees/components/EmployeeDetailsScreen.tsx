@@ -33,6 +33,13 @@ import { cn, getFileUrl } from '@/lib/utils'
 import { useResourceAccess } from '@/hooks/useResourceAccess'
 import { RESOURCE } from '@/lib/permissions/resourceKeys'
 
+const PropertyPill = ({ name }: { name: string }) => (
+  <span className="inline-flex items-center gap-1 rounded-full border border-gray-200 bg-slate-50 px-2.5 py-0.5 text-[11px] font-semibold text-gray-700">
+    <Building2 className="h-3 w-3 text-[#005390]" />
+    {name}
+  </span>
+)
+
 interface LocationRec {
   locId?: string
   loc_id?: string
@@ -140,9 +147,28 @@ export const EmployeeDetailsScreen: React.FC<EmployeeDetailsScreenProps> = ({ is
   const photoUrl = profile?.photoUrl || profile?.photo_url
   const phone = user.phone || profile?.phone
   const isActive = user.isActive && user.status === 'ACTIVE'
-  const primaryLoc = user.userLocations?.[0] as LocationRec | undefined
-  const deptName = primaryLoc?.department?.name || primaryLoc?.departmentName
-  const catName = primaryLoc?.jobCategory?.name || primaryLoc?.jobCategoryName
+  // A property's Employees screen shows only what the person does at that property.
+  const scopeLoc = isGlobal ? null : selectedLocationId || null
+  const locOf = (ul: LocationRec) => ul.locId || ul.loc_id || ul.locationId || ul.property?.id
+  const rowsHere = scopeLoc
+    ? (user.userLocations || []).filter((ul) => locOf(ul as LocationRec) === scopeLoc)
+    : user.userLocations || []
+  const rolesHere = scopeLoc ? (user.roles || []).filter((r) => r.locIds.includes(scopeLoc)) : user.roles || []
+  const scopedUser = scopeLoc ? { ...user, roles: rolesHere, userLocations: rowsHere } : user
+
+  const primaryLoc = (rowsHere.find((ul) => (ul as LocationRec).department) ?? rowsHere[0]) as LocationRec | undefined
+  // Several roles here: every department and job category.
+  const namesOf = (list: Array<string | null | undefined>) => Array.from(new Set(list.filter((n): n is string => !!n)))
+  const deptsHere = namesOf(rolesHere.map((r) => r.department?.name))
+  const catsHere = namesOf(rolesHere.map((r) => r.jobCategory?.name))
+  const deptName =
+    scopeLoc && rolesHere.length > 1
+      ? deptsHere.join(', ') || undefined
+      : primaryLoc?.department?.name || primaryLoc?.departmentName
+  const catName =
+    scopeLoc && rolesHere.length > 1
+      ? catsHere.join(', ') || undefined
+      : primaryLoc?.jobCategory?.name || primaryLoc?.jobCategoryName
   const mgr = primaryLoc?.manager
   const mgrProfile = mgr?.profile || {}
   const mgrName = mgr
@@ -163,6 +189,20 @@ export const EmployeeDetailsScreen: React.FC<EmployeeDetailsScreenProps> = ({ is
       })
       .filter((p): p is { id: string; property_name: string } => !!p && !!p.id) ||
     []
+
+  // Several roles (e.g. Operational Staff and Driver): which role is held at which property.
+  const propertyName = (id: string, fromRole?: string | null) =>
+    fromRole || assignedProperties.find((p) => p.id === id)?.property_name || ''
+  const roleGroups = (scopeLoc ? [] : user.roles || [])
+    .map((r) => ({
+      key: r.departmentId || r.label,
+      label: r.label,
+      department: r.department?.name || null,
+      properties: r.locIds
+        .map((id) => ({ id, name: propertyName(id, r.locations?.find((l) => l.locId === id)?.name) }))
+        .filter((x) => x.name),
+    }))
+    .filter((g) => g.properties.length > 0)
 
   const joinedOn = parseDate(profile?.dateOfJoining || profile?.date_of_joining)
   const birthDate = parseDate(profile?.dateOfBirth || profile?.date_of_birth)
@@ -346,21 +386,56 @@ export const EmployeeDetailsScreen: React.FC<EmployeeDetailsScreenProps> = ({ is
                 ],
               ]}
             />
-            {assignedProperties.length > 0 && (
-              <div className="mt-3 border-t border-gray-100 pt-3 dark:border-gray-800">
-                <p className="mb-2 text-xs text-gray-500">Properties</p>
-                <div className="flex flex-wrap gap-1.5">
-                  {assignedProperties.map((p) => (
-                    <span
-                      key={p.id}
-                      className="inline-flex items-center gap-1 rounded-full border border-gray-200 bg-slate-50 px-2.5 py-0.5 text-[11px] font-semibold text-gray-700"
+            {scopeLoc ? (
+              rolesHere.length > 0 && (
+                <div className="mt-3 space-y-2 border-t border-gray-100 pt-3 dark:border-gray-800">
+                  <p className="text-xs text-gray-500">
+                    {rolesHere.length > 1 ? 'Roles at this property' : 'Role at this property'}
+                  </p>
+                  {rolesHere.map((r) => (
+                    <p
+                      key={r.departmentId || r.label}
+                      className="text-xs font-semibold text-gray-800 dark:text-gray-200"
                     >
-                      <Building2 className="h-3 w-3 text-[#005390]" />
-                      {p.property_name}
-                    </span>
+                      {r.label}
+                      {r.department?.name && (
+                        <span className="ml-1.5 font-normal text-gray-500">
+                          {r.department.name}
+                          {r.jobCategory?.name ? ` · ${r.jobCategory.name}` : ''}
+                        </span>
+                      )}
+                    </p>
                   ))}
                 </div>
+              )
+            ) : roleGroups.length > 1 ? (
+              <div className="mt-3 space-y-3 border-t border-gray-100 pt-3 dark:border-gray-800">
+                <p className="text-xs text-gray-500">Properties by role</p>
+                {roleGroups.map((g) => (
+                  <div key={g.key}>
+                    <p className="mb-1.5 text-xs font-semibold text-gray-800 dark:text-gray-200">
+                      {g.label}
+                      {g.department && <span className="ml-1.5 font-normal text-gray-500">{g.department}</span>}
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {g.properties.map((p) => (
+                        <PropertyPill key={p.id} name={p.name} />
+                      ))}
+                    </div>
+                  </div>
+                ))}
               </div>
+            ) : (
+              assignedProperties.length > 0 && (
+                <div className="mt-3 border-t border-gray-100 pt-3 dark:border-gray-800">
+                  <p className="mb-2 text-xs text-gray-500">Properties</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {assignedProperties.map((p) => (
+                      <PropertyPill key={p.id} name={p.property_name} />
+                    ))}
+                  </div>
+                </div>
+              )
             )}
           </Panel>
         </div>
@@ -400,7 +475,7 @@ export const EmployeeDetailsScreen: React.FC<EmployeeDetailsScreenProps> = ({ is
                 </span>
               </div>
               <p className="font-mono text-xs text-gray-500">{empCode || `@${user.username ?? ''}`}</p>
-              <RoleBadges user={user} />
+              <RoleBadges user={scopedUser} />
             </div>
           </div>
 
@@ -420,7 +495,13 @@ export const EmployeeDetailsScreen: React.FC<EmployeeDetailsScreenProps> = ({ is
           <HeroFact
             icon={Briefcase}
             label="Department"
-            value={deptName ? `${deptName}${catName ? ` · ${catName}` : ''}` : <NotAdded />}
+            value={
+              deptName ? (
+                `${deptName}${catName && !(scopeLoc && rolesHere.length > 1) ? ` · ${catName}` : ''}`
+              ) : (
+                <NotAdded />
+              )
+            }
           />
           <HeroFact
             icon={UserCheck}

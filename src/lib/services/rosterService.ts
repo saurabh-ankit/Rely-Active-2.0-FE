@@ -136,6 +136,8 @@ export interface UpdateEmployeeShiftPayload {
   blockIds?: string[]
   floorIds?: string[]
   unitIds?: string[]
+  /** The role the roster is for (user_locations id); null = all roles. */
+  userLocationId?: string | null
 }
 
 export const updateEmployeeShiftAPI = async (
