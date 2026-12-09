@@ -27,7 +27,7 @@ import {
   EmployeeIdentity,
   EmployeeStatus,
   JoinedDate,
-  RoleBadges,
+  RoleDepartmentList,
 } from '@/components/employees/EmployeeCells'
 
 interface LocationRec {
@@ -129,6 +129,17 @@ export default function EmployeeDirectoryPage({ initialView = 'list' }: Employee
       (l) => (l.locId || l.loc_id || l.locationId) === selectedLocationId,
     ) || (u.userLocations?.[0] as LocationRec | undefined)
 
+  /** The person's rows at the selected property only (one per role held here). */
+  const rowsHere = (u: UserItem): LocationRec[] => {
+    const all = (u.userLocations as LocationRec[] | undefined) || []
+    if (!selectedLocationId) return all
+    return all.filter((l) => (l.locId || l.loc_id || l.locationId) === selectedLocationId)
+  }
+
+  /** The person's roles held at the selected property (e.g. only "tester", not their Driver role elsewhere). */
+  const withRolesHere = (u: UserItem): UserItem =>
+    u.roles && selectedLocationId ? { ...u, roles: u.roles.filter((r) => r.locIds.includes(selectedLocationId)) } : u
+
   const handleSaveReportingManager = async () => {
     if (!selectedUserForManager) return
     try {
@@ -172,15 +183,18 @@ export default function EmployeeDirectoryPage({ initialView = 'list' }: Employee
       return false
     }
 
-    // 2. Department match
-    const deptId = primaryLoc?.departmentId || primaryLoc?.department_id || ''
-    if (selectedDepartmentFilter !== 'ALL' && deptId !== selectedDepartmentFilter) {
+    // 2. Department match (any of their roles at this property)
+    const here = rowsHere(u)
+    if (
+      selectedDepartmentFilter !== 'ALL' &&
+      !here.some((l) => (l.departmentId || l.department_id || '') === selectedDepartmentFilter)
+    ) {
       return false
     }
 
     // 3. Job category match
     if (selectedJobCategoryFilter !== 'ALL') {
-      const hasCat = u.userLocations?.some(
+      const hasCat = here.some(
         (ul: LocationRec) =>
           (ul.jobCategoryId || ul.job_category_id || ul.jobCategory?.id) === selectedJobCategoryFilter,
       )
@@ -201,7 +215,7 @@ export default function EmployeeDirectoryPage({ initialView = 'list' }: Employee
         if (code) roleCodes.push(code.toUpperCase())
         if (name) roleNames.push(name.toUpperCase())
       })
-      u.userLocations?.forEach((ul: LocationRec) => {
+      here.forEach((ul: LocationRec) => {
         const code = ul.role?.code || ul.code
         const name = ul.role?.name || ul.name
         if (code) roleCodes.push(code.toUpperCase())
@@ -300,16 +314,29 @@ export default function EmployeeDirectoryPage({ initialView = 'list' }: Employee
       id: 'departmentCategory',
       header: 'Department',
       cell: ({ row }) => {
-        const primaryLoc = row.original.userLocations?.[0] as LocationRec | undefined
-        const deptName = primaryLoc?.department?.name || primaryLoc?.departmentName
-        const catName = primaryLoc?.jobCategory?.name || primaryLoc?.jobCategoryName
-        return <DepartmentCell pairs={deptName || catName ? [{ deptName, catName }] : []} />
+        // One line per role held at this property.
+        const pairs: Array<{ deptName?: string | undefined; catName?: string | undefined }> = []
+        // Same order as the Role column.
+        const roles = withRolesHere(row.original).roles || []
+        if (roles.length > 0) {
+          // Every role gets a row (even without a department), so rows line up with the roles.
+          for (const r of roles) pairs.push({ deptName: r.department?.name || '—', catName: r.jobCategory?.name })
+          return <DepartmentCell pairs={pairs} rows={roles.length > 1} />
+        }
+        for (const l of rowsHere(row.original)) {
+          const deptName = l.department?.name || l.departmentName
+          const catName = l.jobCategory?.name || l.jobCategoryName
+          if ((deptName || catName) && !pairs.some((p) => p.deptName === deptName && p.catName === catName)) {
+            pairs.push({ deptName, catName })
+          }
+        }
+        return <DepartmentCell pairs={pairs} />
       },
     },
     {
       id: 'roles',
       header: 'Role',
-      cell: ({ row }) => <RoleBadges user={row.original} />,
+      cell: ({ row }) => <RoleDepartmentList user={withRolesHere(row.original)} />,
     },
     {
       id: 'reportingManager',

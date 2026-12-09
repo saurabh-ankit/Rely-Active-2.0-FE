@@ -288,7 +288,7 @@ export function OverviewTab({
         <Panel
           icon={Stethoscope}
           title="Medical"
-          subtitle={`${medical.doctors} doctor${medical.doctors === 1 ? '' : 's'} · ${medical.nurses} nurse${medical.nurses === 1 ? '' : 's'} & caretakers`}
+          subtitle={`${medical.doctors} doctor${medical.doctors === 1 ? '' : 's'} · ${medical.nurses} nurse${medical.nurses === 1 ? '' : 's'} & caregivers`}
           action={
             <Button
               type="button"

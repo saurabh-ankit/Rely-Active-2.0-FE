@@ -39,6 +39,8 @@ import {
   type AssignShiftFormValues,
 } from '@/utils/roster.utils'
 import {
+  ALL_ROLES_VALUE,
+  rolesAtLocation,
   doTimeWindowsOverlap,
   generateShiftSlots,
   generateSlotsByCount,
@@ -377,6 +379,21 @@ const AssignShiftDialog = ({ open, onOpenChange, shift = null }: AssignShiftDial
 
   const [availabilityOpen, setAvailabilityOpen] = useState(false)
 
+  /**
+   * Which role the roster is for, per employee who holds several roles here (employee id →
+   * user_locations id, or ALL_ROLES_VALUE). Unset = the role in the chosen department.
+   */
+  const [roleChoices, setRoleChoices] = useState<Record<string, string>>({})
+  const multiRoleEmployees = useMemo(
+    () =>
+      selectedEmployees
+        .map((emp) => ({ emp, roles: rolesAtLocation(emp, locationId) }))
+        .filter((x) => x.roles.length > 1),
+    [selectedEmployees, locationId],
+  )
+  const roleChoiceFor = (employeeId: string, roles: ReturnType<typeof rolesAtLocation>) =>
+    roleChoices[employeeId] ?? roles.find((r) => r.departmentId === departmentId)?.userLocationId ?? ALL_ROLES_VALUE
+
   useEffect(() => {
     if (open) {
       reset({
@@ -393,6 +410,7 @@ const AssignShiftDialog = ({ open, onOpenChange, shift = null }: AssignShiftDial
   useEffect(() => {
     setValue('roleCode', '', { shouldValidate: true })
     setValue('employeeIds', [], { shouldValidate: true })
+    setRoleChoices({})
   }, [departmentId, setValue])
 
   useEffect(() => {
@@ -543,9 +561,18 @@ const AssignShiftDialog = ({ open, onOpenChange, shift = null }: AssignShiftDial
     const forceUnit = isMedicalDepartment(selectedDept) && isMedicalUnitOnlyRosterRole(values.roleCode || '')
     const effectiveTargetType = skipLocation ? null : forceUnit ? 'unit' : values.targetType
 
+    // Only people with several roles here get a choice; everyone else is rostered for all roles.
+    const employeeRoles: Record<string, string | null> = {}
+    for (const { emp, roles } of multiRoleEmployees) {
+      if (!values.employeeIds.includes(emp.id)) continue
+      const choice = roleChoiceFor(emp.id, roles)
+      employeeRoles[emp.id] = choice === ALL_ROLES_VALUE ? null : choice
+    }
+
     try {
       await createBulk.mutateAsync({
         employeeIds: values.employeeIds,
+        ...(Object.keys(employeeRoles).length > 0 ? { employeeRoles } : {}),
         shiftId: effectiveShiftId,
         startDate: values.startDate,
         endDate: values.endDate,
@@ -741,6 +768,44 @@ const AssignShiftDialog = ({ open, onOpenChange, shift = null }: AssignShiftDial
                     }}
                   />
                   {errors.employeeIds && <p className="text-sm text-red-600">{errors.employeeIds.message}</p>}
+                  {multiRoleEmployees.length > 0 && (
+                    <div className="space-y-2 rounded-lg border border-[#2a517c]/15 bg-[#2a517c]/[0.03] p-3">
+                      <div>
+                        <p className="text-xs font-semibold text-gray-800">Role for this shift</p>
+                        <p className="text-xs text-gray-500">
+                          These employees hold more than one role here. Choose the role the shift is for; their other
+                          roles stay free. They can't be on two shifts at the same time either way.
+                        </p>
+                      </div>
+                      {multiRoleEmployees.map(({ emp, roles }) => (
+                        <div key={emp.id} className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="min-w-0 truncate text-sm font-medium text-gray-900">
+                            {getUserDisplayName(emp)}
+                          </span>
+                          <Select
+                            value={roleChoiceFor(emp.id, roles)}
+                            onValueChange={(val) => setRoleChoices((prev) => ({ ...prev, [emp.id]: val }))}
+                          >
+                            <SelectTrigger
+                              className="h-8 w-56 text-xs"
+                              aria-label={`Role for ${getUserDisplayName(emp)}`}
+                            >
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value={ALL_ROLES_VALUE}>All roles</SelectItem>
+                              {roles.map((r) => (
+                                <SelectItem key={r.userLocationId} value={r.userLocationId}>
+                                  {r.label}
+                                  {r.departmentName ? ` — ${r.departmentName}` : ''}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                   {canSelectEmployees && employeesInDepartment.length === 0 && (
                     <p className="text-xs text-gray-500">
                       {isMedicalDept

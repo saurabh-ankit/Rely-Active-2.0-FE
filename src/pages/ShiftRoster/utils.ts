@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import type { UserItem } from '@/lib/types'
-import type { EmployeeShiftAssignment, ShiftEmployeeDate, ShiftV2 } from '@/lib/types/roster'
+import type { EmployeeShiftAssignment, ShiftEmployeeDate, ShiftRoleRef, ShiftV2 } from '@/lib/types/roster'
 
 const MEDICAL_ROLE_CODES = ['DOCTOR', 'NURSE', 'CARETAKER']
 
@@ -157,12 +157,52 @@ export const getUserRoleCodes = (user: UserItem): string[] => {
 
 /** First role label for display (e.g. "doctor", "admin"). */
 export const getUserRoleLabel = (user: UserItem): string => {
+  // Several roles (Operational Staff + named Other roles): list them all.
+  if (user.roles && user.roles.length > 0) {
+    return user.roles
+      .map((r) => r.label)
+      .filter(Boolean)
+      .join(' · ')
+      .toLowerCase()
+  }
   const fromLocation = user.userLocations?.find((ul) => ul.role?.name || ul.role?.code)
   const fromRole = user.userRoles?.find((ur) => ur.role?.name || ur.role?.code)
   const label =
     fromLocation?.role?.name || fromLocation?.role?.code || fromRole?.role?.name || fromRole?.role?.code || ''
   return label ? String(label).toLowerCase() : ''
 }
+
+/** One of a person's roles at a property, as a roster can be limited to it. */
+export interface RoleAtLocation {
+  userLocationId: string
+  label: string
+  departmentId: string | null
+  departmentName: string | null
+}
+
+/** The person's roles at this property (one per department). */
+export const rolesAtLocation = (user: UserItem | null | undefined, locationId: string | null | undefined) => {
+  if (!user || !locationId) return [] as RoleAtLocation[]
+  return (user.roles || []).flatMap((r) => {
+    const userLocationId = r.userLocationIds?.[locationId]
+    if (!userLocationId) return []
+    return [
+      {
+        userLocationId,
+        label: r.label,
+        departmentId: r.departmentId,
+        departmentName: r.department?.name || null,
+      },
+    ]
+  })
+}
+
+/** "All roles" choice in a roster's role picker (sent as null). */
+export const ALL_ROLES_VALUE = '__all__'
+
+/** Name of the role a role-limited shift is for ("Driver", "Operational Staff"), or '' for all roles. */
+export const shiftRoleLabel = (ref: ShiftRoleRef | null | undefined): string =>
+  ref ? ref.roleName?.trim() || ref.role?.name || ref.role?.code || '' : ''
 
 /** Doctor specialization label — primary first, then remaining names joined. */
 export const getUserSpecializationLabel = (user: UserItem): string => {
@@ -211,7 +251,11 @@ export const isSameRoleGroup = (roleA?: string, roleB?: string): boolean => {
   const b = roleB.toLowerCase()
   if (a.includes('doctor') && b.includes('doctor')) return true
   if (a.includes('nurse') && b.includes('nurse')) return true
-  if (a.includes('caretaker') && b.includes('caretaker')) return true
+  const careRole = /caretaker|caregiver/ // code CARETAKER, shown as Caregiver
+  if (careRole.test(a) && careRole.test(b)) return true
+  // Operational Staff and named Other roles (Driver, …) are one group, as on the server.
+  const combinable = (r: string) => r.trim() === 'employee' || r.trim() === 'other'
+  if (combinable(a) && combinable(b)) return true
   return a.trim() === b.trim()
 }
 
