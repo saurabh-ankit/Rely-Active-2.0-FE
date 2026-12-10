@@ -29,6 +29,7 @@ import type { EmployeeShiftAssignment, ShiftEmployeeDate } from '@/lib/services/
 import { useLocationStore } from '@/lib/stores/locationStore'
 import { cn } from '@/lib/utils'
 import {
+  atLocation,
   formatExtraTimeLabel,
   getShiftAccent,
   getUserDepartmentName,
@@ -125,7 +126,7 @@ const EmployeeDetail = ({ openManageResidents = false }: EmployeeDetailProps) =>
 
   const rosterEvents: RosterCalendarEvent[] = useMemo(() => {
     const dates = (Array.isArray(datesData?.data) ? datesData.data : []) as ShiftEmployeeDate[]
-    const role = employee ? getUserRoleCodes(employee)[0] || '' : ''
+    const role = employee ? getUserRoleCodes(atLocation(employee, locationId))[0] || '' : ''
     const name = employee ? getUserDisplayName(employee) : 'Employee'
     const departmentName = employee ? getUserDepartmentName(employee, departments || [], locationId) : ''
 
@@ -346,7 +347,9 @@ const EmployeeDetail = ({ openManageResidents = false }: EmployeeDetailProps) =>
     : '?'
 
   const departmentLabel = employee
-    ? getUserDepartmentName(employee, departments || [], locationId) || getUserRoleCodes(employee)[0] || 'Staff'
+    ? getUserDepartmentName(employee, departments || [], locationId) ||
+      getUserRoleCodes(atLocation(employee, locationId))[0] ||
+      'Staff'
     : 'Staff'
 
   return (

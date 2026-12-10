@@ -137,12 +137,16 @@ export interface CreateEmployeeShiftPayload {
   floorId?: string | null
   amenityId?: string | null
   slotTimeRange?: string | null
-  /** The role the shift is for; null / omitted = all roles. */
-  userLocationId?: string | null
+  /** The one role the shift is for; omitted = the server picks it (department, or their only role). */
+  userLocationId?: string
+  /** The department the roster is in; the role must be in it. */
+  departmentId?: string
 }
 
 export interface BulkCreateEmployeeShiftPayload {
   employeeIds: string[]
+  /** The department the roster is in: each employee is rostered for their one role in it, at this property. */
+  departmentId: string
   shiftId: string
   startDate: string
   endDate: string
@@ -159,8 +163,8 @@ export interface BulkCreateEmployeeShiftPayload {
   amenityId?: string | null
   amenityIds?: string[]
   slotTimeRange?: string | null
-  /** Per employee: the role the shift is for (user_locations id), or null for all roles. */
-  employeeRoles?: Record<string, string | null>
+  /** Per employee: the role the shift is for (user_locations id); missing = their role in the department. */
+  employeeRoles?: Record<string, string>
 }
 
 export interface HousekeepingPhotoAttachment {

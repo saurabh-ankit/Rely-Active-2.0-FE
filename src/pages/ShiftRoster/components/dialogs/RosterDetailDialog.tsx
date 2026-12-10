@@ -37,6 +37,7 @@ import { ImagePreviewLightbox } from '@/pages/Resident/components/medical/ImageP
 import { RosterPermission } from '../RosterPermission'
 import EditRosterDialog from './EditRosterDialog'
 import {
+  atLocation,
   formatExtraTimeLabel,
   formatShiftDuration,
   getShiftAccent,
@@ -324,8 +325,8 @@ const RosterDetailDialog = ({ open, onOpenChange, event, initialAction = null }:
       // A shift for one role only (e.g. Driver) can go only to someone in that role's department.
       const limitedDept = event.assignment?.userLocation?.departmentId
       if (limitedDept && !getUserDepartmentIds(u, locationId).includes(limitedDept)) return false
-      const sourceRole = getUserRoleCodes(sourceUser)[0]
-      const peerRole = getUserRoleCodes(u)[0]
+      const sourceRole = getUserRoleCodes(atLocation(sourceUser, locationId))[0]
+      const peerRole = getUserRoleCodes(atLocation(u, locationId))[0]
       return isSameRoleGroup(sourceRole, peerRole)
     })
   }, [users, event?.employeeId, event?.assignment?.userLocation?.departmentId, sourceUser, locationId])
