@@ -9,6 +9,7 @@ import { Card } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
+import { Switch } from '@/components/ui/switch'
 import { Button } from '@/components/ui/button'
 import {
   useHospitalizationHistoryQuery,
@@ -17,6 +18,7 @@ import {
 } from '@/hooks/react-query/hospitalization'
 import type { HospitalizationRequest } from '@/lib/types/hospitalization'
 import { cn, getFileUrl } from '@/lib/utils'
+import { HospitalMccdForm } from '../mccd/HospitalMccdForm'
 import { onlyLetters } from './hospitalizationNoteUtils'
 import { personDetailsUrl, useHospitalizationPatient } from './useHospitalizationPatient'
 
@@ -107,6 +109,7 @@ const ReturnEditor: React.FC<{ residentId: string; admittedOn: string | null; cu
   const [removedDocumentIds, setRemovedDocumentIds] = useState<string[]>([])
   const [files, setFiles] = useState<File[]>([])
   const [showErrors, setShowErrors] = useState(false)
+  const [markMccd, setMarkMccd] = useState(false)
 
   const set = <K extends keyof ReturnForm>(key: K, value: ReturnForm[K]) =>
     setForm((prev) => ({ ...prev, [key]: value }))
@@ -187,193 +190,213 @@ const ReturnEditor: React.FC<{ residentId: string; admittedOn: string | null; cu
     <div className="mx-auto w-full max-w-4xl space-y-5 pb-16">
       <div className="flex items-center justify-between gap-3">
         <BackButton onClick={() => navigate(detailsUrl)}>Back to Details</BackButton>
-        <div className="flex items-center gap-2">
-          <SaveButton
-            type="button"
-            variant="outline"
-            saving={saveDraft.isPending}
-            disabled={isBusy}
-            onClick={handleSaveDraft}
-          >
-            Save Draft
-          </SaveButton>
-          <SaveButton
-            type="button"
-            saving={markReturned.isPending}
-            disabled={isBusy}
-            onClick={handleSave}
-            className="gap-2 bg-green-600 hover:bg-green-700"
-          >
-            <FileText className="h-4 w-4" />
-            Save &amp; Mark Returned
-          </SaveButton>
-        </div>
+        {!markMccd && (
+          <div className="flex items-center gap-2">
+            <SaveButton
+              type="button"
+              variant="outline"
+              saving={saveDraft.isPending}
+              disabled={isBusy}
+              onClick={handleSaveDraft}
+            >
+              Save Draft
+            </SaveButton>
+            <SaveButton
+              type="button"
+              saving={markReturned.isPending}
+              disabled={isBusy}
+              onClick={handleSave}
+              className="gap-2 bg-green-600 hover:bg-green-700"
+            >
+              <FileText className="h-4 w-4" />
+              Save &amp; Mark Returned
+            </SaveButton>
+          </div>
+        )}
       </div>
 
-      <Panel title="Discharge Information">
-        <div className="grid gap-4 sm:grid-cols-3">
-          <Field label="Discharge Date" htmlFor="return-dischargeDate" error={showErrors && dateError}>
-            <Input type="date" max={todayYmd()} min={admittedOn ?? undefined} {...bind('dischargeDate')} />
-          </Field>
-          <Field label="Discharge Time" htmlFor="return-dischargeTime">
-            <Input type="time" {...bind('dischargeTime')} />
-          </Field>
-          <Field label="Disposition" htmlFor="return-dischargeDisposition">
-            <Input
-              maxLength={255}
-              placeholder="e.g., Home, Rehab, Another hospital"
-              {...bind('dischargeDisposition')}
-            />
-          </Field>
-        </div>
-        <Field label="Condition at Discharge" htmlFor="return-dischargeCondition">
-          <Input maxLength={255} placeholder="e.g., Stable, Improved, Unchanged" {...bind('dischargeCondition')} />
-        </Field>
-        <Field label="Internal Notes (optional)" htmlFor="return-dischargeNotes">
-          <Textarea rows={3} maxLength={5000} placeholder="Notes about discharge..." {...bind('dischargeNotes')} />
-        </Field>
-      </Panel>
+      <Card className="flex-row items-center justify-between gap-3 rounded-2xl border p-4 shadow-xs">
+        <Label htmlFor="return-markMccd" className="text-sm font-semibold text-gray-800">
+          Mark MCCD
+        </Label>
+        <Switch id="return-markMccd" checked={markMccd} onCheckedChange={setMarkMccd} />
+      </Card>
 
-      <Panel title="Final Diagnosis & Procedures">
-        <Field label="Primary Diagnosis" htmlFor="return-primaryDiagnosis">
-          <Textarea rows={3} maxLength={5000} {...bind('primaryDiagnosis')} />
-        </Field>
-        <Field label="Secondary Diagnoses" htmlFor="return-secondaryDiagnoses">
-          <Textarea rows={3} maxLength={5000} {...bind('secondaryDiagnoses')} />
-        </Field>
-        <Field label="Procedures & Interventions" htmlFor="return-proceduresPerformed">
-          <Textarea rows={3} maxLength={5000} {...bind('proceduresPerformed')} />
-        </Field>
-      </Panel>
+      {markMccd ? (
+        <HospitalMccdForm residentId={residentId} onSaved={() => navigate(detailsUrl)} />
+      ) : (
+        <>
+          <Panel title="Discharge Information">
+            <div className="grid gap-4 sm:grid-cols-3">
+              <Field label="Discharge Date" htmlFor="return-dischargeDate" error={showErrors && dateError}>
+                <Input type="date" max={todayYmd()} min={admittedOn ?? undefined} {...bind('dischargeDate')} />
+              </Field>
+              <Field label="Discharge Time" htmlFor="return-dischargeTime">
+                <Input type="time" {...bind('dischargeTime')} />
+              </Field>
+              <Field label="Disposition" htmlFor="return-dischargeDisposition">
+                <Input
+                  maxLength={255}
+                  placeholder="e.g., Home, Rehab, Another hospital"
+                  {...bind('dischargeDisposition')}
+                />
+              </Field>
+            </div>
+            <Field label="Condition at Discharge" htmlFor="return-dischargeCondition">
+              <Input maxLength={255} placeholder="e.g., Stable, Improved, Unchanged" {...bind('dischargeCondition')} />
+            </Field>
+            <Field label="Internal Notes (optional)" htmlFor="return-dischargeNotes">
+              <Textarea rows={3} maxLength={5000} placeholder="Notes about discharge..." {...bind('dischargeNotes')} />
+            </Field>
+          </Panel>
 
-      <Panel title="Discharge Medications & Follow-up">
-        <Field label="Discharge Medications" htmlFor="return-dischargeMedications">
-          <Textarea rows={3} maxLength={5000} {...bind('dischargeMedications')} />
-        </Field>
-        <Field label="Medication Changes" htmlFor="return-medicationChanges">
-          <Textarea rows={3} maxLength={5000} {...bind('medicationChanges')} />
-        </Field>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Follow-up Doctor" htmlFor="return-followUpDoctor">
-            <Input
-              maxLength={255}
-              id="return-followUpDoctor"
-              value={form.followUpDoctor}
-              onChange={(e) => set('followUpDoctor', onlyLetters(e.target.value))}
-            />
-          </Field>
-          <Field label="Follow-up Date" htmlFor="return-followUpDate">
-            <Input type="date" min={form.dischargeDate || undefined} {...bind('followUpDate')} />
-          </Field>
-        </div>
-        <Field label="Follow-up Instructions" htmlFor="return-followUpInstructions">
-          <Textarea rows={3} maxLength={5000} {...bind('followUpInstructions')} />
-        </Field>
-      </Panel>
+          <Panel title="Final Diagnosis & Procedures">
+            <Field label="Primary Diagnosis" htmlFor="return-primaryDiagnosis">
+              <Textarea rows={3} maxLength={5000} {...bind('primaryDiagnosis')} />
+            </Field>
+            <Field label="Secondary Diagnoses" htmlFor="return-secondaryDiagnoses">
+              <Textarea rows={3} maxLength={5000} {...bind('secondaryDiagnoses')} />
+            </Field>
+            <Field label="Procedures & Interventions" htmlFor="return-proceduresPerformed">
+              <Textarea rows={3} maxLength={5000} {...bind('proceduresPerformed')} />
+            </Field>
+          </Panel>
 
-      <Panel title="Activity, Diet & Education">
-        <Field label="Activity Restrictions" htmlFor="return-activityRestrictions">
-          <Textarea rows={3} maxLength={5000} {...bind('activityRestrictions')} />
-        </Field>
-        <Field label="Diet Instructions" htmlFor="return-dietInstructions">
-          <Textarea rows={3} maxLength={5000} {...bind('dietInstructions')} />
-        </Field>
-        <Field label="Hospital Course Summary" htmlFor="return-hospitalCourseSummary">
-          <Textarea rows={3} maxLength={5000} {...bind('hospitalCourseSummary')} />
-        </Field>
-        <Field label="Patient Education Provided" htmlFor="return-patientEducationProvided">
-          <Textarea rows={3} maxLength={5000} {...bind('patientEducationProvided')} />
-        </Field>
-        <Field label="Warning Signs to Watch For" htmlFor="return-warningSignsToWatchFor">
-          <Textarea rows={3} maxLength={5000} {...bind('warningSignsToWatchFor')} />
-        </Field>
-      </Panel>
+          <Panel title="Discharge Medications & Follow-up">
+            <Field label="Discharge Medications" htmlFor="return-dischargeMedications">
+              <Textarea rows={3} maxLength={5000} {...bind('dischargeMedications')} />
+            </Field>
+            <Field label="Medication Changes" htmlFor="return-medicationChanges">
+              <Textarea rows={3} maxLength={5000} {...bind('medicationChanges')} />
+            </Field>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Follow-up Doctor" htmlFor="return-followUpDoctor">
+                <Input
+                  maxLength={255}
+                  id="return-followUpDoctor"
+                  value={form.followUpDoctor}
+                  onChange={(e) => set('followUpDoctor', onlyLetters(e.target.value))}
+                />
+              </Field>
+              <Field label="Follow-up Date" htmlFor="return-followUpDate">
+                <Input type="date" min={form.dischargeDate || undefined} {...bind('followUpDate')} />
+              </Field>
+            </div>
+            <Field label="Follow-up Instructions" htmlFor="return-followUpInstructions">
+              <Textarea rows={3} maxLength={5000} {...bind('followUpInstructions')} />
+            </Field>
+          </Panel>
 
-      <Panel title="Discharging Physician & Documents">
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Physician Name" htmlFor="return-dischargingPhysicianName">
-            <Input
-              maxLength={255}
-              id="return-dischargingPhysicianName"
-              value={form.dischargingPhysicianName}
-              onChange={(e) => set('dischargingPhysicianName', onlyLetters(e.target.value))}
-            />
-          </Field>
-          <Field
-            label="Signature Date"
-            htmlFor="return-dischargingPhysicianSignatureDate"
-            error={showErrors && signatureError}
-          >
-            <Input
-              type="date"
-              min={admittedOn ?? undefined}
-              max={todayYmd()}
-              {...bind('dischargingPhysicianSignatureDate')}
-            />
-          </Field>
-        </div>
-        <div className="space-y-1.5">
-          <Label className="text-sm font-semibold text-gray-800">Discharge Documents</Label>
-          <Button type="button" variant="outline" className="w-full gap-2" onClick={() => fileInput.current?.click()}>
-            <Upload className="h-4 w-4" />
-            Upload Files
-          </Button>
-          <input
-            ref={fileInput}
-            type="file"
-            multiple
-            accept=".pdf,.jpg,.jpeg,.png,.doc,.docx"
-            className="hidden"
-            onChange={(e) => {
-              addFiles(e.target.files)
-              e.target.value = ''
-            }}
-          />
-          <p className="text-xs text-gray-500">PDF, JPG, PNG, DOC, DOCX (max 10MB per file)</p>
-          {savedDocuments.length > 0 && (
-            <ul className="space-y-1.5 text-sm">
-              {savedDocuments.map((doc) => (
-                <li key={doc.id} className="flex items-center justify-between rounded-lg border px-3 py-2">
-                  <a
-                    href={getFileUrl(doc.url)}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="truncate text-primary hover:underline"
-                  >
-                    {doc.name}
-                  </a>
-                  <button
-                    type="button"
-                    aria-label={`Remove ${doc.name}`}
-                    onClick={() => setRemovedDocumentIds((prev) => [...prev, doc.id])}
-                  >
-                    <X className="h-4 w-4 text-gray-500" />
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-          {files.length > 0 && (
-            <ul className="space-y-1.5 text-sm">
-              {files.map((file, index) => (
-                <li
-                  key={`${file.name}-${index}`}
-                  className={cn('flex items-center justify-between rounded-lg border px-3 py-2')}
-                >
-                  <span className="truncate">{file.name}</span>
-                  <button
-                    type="button"
-                    aria-label={`Remove ${file.name}`}
-                    onClick={() => setFiles((prev) => prev.filter((_, i) => i !== index))}
-                  >
-                    <X className="h-4 w-4 text-gray-500" />
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      </Panel>
+          <Panel title="Activity, Diet & Education">
+            <Field label="Activity Restrictions" htmlFor="return-activityRestrictions">
+              <Textarea rows={3} maxLength={5000} {...bind('activityRestrictions')} />
+            </Field>
+            <Field label="Diet Instructions" htmlFor="return-dietInstructions">
+              <Textarea rows={3} maxLength={5000} {...bind('dietInstructions')} />
+            </Field>
+            <Field label="Hospital Course Summary" htmlFor="return-hospitalCourseSummary">
+              <Textarea rows={3} maxLength={5000} {...bind('hospitalCourseSummary')} />
+            </Field>
+            <Field label="Patient Education Provided" htmlFor="return-patientEducationProvided">
+              <Textarea rows={3} maxLength={5000} {...bind('patientEducationProvided')} />
+            </Field>
+            <Field label="Warning Signs to Watch For" htmlFor="return-warningSignsToWatchFor">
+              <Textarea rows={3} maxLength={5000} {...bind('warningSignsToWatchFor')} />
+            </Field>
+          </Panel>
+
+          <Panel title="Discharging Physician & Documents">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Physician Name" htmlFor="return-dischargingPhysicianName">
+                <Input
+                  maxLength={255}
+                  id="return-dischargingPhysicianName"
+                  value={form.dischargingPhysicianName}
+                  onChange={(e) => set('dischargingPhysicianName', onlyLetters(e.target.value))}
+                />
+              </Field>
+              <Field
+                label="Signature Date"
+                htmlFor="return-dischargingPhysicianSignatureDate"
+                error={showErrors && signatureError}
+              >
+                <Input
+                  type="date"
+                  min={admittedOn ?? undefined}
+                  max={todayYmd()}
+                  {...bind('dischargingPhysicianSignatureDate')}
+                />
+              </Field>
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-sm font-semibold text-gray-800">Discharge Documents</Label>
+              <Button
+                type="button"
+                variant="outline"
+                className="w-full gap-2"
+                onClick={() => fileInput.current?.click()}
+              >
+                <Upload className="h-4 w-4" />
+                Upload Files
+              </Button>
+              <input
+                ref={fileInput}
+                type="file"
+                multiple
+                accept=".pdf,.jpg,.jpeg,.png,.doc,.docx"
+                className="hidden"
+                onChange={(e) => {
+                  addFiles(e.target.files)
+                  e.target.value = ''
+                }}
+              />
+              <p className="text-xs text-gray-500">PDF, JPG, PNG, DOC, DOCX (max 10MB per file)</p>
+              {savedDocuments.length > 0 && (
+                <ul className="space-y-1.5 text-sm">
+                  {savedDocuments.map((doc) => (
+                    <li key={doc.id} className="flex items-center justify-between rounded-lg border px-3 py-2">
+                      <a
+                        href={getFileUrl(doc.url)}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="truncate text-primary hover:underline"
+                      >
+                        {doc.name}
+                      </a>
+                      <button
+                        type="button"
+                        aria-label={`Remove ${doc.name}`}
+                        onClick={() => setRemovedDocumentIds((prev) => [...prev, doc.id])}
+                      >
+                        <X className="h-4 w-4 text-gray-500" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {files.length > 0 && (
+                <ul className="space-y-1.5 text-sm">
+                  {files.map((file, index) => (
+                    <li
+                      key={`${file.name}-${index}`}
+                      className={cn('flex items-center justify-between rounded-lg border px-3 py-2')}
+                    >
+                      <span className="truncate">{file.name}</span>
+                      <button
+                        type="button"
+                        aria-label={`Remove ${file.name}`}
+                        onClick={() => setFiles((prev) => prev.filter((_, i) => i !== index))}
+                      >
+                        <X className="h-4 w-4 text-gray-500" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </Panel>
+        </>
+      )}
     </div>
   )
 }

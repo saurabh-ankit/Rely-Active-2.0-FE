@@ -11,6 +11,7 @@ import {
   Droplets,
   Hospital,
   ExternalLink,
+  FileX2,
   FlaskConical,
   HeartPulse,
   History,
@@ -105,6 +106,12 @@ const TYPE_STYLES: Record<ResidentTimelineEventType, { label: string; icon: Luci
       dot: 'bg-orange-500',
       badge: 'border-orange-200 bg-orange-50 text-orange-700',
     },
+    life_record: {
+      label: 'MCCD',
+      icon: FileX2,
+      dot: 'bg-red-600',
+      badge: 'border-red-200 bg-red-50 text-red-700',
+    },
     fluid_balance: {
       label: 'Fluid Balance',
       icon: Droplets,
@@ -127,6 +134,7 @@ const TYPE_FILTERS: Array<{ value: ResidentTimelineEventType; label: string }> =
   { value: 'hospitalization', label: 'Hospitalization' },
   { value: 'service_pause', label: 'Service Pause' },
   { value: 'in_out', label: 'In / Out' },
+  { value: 'life_record', label: 'MCCD' },
 ]
 
 /**

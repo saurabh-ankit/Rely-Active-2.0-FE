@@ -21,6 +21,7 @@ import {
 } from './personCare/PersonCare'
 import { usePersonCare } from './personCare/usePersonCare'
 import { ResidentPersonalDetailsTab, type FnbSubscriptionItem } from './ResidentPersonalDetailsTab'
+import { stoppedOnDay } from './mccd/useMccdStop'
 import { ResidentMedicalTab } from './ResidentMedicalTab'
 import { ResidentConditionMenu } from './medical/ResidentConditionMenu'
 import { FamilyMemberDetailsTab } from './FamilyMemberDetailsTab'
@@ -153,6 +154,22 @@ export const ResidentDetailsScreen: React.FC<ResidentDetailsScreenProps> = ({ is
     }
   }, [id])
 
+  // The doctor's confirmation ends the food packages, so read them again, ended ones included.
+  const [subscriptionsAfterDeath, setSubscriptionsAfterDeath] = useState<FnbSubscriptionItem[]>([])
+  useEffect(() => {
+    if (!id || !care.isDeceased) return
+    fnbService
+      .getResidentPackage(id, true)
+      .then((subs) => setSubscriptionsAfterDeath(Array.isArray(subs) ? (subs as unknown as FnbSubscriptionItem[]) : []))
+      .catch((e) => console.error('Failed to refresh F&B subscriptions:', e))
+  }, [id, care.isDeceased])
+  // Of the cancelled plans, only those the death stopped are shown.
+  const shownSubscriptions = care.isDeceased
+    ? subscriptionsAfterDeath.filter(
+        (sub) => sub.status?.toLowerCase() !== 'cancelled' || stoppedOnDay(care.lifeRecord, sub.endDate),
+      )
+    : fnbSubscriptions
+
   if (isLoading) {
     return <PageLoader isVisible={true} message="Loading..." />
   }
@@ -252,7 +269,7 @@ export const ResidentDetailsScreen: React.FC<ResidentDetailsScreenProps> = ({ is
                   <ResidentConditionMenu
                     residentId={memberSubjectId}
                     currentCondition={currentCondition}
-                    canUpdate={medicalAccess.canUpdate}
+                    canUpdate={medicalAccess.canUpdate && !care.isDeceased}
                     variant="pill"
                   />
                 )}
@@ -322,13 +339,14 @@ export const ResidentDetailsScreen: React.FC<ResidentDetailsScreenProps> = ({ is
           resident={resident}
           familyMember={{ id: member.id as string, isResiding: memberResides }}
           canUpdateResident={medicalAccess.canUpdate}
+          servicesStopped={care.isDeceased}
           canViewMedical={tabAccess.medical && memberResides}
           showOverviewTab={tabAccess.personal}
           overviewContent={
             <FamilyMemberDetailsTab
               resident={resident}
               member={member}
-              fnbSubscriptions={fnbSubscriptions}
+              fnbSubscriptions={shownSubscriptions}
               getSlotDisplayName={getSlotDisplayName}
               onOpenHousehold={() => navigate(residentUrl)}
             />
@@ -454,7 +472,7 @@ export const ResidentDetailsScreen: React.FC<ResidentDetailsScreenProps> = ({ is
                 <ResidentConditionMenu
                   residentId={resident.id}
                   currentCondition={currentCondition}
-                  canUpdate={canUpdateResident}
+                  canUpdate={canUpdateResident && !care.isDeceased}
                   variant="pill"
                 />
               )}
@@ -537,15 +555,17 @@ export const ResidentDetailsScreen: React.FC<ResidentDetailsScreenProps> = ({ is
         <ResidentMedicalTab
           resident={resident}
           canUpdateResident={medicalAccess.canUpdate}
+          servicesStopped={care.isDeceased}
           canViewMedical={tabAccess.medical && resident.isResiding}
           showOverviewTab={tabAccess.personal}
           overviewContent={
             <ResidentPersonalDetailsTab
               resident={resident}
-              fnbSubscriptions={fnbSubscriptions}
+              fnbSubscriptions={shownSubscriptions}
               getSlotDisplayName={getSlotDisplayName}
               canUpdateResident={canUpdateResident}
               onAssignFoodPackage={() => navigate(editUrl)}
+              servicesStopped={care.isDeceased}
               onOpenFamilyMember={(fmId) => navigate(memberUrl(fmId))}
             />
           }

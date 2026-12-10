@@ -21,6 +21,10 @@ export interface ResidentFamilyMember {
   isHospitalized?: boolean
   /** Directory list only: the member is currently marked out. */
   isOut?: boolean
+  /** Set once a doctor has confirmed the MCCD. */
+  isDeceased?: boolean
+  /** Directory list only: where the MCCD process stands. */
+  lifeRecordStatus?: 'DEATH_INITIATED' | 'DEATH_RECORDED' | 'MCCD_COMPLETED' | null
   gender?: 'MALE' | 'FEMALE' | 'OTHER' | null
   dob?: string | null
   bloodGroup?: string | null
@@ -64,6 +68,10 @@ export interface ResidentItem {
   isHospitalized?: boolean
   /** Marked out of the property; sent by the resident list. */
   isOut?: boolean
+  /** Set once a doctor has confirmed the MCCD. */
+  isDeceased?: boolean
+  /** Directory list only: where the MCCD process stands. */
+  lifeRecordStatus?: 'DEATH_INITIATED' | 'DEATH_RECORDED' | 'MCCD_COMPLETED' | null
   firstName: string
   lastName?: string | null
   gender?: 'MALE' | 'FEMALE' | 'OTHER' | null
@@ -571,6 +579,7 @@ export type ResidentTimelineEventType =
   | 'hospitalization'
   | 'service_pause'
   | 'in_out'
+  | 'life_record'
 
 export interface ResidentTimelineEvent {
   id: string

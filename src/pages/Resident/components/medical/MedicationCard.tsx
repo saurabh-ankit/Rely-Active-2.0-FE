@@ -7,6 +7,7 @@ import type { ServicePause } from '@/lib/types/servicePause'
 import { cn } from '@/lib/utils'
 import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
+import { StoppedTag } from '../mccd/StoppedTag'
 import { PausedBadge, ResumeServiceButton } from '../servicePause/PausedService'
 import { pauseSummary } from '../servicePause/usePausedServices'
 import { ClinicalRowActions } from './ClinicalRowActions'
@@ -54,6 +55,8 @@ interface MedicationCardProps {
   canUpdate: boolean
   /** Set while this medicine is paused: no dose is due until it is resumed. */
   pause?: ServicePause
+  /** Set when the recorded death ended this course. */
+  stopped?: boolean
   onEdit: () => void
   onDelete: () => void
   onViewLog: () => void
@@ -66,6 +69,7 @@ export const MedicationCard: React.FC<MedicationCardProps> = ({
   administrations,
   canUpdate,
   pause,
+  stopped = false,
   onEdit,
   onDelete,
   onViewLog,
@@ -75,7 +79,7 @@ export const MedicationCard: React.FC<MedicationCardProps> = ({
   const unit = doseUnitLabel(kind, med)
   const status = medicationDayStatus(med, kind, today, administrations)
   const badge = STATUS_BADGES[status]
-  const paused = status === 'ENDED' ? undefined : pause
+  const paused = status === 'ENDED' || stopped ? undefined : pause
   const showTodayMarks = status === 'PENDING' || status === 'COMPLETED' || status === 'CANCELLED'
   const timings = TIME_OF_DAY_ORDER.map((timeOfDay) => med.timings.find((t) => t.timeOfDay === timeOfDay) ?? null)
   const selectedTimes = timings.flatMap((t) => (t?.selected ? [formatTime12h(t.time)] : []))
@@ -84,7 +88,8 @@ export const MedicationCard: React.FC<MedicationCardProps> = ({
     <Card
       className={cn(
         'gap-0 rounded-2xl border-gray-200 bg-gradient-to-br from-slate-50 to-white p-3.5 shadow-sm space-y-2.5 dark:border-gray-800 dark:from-slate-900 dark:to-slate-900/60',
-        status === 'ENDED' && 'opacity-70',
+        status === 'ENDED' && !stopped && 'opacity-70',
+        stopped && 'border-red-200 dark:border-red-900/60',
         paused && 'border-orange-200 dark:border-orange-900/60',
       )}
     >
@@ -121,7 +126,7 @@ export const MedicationCard: React.FC<MedicationCardProps> = ({
           </div>
         </div>
 
-        <div className={cn('grid shrink-0 grid-cols-4 gap-1.5', paused && 'opacity-45 grayscale')}>
+        <div className={cn('grid shrink-0 grid-cols-4 gap-1.5', (paused || stopped) && 'opacity-45 grayscale')}>
           {timings.map((timing, index) => {
             const timeOfDay = TIME_OF_DAY_ORDER[index]
             const Icon = TIME_OF_DAY_ICONS[timeOfDay]
@@ -203,9 +208,17 @@ export const MedicationCard: React.FC<MedicationCardProps> = ({
         </p>
       )}
 
+      {stopped && (
+        <p className="rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5 text-[11px] font-semibold text-red-800 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-300">
+          Stopped due to MCCD confirmation
+        </p>
+      )}
+
       <div className="flex items-center justify-between gap-2 border-t border-gray-200 pt-2 dark:border-gray-800">
         <div className="flex min-w-0 items-center gap-2">
-          {paused ? (
+          {stopped ? (
+            <StoppedTag />
+          ) : paused ? (
             <PausedBadge />
           ) : (
             <span

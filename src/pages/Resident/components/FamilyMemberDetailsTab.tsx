@@ -60,7 +60,7 @@ export const FamilyMemberDetailsTab: React.FC<FamilyMemberDetailsTabProps> = ({
             icon={Utensils}
             title="Food plan"
             action={
-              sub ? (
+              sub?.status?.toLowerCase() === 'cancelled' ? null : sub ? (
                 <span className="text-[11px] text-gray-500">
                   Change in <b className="text-gray-700">Food &amp; Beverage → Property Packages &amp; Pricing</b>
                 </span>

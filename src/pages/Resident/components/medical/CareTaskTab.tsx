@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { AssignedTasksTab } from '@/pages/Medical/components/AssignedTasksTab'
 import { ClinicalCard } from './ClinicalShared'
+import { StoppedCareTasks } from './StoppedCareTasks'
 
 interface CareTaskTabProps {
   resident: ResidentItem
@@ -40,6 +41,7 @@ export const CareTaskTab: React.FC<CareTaskTabProps> = ({
   return (
     <div className="h-full min-h-0 flex flex-col flex-1 min-w-0">
       <ClinicalCard icon={HeartPulse} title="Assigned Care Tasks & Clinical Care">
+        <StoppedCareTasks residentId={resident.id} familyMemberId={familyMemberId} />
         <AssignedTasksTab
           forcedResidentId={resident.id}
           forcedFamilyMemberId={familyMemberId}

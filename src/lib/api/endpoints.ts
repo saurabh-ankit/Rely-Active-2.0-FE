@@ -102,6 +102,10 @@ export const API_ENDPOINTS = {
       clinicalResidentUrl(BASE_URL, residentId, `/service-pauses/available`),
     servicePauses: (residentId: string) => clinicalResidentUrl(BASE_URL, residentId, `/service-pauses`),
     servicePausesResume: (residentId: string) => clinicalResidentUrl(BASE_URL, residentId, `/service-pauses/resume`),
+    lifeRecord: (residentId: string) => clinicalResidentUrl(BASE_URL, residentId, `/life-record`),
+    lifeRecordDocument: (residentId: string) => clinicalResidentUrl(BASE_URL, residentId, `/life-record/document`),
+    lifeRecordHospitalDeath: (residentId: string) =>
+      clinicalResidentUrl(BASE_URL, residentId, `/life-record/hospital-death`),
     inOut: (residentId: string) => clinicalResidentUrl(BASE_URL, residentId, `/in-out`),
     markOut: (residentId: string) => clinicalResidentUrl(BASE_URL, residentId, `/in-out/out`),
     markIn: (residentId: string) => clinicalResidentUrl(BASE_URL, residentId, `/in-out/in`),

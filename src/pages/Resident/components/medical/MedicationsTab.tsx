@@ -8,6 +8,7 @@ import {
   useResidentMedicationAdministrationsQuery,
 } from '@/hooks/react-query/resident'
 import type { MedicationAdministrationKind, ResidentMedicationItem } from '@/lib/types/resident'
+import { useMccdStop } from '../mccd/useMccdStop'
 import { usePausedServices, type PausedLookup } from '../servicePause/usePausedServices'
 import { ClinicalCard, ClinicalEmptyState, ClinicalLoadingState } from './ClinicalShared'
 import { todayDateInputValue } from './clinicalFormUtils'
@@ -31,6 +32,8 @@ interface MedicationColumnProps {
   today: string
   administrations: TodayAdministrations
   pausedService: PausedLookup
+  /** Whether the recorded death ended this course. */
+  wasStopped: (item: ResidentMedicationItem) => boolean
   onAdd: () => void
   onHistory: () => void
   onEdit: (item: ResidentMedicationItem) => void
@@ -52,16 +55,16 @@ const MedicationColumn: React.FC<MedicationColumnProps> = ({
   today,
   administrations,
   pausedService,
+  wasStopped,
   onAdd,
   onHistory,
   onEdit,
   onDelete,
   onViewLog,
 }) => {
-  // Active courses stay in the panel; ended courses move to History.
-  const active = useMemo(
-    () => items.filter((item) => medicationDayStatus(item, kind, today, administrations) !== 'ENDED'),
-    [items, kind, today, administrations],
+  // Active courses stay in the panel, as do those a death stopped; other ended courses move to History.
+  const active = items.filter(
+    (item) => wasStopped(item) || medicationDayStatus(item, kind, today, administrations) !== 'ENDED',
   )
 
   return (
@@ -110,6 +113,7 @@ const MedicationColumn: React.FC<MedicationColumnProps> = ({
               administrations={administrations}
               canUpdate={canUpdate}
               pause={pausedService(kind, med.id)}
+              stopped={wasStopped(med)}
               onEdit={() => onEdit(med)}
               onDelete={() => onDelete(med)}
               onViewLog={() => onViewLog(med)}
@@ -159,6 +163,8 @@ export const MedicationsTab: React.FC<MedicationsTabProps> = ({
   const [historyKind, setHistoryKind] = useState<MedicationAdministrationKind | null>(null)
   const [today] = useState(todayDateInputValue)
   const pausedService = usePausedServices(pauseResidentId)
+  const { wasStoppedOn } = useMccdStop(residentId)
+  const wasStopped = (item: ResidentMedicationItem) => wasStoppedOn(item.endDate)
   const { data: todayRows = [] } = useResidentMedicationAdministrationsQuery(residentId, { date: today })
   const todayAdministrations = useMemo<TodayAdministrations>(
     () => new Map(todayRows.map((row) => [administrationKey(row.kind, row.medicationId, row.timeOfDay), row])),
@@ -168,14 +174,9 @@ export const MedicationsTab: React.FC<MedicationsTabProps> = ({
   const deleteInsulin = useDeleteResidentInsulinMutation(residentId)
   const deleteMutation = deleting?.kind === 'insulin' ? deleteInsulin : deleteMedication
 
-  const medicationHistory = useMemo(
-    () => medications.filter((item) => isEnded(item, 'MEDICATION', today, todayAdministrations)),
-    [medications, today, todayAdministrations],
-  )
-  const insulinHistory = useMemo(
-    () => insulin.filter((item) => isEnded(item, 'INSULIN', today, todayAdministrations)),
-    [insulin, today, todayAdministrations],
-  )
+  // Stopped courses are already in the panel, so History leaves them out.
+  const history = (items: ResidentMedicationItem[], kind: MedicationAdministrationKind) =>
+    items.filter((item) => !wasStopped(item) && isEnded(item, kind, today, todayAdministrations))
 
   return (
     <div className="h-full min-h-0 flex flex-col flex-1 space-y-6">
@@ -194,6 +195,7 @@ export const MedicationsTab: React.FC<MedicationsTabProps> = ({
           today={today}
           administrations={todayAdministrations}
           pausedService={pausedService}
+          wasStopped={wasStopped}
           onAdd={() => setFormTarget({ kind: 'medication', item: null })}
           onHistory={() => setHistoryKind('MEDICATION')}
           onEdit={(item) => setFormTarget({ kind: 'medication', item })}
@@ -214,6 +216,7 @@ export const MedicationsTab: React.FC<MedicationsTabProps> = ({
           today={today}
           administrations={todayAdministrations}
           pausedService={pausedService}
+          wasStopped={wasStopped}
           onAdd={() => setFormTarget({ kind: 'insulin', item: null })}
           onHistory={() => setHistoryKind('INSULIN')}
           onEdit={(item) => setFormTarget({ kind: 'insulin', item })}
@@ -247,7 +250,7 @@ export const MedicationsTab: React.FC<MedicationsTabProps> = ({
           open
           onOpenChange={(open) => !open && setHistoryKind(null)}
           kind={historyKind}
-          items={historyKind === 'INSULIN' ? insulinHistory : medicationHistory}
+          items={history(historyKind === 'INSULIN' ? insulin : medications, historyKind)}
           today={today}
           administrations={todayAdministrations}
           onViewLog={(item) => {

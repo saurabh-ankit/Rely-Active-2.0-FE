@@ -1,11 +1,14 @@
 import { format } from 'date-fns'
-import { ChevronDown, Hospital, MoreHorizontal, PauseCircle, Undo2 } from 'lucide-react'
+import { ChevronDown, FileX2, Hospital, MoreHorizontal, PauseCircle, Undo2 } from 'lucide-react'
 import ConfirmDialog from '@/components/common/ConfirmDialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { HospitalizationPendingCard } from '../hospitalization/HospitalizationPendingCard'
 import { HospitalizationRequestModal } from '../hospitalization/HospitalizationRequestModal'
 import { HospitalizedCard } from '../hospitalization/HospitalizedCard'
 import { InOutSwitch } from '../inOut/InOutSwitch'
+import { InitiateMccdModal } from '../mccd/InitiateMccdModal'
+import { MccdInitiatedCard, ServicesStoppedCard } from '../mccd/MccdCards'
+import { confirmationLabel } from '../mccd/mccdFormat'
 import { PauseServicesModal } from '../servicePause/PauseServicesModal'
 import type { PersonCare } from './usePersonCare'
 
@@ -27,6 +30,23 @@ export const PersonInOutSwitch = ({ care }: { care: PersonCare }) =>
 
 export const PersonCareBadges = ({ care }: { care: PersonCare }) => (
   <>
+    {care.isMccdPending && !care.isDeceased && (
+      <span className="rounded-full border border-red-200 bg-red-50 px-2.5 py-0.5 text-[11px] font-bold uppercase text-red-700">
+        MCCD initiated
+      </span>
+    )}
+    {care.isDeceased && (
+      <>
+        <span className="rounded-full border border-red-300 bg-red-100 px-2.5 py-0.5 text-[11px] font-bold uppercase text-red-800">
+          {care.isMccdCompleted ? 'MCCD completed' : 'Death recorded'}
+        </span>
+        {care.lifeRecord?.confirmedDeathAt && (
+          <span className="rounded-full border border-gray-200 bg-gray-50 px-2.5 py-0.5 text-[11px] font-semibold text-gray-700">
+            {confirmationLabel(care.lifeRecord.confirmedByName)}
+          </span>
+        )}
+      </>
+    )}
     {care.isHospitalized && (
       <span className="rounded-full border border-red-200 bg-red-50 px-2.5 py-0.5 text-[11px] font-semibold text-red-700">
         Hospitalized
@@ -84,6 +104,15 @@ export const PersonCareMenu = ({ care }: { care: PersonCare }) =>
             )}
           </DropdownMenuItem>
         )}
+        {care.canInitiateMccd && (
+          <DropdownMenuItem
+            className={`${itemClass} text-red-700 focus:text-red-700`}
+            onClick={() => care.setIsMccdModalOpen(true)}
+          >
+            <FileX2 className="text-red-600" />
+            <span>Initiate MCCD</span>
+          </DropdownMenuItem>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   ) : null
@@ -92,10 +121,21 @@ export const PersonCareCards = ({ care }: { care: PersonCare }) => {
   const request = care.activeHospitalization
   return (
     <>
-      {care.isHospitalized && (
+      {care.isDeceased && (
+        <ServicesStoppedCard
+          record={care.lifeRecord}
+          noun={care.noun}
+          residentId={care.subjectId}
+          canEdit={care.canManage}
+        />
+      )}
+      {care.isMccdPending && !care.isDeceased && care.lifeRecord && (
+        <MccdInitiatedCard record={care.lifeRecord} noun={care.noun} />
+      )}
+      {care.isHospitalized && !care.isDeceased && (
         <HospitalizedCard noun={care.noun} canReturn={care.canManage} onMarkReturned={care.openReturn} />
       )}
-      {request && !care.isHospitalized && (
+      {request && !care.isHospitalized && !care.isDeceased && (
         <HospitalizationPendingCard
           noun={care.noun}
           request={request}
@@ -110,6 +150,14 @@ export const PersonCareCards = ({ care }: { care: PersonCare }) => {
 
 export const PersonCareDialogs = ({ care }: { care: PersonCare }) => (
   <>
+    {care.canManage && care.resides && (
+      <InitiateMccdModal
+        open={care.isMccdModalOpen}
+        onOpenChange={care.setIsMccdModalOpen}
+        residentId={care.subjectId}
+        personName={care.personName}
+      />
+    )}
     {care.canPauseServices && (
       <PauseServicesModal
         open={care.isPauseModalOpen}

@@ -47,6 +47,8 @@ export interface ResidentMedicalTabProps {
    */
   familyMember?: { id: string; isResiding?: boolean } | null
   canUpdateResident: boolean
+  /** The person's death is recorded: every tab is read-only. */
+  servicesStopped?: boolean
   canViewMedical?: boolean
   overviewContent?: React.ReactNode
   showOverviewTab?: boolean
@@ -93,7 +95,8 @@ interface SubTabItemConfig {
 export const ResidentMedicalTab: React.FC<ResidentMedicalTabProps> = ({
   resident,
   familyMember = null,
-  canUpdateResident,
+  canUpdateResident: mayUpdate,
+  servicesStopped = false,
   canViewMedical = true,
   overviewContent,
   showOverviewTab = false,
@@ -102,6 +105,8 @@ export const ResidentMedicalTab: React.FC<ResidentMedicalTabProps> = ({
   const propertyId = resident.locId || (resident as unknown as Record<string, string>).loc_id || null
   // Whose records the tabs show: the resident, or one family member (see lib/clinicalSubject).
   const subjectId = clinicalSubjectId(resident.id, familyMember?.id)
+
+  const canUpdateResident = mayUpdate && !servicesStopped
 
   const [searchParams, setSearchParams] = useSearchParams()
   const subtabParam = searchParams.get('subtab') as MedicalSubTab | null
