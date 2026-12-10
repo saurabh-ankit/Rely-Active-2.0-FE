@@ -6,6 +6,7 @@ import { LocationSelectionModal } from './components/common/LocationSelectionMod
 import { GlobalLoadingIndicator } from './components/common/GlobalLoadingIndicator'
 import SuspenseLoader from './components/shared/SuspenseLoader'
 import RootRouter from './RootRouter'
+import Analytics from './components/common/Analytics'
 import { isChunkLoadError, reloadForNewVersion } from './lib/chunkReload'
 
 class AppErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean; error?: Error }> {
@@ -60,6 +61,7 @@ export default function App() {
   return (
     <AppErrorBoundary>
       <GlobalLoadingIndicator />
+      <Analytics />
       <Suspense fallback={<SuspenseLoader />}>
         <RootRouter />
       </Suspense>
