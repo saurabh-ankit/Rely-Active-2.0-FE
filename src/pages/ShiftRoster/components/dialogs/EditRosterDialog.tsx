@@ -17,6 +17,7 @@ import { getPropertyByIdAPI } from '@/lib/services/propertyService'
 import type { EmployeeShiftAssignment, ShiftV2, WeekDay } from '@/lib/services/rosterService'
 import { useLocationStore } from '@/lib/stores/locationStore'
 import {
+  atLocation,
   generateShiftSlots,
   generateSlotsByCount,
   getUserDepartmentIds,
@@ -161,10 +162,10 @@ const EditRosterDialog = ({
   const medicalRoleCode = useMemo(() => {
     if (!employee || !isMedicalDept) return ''
     return resolveMedicalRosterRoleCode(
-      getUserRoleCodes(employee),
-      getUserJobCategoryCodes(employee, employeeDept?.id, medicalJobCatalog),
+      getUserRoleCodes(atLocation(employee, locationId)),
+      getUserJobCategoryCodes(atLocation(employee, locationId), employeeDept?.id, medicalJobCatalog),
     )
-  }, [employee, isMedicalDept, employeeDept?.id, medicalJobCatalog])
+  }, [employee, isMedicalDept, employeeDept?.id, medicalJobCatalog, locationId])
 
   const isMedicalUnitOnly = isMedicalDept && isMedicalUnitOnlyRosterRole(medicalRoleCode)
   const isMedicalNoAssign = isMedicalDept && isMedicalNoAssignRosterRole(medicalRoleCode)

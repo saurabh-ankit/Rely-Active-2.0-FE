@@ -39,14 +39,13 @@ import {
   type AssignShiftFormValues,
 } from '@/utils/roster.utils'
 import {
-  ALL_ROLES_VALUE,
-  rolesAtLocation,
+  atLocation,
+  departmentRoleAt,
   doTimeWindowsOverlap,
   generateShiftSlots,
   generateSlotsByCount,
   getUserDisplayName,
   getUserJobCategoryLabel,
-  getUserRoleLabel,
   getUserSpecializationLabel,
   hasWindowStartPassedOnDate,
   isMedicalDepartment,
@@ -334,19 +333,21 @@ const AssignShiftDialog = ({ open, onOpenChange, shift = null }: AssignShiftDial
     const list = Array.isArray(users) ? users : []
     if (!departmentId) return []
     if (isMedicalDept && !roleCode) return []
+    // Only people with a role in this department at this property; roles elsewhere don't count.
     return list.filter((user) => {
       if (user.isActive === false || user.status === 'INACTIVE') return false
-      const inDepartment = (user.userLocations || []).some((ul) => {
-        const deptId = ul.departmentId || (ul as { department_id?: string }).department_id
-        return deptId === departmentId
-      })
-      if (!inDepartment) return false
+      if (!departmentRoleAt(user, locationId, departmentId)) return false
       if (isMedicalDept && roleCode) {
-        return userMatchesMedicalRosterRole(user, roleCode, departmentId, medicalJobCategoryCatalog)
+        return userMatchesMedicalRosterRole(
+          atLocation(user, locationId),
+          roleCode,
+          departmentId,
+          medicalJobCategoryCatalog,
+        )
       }
       return true
     })
-  }, [users, departmentId, isMedicalDept, roleCode, medicalJobCategoryCatalog])
+  }, [users, departmentId, locationId, isMedicalDept, roleCode, medicalJobCategoryCatalog])
 
   /** Days where every selected employee is on weekoff — only those are blocked. */
   const blockedWeekOffDays = useMemo(() => {
@@ -379,20 +380,11 @@ const AssignShiftDialog = ({ open, onOpenChange, shift = null }: AssignShiftDial
 
   const [availabilityOpen, setAvailabilityOpen] = useState(false)
 
-  /**
-   * Which role the roster is for, per employee who holds several roles here (employee id →
-   * user_locations id, or ALL_ROLES_VALUE). Unset = the role in the chosen department.
-   */
-  const [roleChoices, setRoleChoices] = useState<Record<string, string>>({})
-  const multiRoleEmployees = useMemo(
-    () =>
-      selectedEmployees
-        .map((emp) => ({ emp, roles: rolesAtLocation(emp, locationId) }))
-        .filter((x) => x.roles.length > 1),
-    [selectedEmployees, locationId],
+  /** The one role each selected employee is rostered for: their role in the chosen department here. */
+  const rosterRoles = useMemo(
+    () => selectedEmployees.map((emp) => ({ emp, role: departmentRoleAt(emp, locationId, departmentId) })),
+    [selectedEmployees, locationId, departmentId],
   )
-  const roleChoiceFor = (employeeId: string, roles: ReturnType<typeof rolesAtLocation>) =>
-    roleChoices[employeeId] ?? roles.find((r) => r.departmentId === departmentId)?.userLocationId ?? ALL_ROLES_VALUE
 
   useEffect(() => {
     if (open) {
@@ -410,7 +402,6 @@ const AssignShiftDialog = ({ open, onOpenChange, shift = null }: AssignShiftDial
   useEffect(() => {
     setValue('roleCode', '', { shouldValidate: true })
     setValue('employeeIds', [], { shouldValidate: true })
-    setRoleChoices({})
   }, [departmentId, setValue])
 
   useEffect(() => {
@@ -561,18 +552,15 @@ const AssignShiftDialog = ({ open, onOpenChange, shift = null }: AssignShiftDial
     const forceUnit = isMedicalDepartment(selectedDept) && isMedicalUnitOnlyRosterRole(values.roleCode || '')
     const effectiveTargetType = skipLocation ? null : forceUnit ? 'unit' : values.targetType
 
-    // Only people with several roles here get a choice; everyone else is rostered for all roles.
-    const employeeRoles: Record<string, string | null> = {}
-    for (const { emp, roles } of multiRoleEmployees) {
-      if (!values.employeeIds.includes(emp.id)) continue
-      const choice = roleChoiceFor(emp.id, roles)
-      employeeRoles[emp.id] = choice === ALL_ROLES_VALUE ? null : choice
-    }
+    // One role per roster: each person's role in the chosen department, at this property.
+    const employeeRoles: Record<string, string> = {}
+    for (const { emp, role } of rosterRoles) if (role) employeeRoles[emp.id] = role.userLocationId
 
     try {
       await createBulk.mutateAsync({
         employeeIds: values.employeeIds,
-        ...(Object.keys(employeeRoles).length > 0 ? { employeeRoles } : {}),
+        departmentId: values.departmentId,
+        employeeRoles,
         shiftId: effectiveShiftId,
         startDate: values.startDate,
         endDate: values.endDate,
@@ -735,10 +723,15 @@ const AssignShiftDialog = ({ open, onOpenChange, shift = null }: AssignShiftDial
                                     ? getUserSpecializationLabel(emp)
                                     : ''
                                   const jobCatLabel = isMedicalRosterDoctorRole(roleCode || '')
-                                    ? getUserJobCategoryLabel(emp, departmentId, medicalJobCategoryCatalog)
+                                    ? getUserJobCategoryLabel(
+                                        atLocation(emp, locationId),
+                                        departmentId,
+                                        medicalJobCategoryCatalog,
+                                      )
                                     : ''
+                                  // Their role in this department here: the role the roster will be for.
                                   const roleLabel = !isMedicalRosterDoctorRole(roleCode || '')
-                                    ? getUserRoleLabel(emp)
+                                    ? departmentRoleAt(emp, locationId, departmentId)?.label || ''
                                     : ''
                                   const subLabel = [jobCatLabel, specialization || roleLabel]
                                     .filter(Boolean)
@@ -768,42 +761,25 @@ const AssignShiftDialog = ({ open, onOpenChange, shift = null }: AssignShiftDial
                     }}
                   />
                   {errors.employeeIds && <p className="text-sm text-red-600">{errors.employeeIds.message}</p>}
-                  {multiRoleEmployees.length > 0 && (
-                    <div className="space-y-2 rounded-lg border border-[#2a517c]/15 bg-[#2a517c]/[0.03] p-3">
-                      <div>
-                        <p className="text-xs font-semibold text-gray-800">Role for this shift</p>
-                        <p className="text-xs text-gray-500">
-                          These employees hold more than one role here. Choose the role the shift is for; their other
-                          roles stay free. They can't be on two shifts at the same time either way.
-                        </p>
-                      </div>
-                      {multiRoleEmployees.map(({ emp, roles }) => (
-                        <div key={emp.id} className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="min-w-0 truncate text-sm font-medium text-gray-900">
-                            {getUserDisplayName(emp)}
-                          </span>
-                          <Select
-                            value={roleChoiceFor(emp.id, roles)}
-                            onValueChange={(val) => setRoleChoices((prev) => ({ ...prev, [emp.id]: val }))}
-                          >
-                            <SelectTrigger
-                              className="h-8 w-56 text-xs"
-                              aria-label={`Role for ${getUserDisplayName(emp)}`}
-                            >
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value={ALL_ROLES_VALUE}>All roles</SelectItem>
-                              {roles.map((r) => (
-                                <SelectItem key={r.userLocationId} value={r.userLocationId}>
-                                  {r.label}
-                                  {r.departmentName ? ` — ${r.departmentName}` : ''}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        </div>
-                      ))}
+                  {rosterRoles.length > 0 && (
+                    <div className="space-y-1 rounded-lg border border-[#2a517c]/15 bg-[#2a517c]/[0.03] p-3">
+                      <p className="text-xs font-semibold text-gray-800">Rostered as</p>
+                      <ul className="space-y-0.5">
+                        {rosterRoles.map(({ emp, role }) => (
+                          <li key={emp.id} className="flex flex-wrap justify-between gap-x-3 text-xs">
+                            <span className="min-w-0 truncate font-medium text-gray-900">
+                              {getUserDisplayName(emp)}
+                            </span>
+                            <span className="text-gray-600">
+                              {role?.label || 'Role'}
+                              {selectedDepartment ? ` · ${selectedDepartment.name}` : ''}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                      <p className="text-xs text-gray-500">
+                        A roster is for one role. Their roles in other departments stay free for other rosters.
+                      </p>
                     </div>
                   )}
                   {canSelectEmployees && employeesInDepartment.length === 0 && (

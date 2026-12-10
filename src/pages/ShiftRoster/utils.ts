@@ -155,50 +155,34 @@ export const getUserRoleCodes = (user: UserItem): string[] => {
   return [...fromLocations, ...fromRoles].map((c) => c.toUpperCase())
 }
 
-/** First role label for display (e.g. "doctor", "admin"). */
-export const getUserRoleLabel = (user: UserItem): string => {
-  // Several roles (Operational Staff + named Other roles): list them all.
-  if (user.roles && user.roles.length > 0) {
-    return user.roles
-      .map((r) => r.label)
-      .filter(Boolean)
-      .join(' · ')
-      .toLowerCase()
-  }
-  const fromLocation = user.userLocations?.find((ul) => ul.role?.name || ul.role?.code)
-  const fromRole = user.userRoles?.find((ur) => ur.role?.name || ur.role?.code)
-  const label =
-    fromLocation?.role?.name || fromLocation?.role?.code || fromRole?.role?.name || fromRole?.role?.code || ''
-  return label ? String(label).toLowerCase() : ''
-}
+/**
+ * The person as seen at one property: only their roles (and departments, job categories) there, so the
+ * role helpers above never mix in roles they hold at other properties.
+ */
+export const atLocation = (user: UserItem, locationId: string | null | undefined): UserItem =>
+  locationId
+    ? {
+        ...user,
+        userLocations: (user.userLocations || []).filter((ul) => ul.locId === locationId),
+        roles: (user.roles || []).filter((r) => !!r.userLocationIds?.[locationId]),
+      }
+    : user
 
-/** One of a person's roles at a property, as a roster can be limited to it. */
-export interface RoleAtLocation {
-  userLocationId: string
-  label: string
-  departmentId: string | null
-  departmentName: string | null
+/** The one role a roster in this department is for: the person's role in it at this property, or null. */
+export const departmentRoleAt = (
+  user: UserItem,
+  locationId: string | null | undefined,
+  departmentId: string | null | undefined,
+): { userLocationId: string; label: string } | null => {
+  if (!locationId || !departmentId) return null
+  const row = (user.userLocations || []).find(
+    (ul) =>
+      ul.locId === locationId &&
+      (ul.departmentId || (ul as { department_id?: string }).department_id || ul.department?.id) === departmentId,
+  )
+  if (!row) return null
+  return { userLocationId: row.id, label: row.roleName?.trim() || row.role?.name || '' }
 }
-
-/** The person's roles at this property (one per department). */
-export const rolesAtLocation = (user: UserItem | null | undefined, locationId: string | null | undefined) => {
-  if (!user || !locationId) return [] as RoleAtLocation[]
-  return (user.roles || []).flatMap((r) => {
-    const userLocationId = r.userLocationIds?.[locationId]
-    if (!userLocationId) return []
-    return [
-      {
-        userLocationId,
-        label: r.label,
-        departmentId: r.departmentId,
-        departmentName: r.department?.name || null,
-      },
-    ]
-  })
-}
-
-/** "All roles" choice in a roster's role picker (sent as null). */
-export const ALL_ROLES_VALUE = '__all__'
 
 /** Name of the role a role-limited shift is for ("Driver", "Operational Staff"), or '' for all roles. */
 export const shiftRoleLabel = (ref: ShiftRoleRef | null | undefined): string =>
