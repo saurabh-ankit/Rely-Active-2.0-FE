@@ -24,6 +24,10 @@ export interface UserItem {
   phone?: string | null
   status: string
   isActive: boolean
+  isCrmUser?: boolean
+  crmRole?: string | null
+  crmReportingToId?: string | null
+  sourceSystem?: string
   company_id?: string | null
   default_location_id?: string | null
   defaultLocationId?: string | null
@@ -136,7 +140,8 @@ export interface CreateUserPayload {
   roleCode?: string
   departmentId?: string
   jobCategoryId?: string
-  managerId?: string
+  managerId?: string | null
+  crmReportingToId?: string | null
   propertyIds?: string[]
   locIds?: string[]
   /** Doctors only: specializations to assign with the user. */
@@ -149,6 +154,32 @@ export interface CreateUserPayload {
 }
 
 export type UpdateUserPayload = Partial<CreateUserPayload>
+
+export interface CrmReportingManager {
+  crmUserId: string
+  activeUserId: string | null
+  fullName: string
+  email: string
+  role: string
+  roleName: string
+  accessScope?: string | null
+}
+
+export interface CrmJobCategoryOption {
+  id: string
+  code: string
+  name: string
+  description?: string | null
+  crmRole: string
+  requiresReportingTo: boolean
+  accessScope?: string | null
+}
+
+export interface CrmUserOptionsResponse {
+  departmentId: string
+  jobCategories: CrmJobCategoryOption[]
+  reportingManagers: CrmReportingManager[]
+}
 
 export interface UserLocationPermissionItem {
   id: string

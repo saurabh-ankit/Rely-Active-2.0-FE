@@ -18,6 +18,7 @@ const ResidentPage = lazy(() => import('@/pages/Resident'))
 const ResidentBillingPage = lazy(() => import('@/pages/Resident').then((m) => ({ default: m.ResidentBillingPage })))
 const SectionPage = lazy(() => import('@/pages/SectionPage'))
 const SetupPage = lazy(() => import('@/pages/Setup'))
+const PlatformSelectPage = lazy(() => import('@/pages/PlatformSelect'))
 const AssetManagementPage = lazy(() => import('@/pages/AssetManagement'))
 const FnbManagementPage = lazy(() => import('@/pages/FnbManagement'))
 const UserProfilePage = lazy(() => import('@/pages/Profile'))
@@ -54,6 +55,22 @@ export default function RootRouter() {
           </ProtectedRoute>
         }
       />
+      <Route
+        path="/"
+        element={
+          <ProtectedRoute>
+            <PlatformSelectPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/select-platform"
+        element={
+          <ProtectedRoute>
+            <PlatformSelectPage />
+          </ProtectedRoute>
+        }
+      />
 
       {/* Protected Operations Console Routes */}
       <Route
@@ -63,7 +80,6 @@ export default function RootRouter() {
           </ProtectedRoute>
         }
       >
-        <Route index element={<DashboardPage />} />
         <Route path="dashboard" element={<DashboardPage />} />
         <Route path="my-profile" element={<UserProfilePage />} />
         <Route path="profile" element={<UserProfilePage />} />

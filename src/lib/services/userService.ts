@@ -1,6 +1,12 @@
 import api from '@/lib/api/axios'
 import { API_ENDPOINTS } from '@/lib/api/endpoints'
-import type { CreateUserPayload, UpdateUserPayload, UserItem } from '@/lib/types'
+import type {
+  CreateUserPayload,
+  CrmReportingManager,
+  CrmUserOptionsResponse,
+  UpdateUserPayload,
+  UserItem,
+} from '@/lib/types'
 import type {
   EmployeeActivityParams,
   EmployeeActivityRecordsPage,
@@ -66,6 +72,38 @@ export const updateUserAPI = async (id: string, payload: UpdateUserPayload): Pro
 export const getUserAccessiblePropertiesAPI = async (): Promise<Array<{ id: string; property_name: string }>> => {
   const response = await api.get(API_ENDPOINTS.user.getAccessibleProperties)
   return response.data?.data || response.data
+}
+
+export const getCrmReportingManagersAPI = async (params?: {
+  crmRole?: string | null
+  excludeUserId?: string
+}): Promise<CrmReportingManager[]> => {
+  const query: Record<string, string> = {}
+  if (params?.crmRole) query.crmRole = params.crmRole
+  if (params?.excludeUserId) query.excludeUserId = params.excludeUserId
+  const response = await api.get(API_ENDPOINTS.user.crmReportingManagers, {
+    params: Object.keys(query).length > 0 ? query : undefined,
+  })
+  return response.data?.data || []
+}
+
+export const getCrmUserOptionsAPI = async (params?: {
+  crmRole?: string | null
+  excludeUserId?: string
+}): Promise<CrmUserOptionsResponse> => {
+  const query: Record<string, string> = {}
+  if (params?.crmRole) query.crmRole = params.crmRole
+  if (params?.excludeUserId) query.excludeUserId = params.excludeUserId
+  const response = await api.get(API_ENDPOINTS.user.crmOptions, {
+    params: Object.keys(query).length > 0 ? query : undefined,
+  })
+  return (
+    response.data?.data || {
+      departmentId: '',
+      jobCategories: [],
+      reportingManagers: [],
+    }
+  )
 }
 
 const activityQuery = ({ locId, ...rest }: EmployeeActivityParams) => ({

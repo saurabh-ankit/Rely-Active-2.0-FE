@@ -40,6 +40,19 @@ export interface UserScopeData {
   departmentName?: string | null
 }
 
+export interface PlatformAccessData {
+  crmEnabled: boolean
+  canAccessActive: boolean
+  canAccessCrm: boolean
+  isActiveAdmin: boolean
+  isDualAdmin: boolean
+  canSwitchPlatform: boolean
+  targetPlatform: 'ACTIVE' | 'CRM' | 'SELECT'
+  crmEmail?: string | null
+  crmRole?: string | null
+  crmRedirectUrl?: string | null
+}
+
 export interface UserAuthData {
   id: string
   username?: string | null
@@ -55,6 +68,9 @@ export interface UserAuthData {
   permissions: string[]
   scopes?: UserScopeData[]
   department?: UserDepartmentData | null
+  isCrmUser?: boolean
+  crmRole?: string | null
+  platformAccess?: PlatformAccessData
   userLocations?: Array<{
     role?: { id?: string; code?: string; name?: string }
     department?: { id?: string; code?: string; name?: string }
@@ -64,4 +80,5 @@ export interface UserAuthData {
 export interface LoginResponseData {
   token: string
   user: UserAuthData
+  platformAccess?: PlatformAccessData
 }

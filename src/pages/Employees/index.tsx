@@ -84,6 +84,7 @@ export default function EmployeeDirectoryPage({ initialView = 'list' }: Employee
   const [selectedJobCategoryFilter, setSelectedJobCategoryFilter] = useState('ALL')
   const [selectedStatusFilter, setSelectedStatusFilter] = useState('ALL')
   const [selectedRoleFilter, setSelectedRoleFilter] = useState('ALL')
+  const [selectedUserTypeTab, setSelectedUserTypeTab] = useState<'ALL' | 'ACTIVE_STAFF' | 'CRM_USERS'>('ALL')
 
   const selectedLocationId = useLocationStore((state) => state.selectedLocationId)
 
@@ -199,6 +200,23 @@ export default function EmployeeDirectoryPage({ initialView = 'list' }: Employee
 
     // 1. Exclude Super Admin from everywhere in tables
     if (u.username === 'superadmin' || roleCode === 'SUPER_ADMIN') {
+      return false
+    }
+
+    // 1b. Employee type tab filter (All | Active Staff | CRM Users)
+    const isCrmUserEntry =
+      Boolean(u.isCrmUser) ||
+      u.userLocations?.some((ul: LocationRec) => (ul.role?.code || ul.code || '').toUpperCase() === 'CRM_USER')
+    const hasOperationalRole =
+      u.userLocations?.some((ul: LocationRec) => {
+        const c = (ul.role?.code || ul.code || '').toUpperCase()
+        return Boolean(c) && c !== 'CRM_USER'
+      }) || false
+
+    if (selectedUserTypeTab === 'CRM_USERS' && !isCrmUserEntry) {
+      return false
+    }
+    if (selectedUserTypeTab === 'ACTIVE_STAFF' && !hasOperationalRole) {
       return false
     }
 
@@ -473,6 +491,27 @@ export default function EmployeeDirectoryPage({ initialView = 'list' }: Employee
       </div>
 
       {/* ── Main Data Table ─────────────────────────────────────────────────── */}
+      <div className="flex flex-wrap items-center gap-2">
+        {(
+          [
+            { id: 'ALL', label: 'All Employees' },
+            { id: 'ACTIVE_STAFF', label: 'Active Staff' },
+            { id: 'CRM_USERS', label: 'CRM Users' },
+          ] as const
+        ).map((tab) => (
+          <Button
+            key={tab.id}
+            type="button"
+            variant={selectedUserTypeTab === tab.id ? 'primary' : 'outline'}
+            size="sm"
+            onClick={() => setSelectedUserTypeTab(tab.id)}
+            className="rounded-xl text-xs"
+          >
+            {tab.label}
+          </Button>
+        ))}
+      </div>
+
       <DataTable
         columns={columns}
         data={filteredUsers}

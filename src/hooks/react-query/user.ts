@@ -1,6 +1,8 @@
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   createUserAPI,
+  getCrmReportingManagersAPI,
+  getCrmUserOptionsAPI,
   getEmployeeActivityRecordsAPI,
   getEmployeeActivitySummaryAPI,
   getEmployeeWorkLogAPI,
@@ -26,6 +28,10 @@ export const USER_KEYS = {
     ] as const,
   byId: (id?: string) => ['users', id] as const,
   accessibleProperties: ['users', 'accessible-properties'] as const,
+  crmReportingManagers: (crmRole?: string | null, excludeUserId?: string) =>
+    ['users', 'crm-reporting-managers', crmRole || '', excludeUserId || ''] as const,
+  crmOptions: (crmRole?: string | null, excludeUserId?: string) =>
+    ['users', 'crm-options', crmRole || '', excludeUserId || ''] as const,
   byRole: (roleCodes: string[], locationId?: string | null) => ['users', 'by-role', roleCodes, locationId] as const,
 }
 
@@ -58,6 +64,23 @@ export const useUserByIdQuery = (id?: string) => {
     queryKey: USER_KEYS.byId(id),
     queryFn: () => getUserByIdAPI(id!),
     enabled: !!id,
+  })
+}
+
+export const useCrmReportingManagersQuery = (crmRole?: string | null, excludeUserId?: string, enabled = true) => {
+  return useQuery({
+    queryKey: USER_KEYS.crmReportingManagers(crmRole, excludeUserId),
+    queryFn: () => getCrmReportingManagersAPI({ crmRole, excludeUserId }),
+    enabled,
+  })
+}
+
+export const useCrmUserOptionsQuery = (crmRole?: string | null, excludeUserId?: string, enabled = true) => {
+  return useQuery({
+    queryKey: USER_KEYS.crmOptions(crmRole, excludeUserId),
+    queryFn: () => getCrmUserOptionsAPI({ crmRole, excludeUserId }),
+    enabled,
+    placeholderData: keepPreviousData,
   })
 }
 

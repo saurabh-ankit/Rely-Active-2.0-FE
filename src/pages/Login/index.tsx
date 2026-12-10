@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useEffect, useRef, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { AnimatePresence, motion, useAnimate, useReducedMotion } from 'framer-motion'
 import { Eye, EyeOff, Lock, LogIn, User } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -8,22 +8,106 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '@/hooks/useAuth'
 import { COMPANY_KEYS } from '@/hooks/react-query/company'
 import { getCompaniesAPI } from '@/lib/services/companyService'
+import { clearLocationFetchCache } from '@/hooks/useLocation'
+import { clearAppSession } from '@/lib/utils/session'
+import { decrypt, encrypt } from '@/utils/encrypt'
+import { getCrmFrontendUrl } from '@/utils/crmUrl'
 import { notifyError, notifySuccess } from '@/utils/toast'
 
 import { getDepartmentManagerType, getDepartmentManagerDefaultRoute } from '@/utils/departmentManager'
 import { Input } from '@/components/ui/input'
+import { FullScreenLoader } from '@/components/ui/FullScreenLoader'
 
 export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false)
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [isLoading, setIsLoading] = useState(false)
+  const [tokenFailed, setTokenFailed] = useState(false)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const queryClient = useQueryClient()
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
   const { login: authLogin } = useAuth()
   const [shakeScope, animateShake] = useAnimate<HTMLDivElement>()
   const reduceMotion = useReducedMotion()
+  const processedTokenRef = useRef<string | null>(null)
+
+  const navigateIntoActive = async (loggedInUser: Parameters<typeof getDepartmentManagerType>[0]) => {
+    try {
+      const companies = await queryClient.query({
+        queryKey: COMPANY_KEYS.all,
+        queryFn: getCompaniesAPI,
+        staleTime: 30_000,
+      })
+      if (Array.isArray(companies) && companies.length === 0) {
+        navigate('/setup', { replace: true })
+        return
+      }
+    } catch (checkErr) {
+      console.warn('Could not verify company setup status on login:', checkErr)
+    }
+
+    const managerType = getDepartmentManagerType(loggedInUser)
+    if (managerType) {
+      navigate(getDepartmentManagerDefaultRoute(managerType), { replace: true })
+    } else {
+      navigate('/dashboard', { replace: true })
+    }
+  }
+
+  useEffect(() => {
+    const encryptedToken = searchParams.get('token')
+    const targetPlatform = searchParams.get('platform')
+    if (!encryptedToken || targetPlatform !== 'active' || import.meta.env.VITE_CRM_INTEGRATION_ENABLED !== 'true') {
+      clearAppSession({ redirectToLogin: false })
+      clearLocationFetchCache()
+      queryClient.clear()
+      return
+    }
+    if (processedTokenRef.current === encryptedToken) return
+    processedTokenRef.current = encryptedToken
+    clearAppSession({ redirectToLogin: false })
+    clearLocationFetchCache()
+    queryClient.clear()
+
+    setIsLoading(true)
+    const loginFromToken = async () => {
+      try {
+        const decrypted = await decrypt(decodeURIComponent(encryptedToken))
+        const credentials = JSON.parse(decrypted) as { email?: string; password?: string }
+        if (!credentials.email || !credentials.password) {
+          throw new Error('Invalid switch token')
+        }
+        const loggedInUser = await authLogin({
+          username: credentials.email,
+          password: credentials.password,
+        })
+        try {
+          const crmEncrypted = await encrypt(
+            JSON.stringify({
+              email: loggedInUser.platformAccess?.crmEmail || loggedInUser.email || credentials.email,
+              password: credentials.password,
+            }),
+          )
+          localStorage.setItem('rely_crm_token', crmEncrypted)
+        } catch {
+          // ignore
+        }
+        notifySuccess('Switched to Rely Active!', 'Welcome back to Rely Active Operations.')
+        await navigateIntoActive(loggedInUser)
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : 'Switch sign-in failed. Please log in.'
+        setTokenFailed(true)
+        setErrorMsg(msg)
+        notifyError('Switch Failed', msg)
+      } finally {
+        setIsLoading(false)
+      }
+    }
+    void loginFromToken()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams])
 
   /** Short horizontal shake of the card on a failed sign-in. */
   const shake = () => {
@@ -52,28 +136,41 @@ export default function LoginPage() {
         username: trimmedUsername,
         password: trimmedPassword,
       })
-      notifySuccess('Sign in successful!', 'Welcome back to Rely Active Operations.')
 
-      try {
-        const companies = await queryClient.query({
-          queryKey: COMPANY_KEYS.all,
-          queryFn: getCompaniesAPI,
-          staleTime: 30_000,
-        })
-        if (Array.isArray(companies) && companies.length === 0) {
-          navigate('/setup')
-          return
+      const isCrmEnabled = import.meta.env.VITE_CRM_INTEGRATION_ENABLED === 'true'
+      const access = user.platformAccess
+
+      if (isCrmEnabled && access?.targetPlatform === 'CRM' && access.crmRedirectUrl) {
+        const encrypted = await encrypt(
+          JSON.stringify({
+            email: user.email || trimmedUsername,
+            password: trimmedPassword,
+          }),
+        )
+        notifySuccess('Redirecting to Rely CRM...', 'Signing you into Rely CRM.')
+        window.location.href = `${getCrmFrontendUrl()}/login?token=${encrypted}`
+        return
+      }
+
+      if (isCrmEnabled && access?.targetPlatform === 'SELECT' && access.isDualAdmin) {
+        try {
+          const encrypted = await encrypt(
+            JSON.stringify({
+              email: user.email || trimmedUsername,
+              password: trimmedPassword,
+            }),
+          )
+          localStorage.setItem('rely_crm_token', encrypted)
+        } catch (encErr) {
+          console.error('Failed to encrypt CRM credentials:', encErr)
         }
-      } catch (checkErr) {
-        console.warn('Could not verify company setup status on login:', checkErr)
+        notifySuccess('Sign in successful!', 'Choose a platform to continue.')
+        navigate('/select-platform')
+        return
       }
 
-      const managerType = getDepartmentManagerType(user)
-      if (managerType) {
-        navigate(getDepartmentManagerDefaultRoute(managerType))
-      } else {
-        navigate('/dashboard')
-      }
+      notifySuccess('Sign in successful!', 'Welcome back to Rely Active Operations.')
+      await navigateIntoActive(user)
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Login failed. Please check your credentials.'
       console.warn('Login note:', message)
@@ -83,6 +180,15 @@ export default function LoginPage() {
     } finally {
       setIsLoading(false)
     }
+  }
+
+  const isTokenSwitch =
+    Boolean(searchParams.get('token')) &&
+    searchParams.get('platform') === 'active' &&
+    import.meta.env.VITE_CRM_INTEGRATION_ENABLED === 'true'
+
+  if (isTokenSwitch && !tokenFailed) {
+    return <FullScreenLoader isVisible={true} message="Switching to Rely Active..." />
   }
 
   return (

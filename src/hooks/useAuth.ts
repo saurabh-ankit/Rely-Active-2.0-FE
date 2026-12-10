@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useMemo } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { getMeAPI, loginAPI } from '@/lib/services/authService'
 import { unregisterWebPushTokenSafe } from '@/lib/services/webPushService'
 import { useUserStore } from '@/lib/stores/userStore'
+import { useLocationStore } from '@/lib/stores/locationStore'
+import { useAuthStore } from '@/lib/stores/auth-store'
+import { useTicketStore } from '@/lib/stores/ticketStore'
+import { clearLocationFetchCache } from '@/hooks/useLocation'
 import { clearAppSession } from '@/lib/utils/session'
 import type { LoginPayload, UserAuthData } from '@/lib/types'
 
@@ -9,6 +14,7 @@ const LOGOUT_UNREGISTER_TIMEOUT_MS = 1500
 
 export const useAuth = () => {
   const { token, user, isLoading, setAuth, setUser, setToken, setIsLoading } = useUserStore()
+  const queryClient = useQueryClient()
 
   useEffect(() => {
     if (token && !user) {
@@ -30,12 +36,40 @@ export const useAuth = () => {
     }
   }, [token, user, setUser, isLoading, setIsLoading])
 
+  const resetClientCachesForNewSession = useCallback(() => {
+    queryClient.clear()
+    clearLocationFetchCache()
+    useLocationStore.getState().resetLocationState()
+    useTicketStore.getState().clearViewedTickets()
+  }, [queryClient])
+
   const login = async (payload: LoginPayload): Promise<UserAuthData> => {
     setIsLoading(true)
     try {
       const res = await loginAPI(payload)
-      setAuth(res.token, res.user)
-      return res.user
+      const targetPlatform = res.platformAccess?.targetPlatform
+      resetClientCachesForNewSession()
+      // CRM-only users redirect straight to CRM via SSO without persisting an Active session
+      if (targetPlatform === 'CRM') {
+        clearAppSession({ redirectToLogin: false })
+        return {
+          ...res.user,
+          platformAccess: res.platformAccess || res.user.platformAccess,
+        }
+      }
+      if (res.token) {
+        const userWithAccess: UserAuthData = {
+          ...res.user,
+          platformAccess: res.platformAccess || res.user.platformAccess,
+        }
+        setAuth(res.token, userWithAccess)
+        useAuthStore.getState().signIn(res.token)
+        return userWithAccess
+      }
+      return {
+        ...res.user,
+        platformAccess: res.platformAccess || res.user.platformAccess,
+      }
     } finally {
       setIsLoading(false)
     }
