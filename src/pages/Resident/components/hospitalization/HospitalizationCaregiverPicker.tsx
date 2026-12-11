@@ -3,8 +3,9 @@ import { Check, Search } from 'lucide-react'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useUsersQuery } from '@/hooks/react-query/user'
-import { getUserDisplayName, getUserRoleLabel } from '@/pages/ShiftRoster/utils'
+import { atLocation, getUserDisplayName } from '@/pages/ShiftRoster/utils'
 import { cn } from '@/lib/utils'
+import type { UserItem } from '@/lib/types'
 
 interface HospitalizationCaregiverPickerProps {
   locationId: string | undefined
@@ -32,6 +33,23 @@ const initials = (name: string) =>
     .toUpperCase()
 
 /** Multi-select list of the property's employees, grouped by role. */
+/** The person's role label(s) at this property, lowercased ("nurse", "doctor · admin"); '' if none. */
+const getUserRoleLabel = (user: UserItem, locationId: string | null | undefined): string => {
+  const scoped = atLocation(user, locationId)
+  if (scoped.roles && scoped.roles.length > 0) {
+    return scoped.roles
+      .map((r) => r.label)
+      .filter(Boolean)
+      .join(' · ')
+      .toLowerCase()
+  }
+  const fromLocation = scoped.userLocations?.find((ul) => ul.role?.name || ul.role?.code)
+  const fromRole = scoped.userRoles?.find((ur) => ur.role?.name || ur.role?.code)
+  const label =
+    fromLocation?.role?.name || fromLocation?.role?.code || fromRole?.role?.name || fromRole?.role?.code || ''
+  return label ? String(label).toLowerCase() : ''
+}
+
 export const HospitalizationCaregiverPicker: React.FC<HospitalizationCaregiverPickerProps> = ({
   locationId,
   selectedIds,
@@ -47,13 +65,13 @@ export const HospitalizationCaregiverPicker: React.FC<HospitalizationCaregiverPi
     const byRole = new Map<string, { id: string; name: string }[]>()
     for (const user of usersQuery.data ?? []) {
       if (user.isActive === false || user.status === 'INACTIVE') continue
-      const role = getUserRoleLabel(user) || 'other'
+      const role = getUserRoleLabel(user, locationId) || 'other'
       byRole.set(role, [...(byRole.get(role) ?? []), { id: user.id, name: getUserDisplayName(user) }])
     }
     return [...byRole.entries()]
       .sort(([a], [b]) => roleRank(a) - roleRank(b) || a.localeCompare(b))
       .map(([role, people]) => ({ role, people: people.sort((a, b) => a.name.localeCompare(b.name)) }))
-  }, [usersQuery.data])
+  }, [usersQuery.data, locationId])
 
   // A role that no longer exists (e.g. after a refetch) falls back to showing everyone.
   const activeRole = allGroups.some((g) => g.role === roleFilter) ? roleFilter : ALL_ROLES
