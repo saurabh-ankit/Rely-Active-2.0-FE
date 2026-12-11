@@ -1,11 +1,11 @@
 import { useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
-import { ArrowUpRight, ChevronDown, Clock } from 'lucide-react'
+import { ArrowUpRight, ChevronDown, ChevronRight, Clock } from 'lucide-react'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { cn } from '@/lib/utils'
 import type { CalendarDaySummary, CalendarItem } from '@/lib/services/activityCalendarService'
-import { CATEGORY_META, formatDayShort, formatTime, itemTimeLabel, statusTone } from '../calendarUtils'
+import { CATEGORY_META, CATEGORY_ORDER, formatDayShort, formatTime, itemTimeLabel, statusTone } from '../calendarUtils'
 
 export const StatusBadge = ({ status }: { status: string | null }) =>
   status ? (
@@ -125,64 +125,6 @@ export const ActivityChip = ({ item, day }: { item: CalendarItem; day: string })
   )
 }
 
-/**
- * Compact count badge ("♥ 3") for categories counted per day (care tasks, shifts, gate
- * entries, meal orders). Hover shows the breakdown; click opens the day.
- */
-export const CountPill = ({ summary, onOpen }: { summary: CalendarDaySummary; onOpen: () => void }) => {
-  const meta = CATEGORY_META[summary.category]
-  const Icon = meta.icon
-  const breakdown = Object.entries(summary.breakdown)
-    .map(([k, v]) => `${v} ${k.toLowerCase()}`)
-    .join(', ')
-  return (
-    <button
-      type="button"
-      title={`${summary.total} ${summary.label.toLowerCase()} — ${breakdown}`}
-      aria-label={`${summary.total} ${summary.label.toLowerCase()}`}
-      onClick={(e) => {
-        e.stopPropagation()
-        onOpen()
-      }}
-      className={cn(
-        'inline-flex h-5 cursor-pointer items-center gap-0.5 rounded-full px-1.5 text-[10px] font-bold tabular-nums',
-        'transition-transform duration-150 hover:scale-110',
-        meta.soft,
-        meta.text,
-      )}
-    >
-      <Icon className="h-2.5 w-2.5" />
-      {summary.total}
-    </button>
-  )
-}
-
-/** Wider summary row for the agenda view: icon, label and breakdown. */
-export const SummaryRow = ({ summary, onOpen }: { summary: CalendarDaySummary; onOpen: () => void }) => {
-  const meta = CATEGORY_META[summary.category]
-  const Icon = meta.icon
-  return (
-    <button
-      type="button"
-      onClick={onOpen}
-      className={cn(
-        'inline-flex cursor-pointer items-center gap-2 rounded-xl px-3 py-1.5 text-xs transition-all hover:-translate-y-px hover:shadow-sm',
-        meta.soft,
-      )}
-    >
-      <Icon className={cn('h-3.5 w-3.5', meta.text)} />
-      <span className={cn('font-bold', meta.text)}>
-        {summary.total} {summary.label.toLowerCase()}
-      </span>
-      <span className="text-gray-500">
-        {Object.entries(summary.breakdown)
-          .map(([k, v]) => `${v} ${k.toLowerCase()}`)
-          .join(' · ')}
-      </span>
-    </button>
-  )
-}
-
 /** Row in the day panel, day view and agenda: click to expand the details. */
 export const ItemCard = ({ item, day, showTime = true }: { item: CalendarItem; day: string; showTime?: boolean }) => {
   const [open, setOpen] = useState(false)
@@ -256,3 +198,96 @@ export const Stagger = ({ index, children }: { index: number; children: ReactNod
     {children}
   </motion.div>
 )
+
+/**
+ * A day's activities grouped by category. A category with more than one entry collapses
+ * into one "5 Tickets" chip; a lone item shows as itself.
+ *
+ * Categories that only arrive as day counts (gate entries, meal orders over a multi-day
+ * range) can't be listed here, so their chip opens the day panel instead.
+ */
+export const GroupedItems = ({
+  items,
+  day,
+  variant,
+  summaries = [],
+  onOpenDay,
+}: {
+  items: CalendarItem[]
+  day: string
+  variant: 'chip' | 'card'
+  summaries?: CalendarDaySummary[]
+  onOpenDay?: (day: string) => void
+}) => {
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set())
+  const toggle = (category: string) =>
+    setExpanded((prev) => {
+      const next = new Set(prev)
+      if (next.has(category)) next.delete(category)
+      else next.add(category)
+      return next
+    })
+  const groups = CATEGORY_ORDER.map((category) => {
+    const list = items.filter((i) => i.category === category)
+    const counted = summaries.filter((s) => s.category === category).reduce((n, s) => n + s.total, 0)
+    return { category, list, counted, total: list.length + counted }
+  }).filter((g) => g.total > 0)
+  const gap = variant === 'chip' ? 'space-y-[3px]' : 'space-y-1.5'
+
+  return (
+    <div className={gap}>
+      {groups.map(({ category, list, counted, total }) => {
+        const meta = CATEGORY_META[category]
+        const Icon = meta.icon
+        const grouped = total > 1 || counted > 0
+        // Counted entries aren't loaded here: the chip opens the day panel
+        const opensDay = counted > 0 && !!onOpenDay
+        const isOpen = !opensDay && expanded.has(category)
+        return (
+          <div key={category} className={gap}>
+            {grouped && (
+              <button
+                type="button"
+                aria-expanded={opensDay ? undefined : isOpen}
+                title={opensDay ? `Open ${meta.label.toLowerCase()} for this day` : undefined}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  if (opensDay) onOpenDay(day)
+                  else toggle(category)
+                }}
+                className={cn(
+                  'flex w-full cursor-pointer items-center gap-1.5 rounded-md border-l-[3px] px-1.5 text-left font-semibold transition-all duration-150 hover:-translate-y-px hover:shadow-sm',
+                  variant === 'chip' ? 'py-[3px] text-[11px] leading-tight' : 'py-2 text-xs',
+                  meta.chip,
+                )}
+              >
+                <Icon className="h-3 w-3 shrink-0 opacity-70" />
+                <span className="truncate">
+                  <span className="tabular-nums">{total}</span> {meta.label}
+                </span>
+                {opensDay ? (
+                  <ChevronRight className="ml-auto h-3 w-3 shrink-0 opacity-60" />
+                ) : (
+                  <ChevronDown
+                    className={cn('ml-auto h-3 w-3 shrink-0 opacity-60 transition-transform', isOpen && 'rotate-180')}
+                  />
+                )}
+              </button>
+            )}
+            {(!grouped || isOpen) && (
+              <div className={cn(gap, grouped && 'ml-1.5 border-l border-dashed border-gray-200 pl-1.5')}>
+                {list.map((item) =>
+                  variant === 'chip' ? (
+                    <ActivityChip key={item.id} item={item} day={day} />
+                  ) : (
+                    <ItemCard key={item.id} item={item} day={day} />
+                  ),
+                )}
+              </div>
+            )}
+          </div>
+        )
+      })}
+    </div>
+  )
+}

@@ -1,16 +1,14 @@
 import { useCallback, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion'
-import { CalendarRange, ChevronLeft, ChevronRight, Eye, EyeOff, Loader2, Lock } from 'lucide-react'
+import { CalendarRange, ChevronLeft, ChevronRight, Loader2, Lock } from 'lucide-react'
 import { PageHeader } from '@/components/common/PageHeader'
 import { Calendar } from '@/components/ui/calendar'
 import { Checkbox } from '@/components/ui/checkbox'
-import { useAuth } from '@/hooks/useAuth'
 import { useLocation } from '@/hooks/useLocation'
 import { useActivityCalendar } from '@/hooks/react-query/activityCalendar'
 import type { CalendarCategory } from '@/lib/services/activityCalendarService'
 import { cn } from '@/lib/utils'
-import { isManagerAtLocation } from '@/utils/departmentManager'
 import {
   AGENDA_DAYS,
   CATEGORY_META,
@@ -61,7 +59,6 @@ const Notice = ({ text }: { text: string }) => (
 )
 
 const TaskCalendarPage = () => {
-  const { user } = useAuth()
   const { selectedLocationId, selectedLocationName } = useLocation()
   const [searchParams, setSearchParams] = useSearchParams()
   const localToday = toYmd(new Date())
@@ -78,9 +75,8 @@ const TaskCalendarPage = () => {
   const [direction, setDirection] = useState(0)
 
   const range = useMemo(() => viewRange(view, cursor), [view, cursor])
-  const isManager = isManagerAtLocation(user, selectedLocationId)
-  const { data, isFetching, isError, error } = useActivityCalendar(range, !isManager)
-  const { data: todayData } = useActivityCalendar({ from: localToday, to: localToday }, !isManager)
+  const { data, isFetching, isError, error } = useActivityCalendar(range)
+  const { data: todayData } = useActivityCalendar({ from: localToday, to: localToday })
   const today = data?.today ?? localToday
 
   const setPlace = useCallback(
@@ -157,10 +153,6 @@ const TaskCalendarPage = () => {
     }
     return out
   }, [todayData, localToday])
-
-  if (isManager) {
-    return <Notice text="The Task Calendar isn't available to Department Managers." />
-  }
 
   const status = (error as { response?: { status?: number } } | null)?.response?.status
   const title = viewTitle(view, cursor)
@@ -332,26 +324,19 @@ const TaskCalendarPage = () => {
             <div className={cn(PANEL, 'p-3')}>
               <div className="mb-2 flex items-center justify-between px-1">
                 <h3 className="text-[11px] font-bold uppercase tracking-[0.14em] text-gray-500">Categories</h3>
-                <div className="flex gap-0.5">
-                  <button
-                    type="button"
-                    title="Show all"
-                    aria-label="Show all categories"
-                    onClick={() => setAll(true)}
-                    className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-md text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-700"
-                  >
-                    <Eye className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    title="Hide all"
-                    aria-label="Hide all categories"
-                    onClick={() => setAll(false)}
-                    className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-md text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-700"
-                  >
-                    <EyeOff className="h-3.5 w-3.5" />
-                  </button>
-                </div>
+                {available.length > 0 &&
+                  (() => {
+                    const allSelected = available.every((c) => !hidden.has(c))
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => setAll(!allSelected)}
+                        className="cursor-pointer rounded-md px-1.5 py-0.5 text-xs font-semibold text-[#0B5CAB] transition-colors hover:bg-blue-50"
+                      >
+                        {allSelected ? 'Unselect all' : 'Select all'}
+                      </button>
+                    )
+                  })()}
               </div>
               {data && available.length === 0 && (
                 <p className="px-1 text-xs text-gray-500">

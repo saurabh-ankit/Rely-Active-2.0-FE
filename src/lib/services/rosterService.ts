@@ -136,6 +136,8 @@ export interface UpdateEmployeeShiftPayload {
   blockIds?: string[]
   floorIds?: string[]
   unitIds?: string[]
+  /** The role the roster is for (user_locations id); null = all roles. */
+  userLocationId?: string | null
 }
 
 export const updateEmployeeShiftAPI = async (
@@ -270,6 +272,13 @@ export const updateEmployeeCareTeamAPI = async (
   const url = formatUrl(API_ENDPOINTS.shiftRoster.employeeCareTeam, locationId, { employeeId })
   const response = await api.put(url, { subjects })
   return response.data as ApiResponse<{ added: number; removed: number; total: number }>
+}
+
+/** Times an employee is on duty at other properties (no details), for planning around them. */
+export const getEmployeeBusyElsewhereAPI = async (locationId: string, employeeId: string) => {
+  const url = formatUrl(API_ENDPOINTS.shiftRoster.employeeBusyElsewhere, locationId, { employeeId })
+  const response = await api.get(url)
+  return response.data as ApiResponse<Array<{ date: string; start: string; end: string }>>
 }
 
 // ── Areas ─────────────────────────────────────────────────────────────────────

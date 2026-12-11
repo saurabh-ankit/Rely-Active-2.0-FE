@@ -14,7 +14,7 @@ import {
   summariesOnDay,
   viewRange,
 } from '../calendarUtils'
-import { ActivityChip, CountPill, ItemCard, Stagger, SummaryRow } from './ActivityParts'
+import { GroupedItems, Stagger } from './ActivityParts'
 
 interface ViewProps {
   cursor: string
@@ -78,8 +78,6 @@ const keyActivate = (fn: () => void) => (e: KeyboardEvent) => {
 
 // ── Month ─────────────────────────────────────────────────────────────────────
 
-const MONTH_LINES = 3
-
 export const MonthView = ({ cursor, today, items, summaries, onOpenDay, onGoToDay }: ViewProps) => {
   const days = monthGridDays(cursor)
   const month = fromYmd(cursor).getMonth()
@@ -106,9 +104,6 @@ export const MonthView = ({ cursor, today, items, summaries, onOpenDay, onGoToDa
           const inMonth = fromYmd(day).getMonth() === month
           const weekend = [0, 6].includes(fromYmd(day).getDay())
           const isToday = day === today
-          const lines = dayItems.length > MONTH_LINES ? MONTH_LINES - 1 : MONTH_LINES
-          const shown = dayItems.slice(0, lines)
-          const hidden = dayItems.length - shown.length
           const total = dayItems.length + daySummaries.length
           return (
             <motion.div
@@ -135,30 +130,15 @@ export const MonthView = ({ cursor, today, items, summaries, onOpenDay, onGoToDa
             >
               <div className="flex items-start justify-center gap-1 sm:justify-between">
                 <DayNumber day={day} today={today} muted={!inMonth} onClick={() => onGoToDay(day)} />
-                {daySummaries.length > 0 && (
-                  <div className={cn('hidden flex-wrap justify-end gap-0.5 pt-1 sm:flex', !inMonth && 'opacity-50')}>
-                    {daySummaries.map((s) => (
-                      <CountPill key={`${s.category}-${s.label}`} summary={s} onOpen={() => onOpenDay(day)} />
-                    ))}
-                  </div>
-                )}
               </div>
               <div className={cn('hidden min-w-0 space-y-[3px] sm:block', !inMonth && 'opacity-50')}>
-                {shown.map((item) => (
-                  <ActivityChip key={item.id} item={item} day={day} />
-                ))}
-                {hidden > 0 && (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      onOpenDay(day)
-                    }}
-                    className="w-full cursor-pointer rounded-md px-1.5 py-0.5 text-left text-[11px] font-semibold text-gray-500 transition-colors hover:bg-gray-100 hover:text-[#005390]"
-                  >
-                    +{hidden} more
-                  </button>
-                )}
+                <GroupedItems
+                  items={dayItems}
+                  summaries={daySummaries}
+                  day={day}
+                  variant="chip"
+                  onOpenDay={onOpenDay}
+                />
               </div>
               {/* Phones: coloured dots instead of chips */}
               {total > 0 && (
@@ -207,13 +187,6 @@ export const WeekView = ({ cursor, today, items, summaries, onOpenDay, onGoToDay
                   {WEEKDAYS[d.getDay()]}
                 </span>
                 <DayNumber day={day} today={today} onClick={() => onGoToDay(day)} large />
-                {daySummaries.length > 0 && (
-                  <div className="flex flex-wrap justify-center gap-0.5 px-1">
-                    {daySummaries.map((s) => (
-                      <CountPill key={`${s.category}-${s.label}`} summary={s} onOpen={() => onOpenDay(day)} />
-                    ))}
-                  </div>
-                )}
               </div>
               <div
                 role="button"
@@ -223,11 +196,13 @@ export const WeekView = ({ cursor, today, items, summaries, onOpenDay, onGoToDay
                 onKeyDown={keyActivate(() => onOpenDay(day))}
                 className="flex flex-1 cursor-pointer flex-col gap-1 p-1.5 outline-none transition-colors hover:bg-sky-50/40 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#005390]/50"
               >
-                {dayItems.map((item, i) => (
-                  <Stagger key={item.id} index={i}>
-                    <ActivityChip item={item} day={day} />
-                  </Stagger>
-                ))}
+                <GroupedItems
+                  items={dayItems}
+                  summaries={daySummaries}
+                  day={day}
+                  variant="chip"
+                  onOpenDay={onOpenDay}
+                />
               </div>
             </div>
           )
@@ -267,7 +242,6 @@ export const DayView = ({ cursor, today, items }: Pick<ViewProps, 'cursor' | 'to
 
   if (!dayItems.length && !isToday) return <EmptyState text={`Nothing scheduled on ${formatDayLong(cursor)}`} />
 
-  let order = 0
   return (
     <div className={SHELL}>
       {allDay.length > 0 && (
@@ -276,11 +250,7 @@ export const DayView = ({ cursor, today, items }: Pick<ViewProps, 'cursor' | 'to
             All day
           </div>
           <div className="space-y-1.5 p-2">
-            {allDay.map((item) => (
-              <Stagger key={item.id} index={order++}>
-                <ItemCard item={item} day={cursor} />
-              </Stagger>
-            ))}
+            <GroupedItems items={allDay} day={cursor} variant="card" />
           </div>
         </div>
       )}
@@ -301,11 +271,7 @@ export const DayView = ({ cursor, today, items }: Pick<ViewProps, 'cursor' | 'to
               {hourLabel(h)}
             </div>
             <div className={cn('space-y-1.5 border-l border-gray-100', inHour.length ? 'p-2' : 'p-0')}>
-              {inHour.map((item) => (
-                <Stagger key={item.id} index={order++}>
-                  <ItemCard item={item} day={cursor} />
-                </Stagger>
-              ))}
+              <GroupedItems items={inHour} day={cursor} variant="card" />
             </div>
             {nowHere && (
               // Google-style "now" line
@@ -374,16 +340,13 @@ export const AgendaView = ({ cursor, today, items, summaries, onOpenDay }: Omit<
                 </span>
               </button>
               <div className="min-w-0 flex-1 space-y-1.5 p-2.5">
-                {daySummaries.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5 pb-0.5">
-                    {daySummaries.map((s) => (
-                      <SummaryRow key={`${s.category}-${s.label}`} summary={s} onOpen={() => onOpenDay(day)} />
-                    ))}
-                  </div>
-                )}
-                {itemsOnDay(items, day).map((item) => (
-                  <ItemCard key={item.id} item={item} day={day} />
-                ))}
+                <GroupedItems
+                  items={itemsOnDay(items, day)}
+                  summaries={daySummaries}
+                  day={day}
+                  variant="card"
+                  onOpenDay={onOpenDay}
+                />
               </div>
             </div>
           </Stagger>

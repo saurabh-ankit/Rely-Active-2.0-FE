@@ -13,8 +13,28 @@ export interface UserRoleItem {
   }
 }
 
+/** One of a person's roles (from the API's `roles`): a department, at the properties it covers. */
+export interface UserRoleSummary {
+  roleId: string | null
+  roleCode: string | null
+  /** Name of an OTHER role, e.g. "Driver". */
+  roleName: string | null
+  /** What to show: the Other role's name, else the system role's name. */
+  label: string
+  departmentId: string | null
+  department: { id: string; code: string; name: string } | null
+  jobCategoryId: string | null
+  jobCategory: { id: string; code: string | null; name: string } | null
+  locIds: string[]
+  /** locId → user_locations row id (the role at that property). */
+  userLocationIds: Record<string, string>
+  locations: Array<{ locId: string; userLocationId: string; name: string | null }>
+}
+
 export interface UserItem {
   id: string
+  /** The person's roles, one per department (Operational Staff first). */
+  roles?: UserRoleSummary[]
   /** Set by the users list: holds the SUPER_ADMIN role (all properties). */
   isSuperAdmin?: boolean
   /** The seeded superadmin account, whose role cannot be changed. */
@@ -62,6 +82,7 @@ export interface UserItem {
     userId: string
     locId: string
     roleId?: string | null
+    roleName?: string | null
     companyId?: string | null
     departmentId?: string | null
     jobCategoryId?: string | null
@@ -146,6 +167,21 @@ export interface CreateUserPayload {
   defaultLocationId?: string
   weekOffDays?: Array<'monday' | 'tuesday' | 'wednesday' | 'thursday' | 'friday' | 'saturday' | 'sunday'> | null
   week_off_days?: Array<'monday' | 'tuesday' | 'wednesday' | 'thursday' | 'friday' | 'saturday' | 'sunday'> | null
+  /** Every role of the person with its properties; replaces the whole set. */
+  roles?: UserRoleInput[]
+  /** Reports to, per property (property id → admin user id, or null). */
+  propertyManagers?: Record<string, string | null>
+}
+
+/** One role sent to the server: Operational Staff, a named Other role, or any single role. */
+export interface UserRoleInput {
+  roleCode: string
+  roleName?: string | null
+  departmentId?: string | null
+  /** The department the role had when loaded, so its rows are kept (not recreated). */
+  originalDepartmentId?: string | null
+  jobCategoryId?: string | null
+  locIds: string[]
 }
 
 export type UpdateUserPayload = Partial<CreateUserPayload>

@@ -20,6 +20,13 @@ export interface EmployeeRole {
  * so all three are merged and de-duplicated by name.
  */
 const getEmployeeRoles = (user: UserItem): EmployeeRole[] => {
+  // The API's grouped roles: named Other roles show their own name ("Driver").
+  if (user.roles?.length) {
+    const seen = new Set<string>()
+    return user.roles
+      .map((r) => ({ name: r.label || r.roleCode || '', code: (r.roleCode || '').toUpperCase() }))
+      .filter((r) => r.name && !seen.has(r.name.toLowerCase()) && seen.add(r.name.toLowerCase()))
+  }
   const byName = new Map<string, EmployeeRole>()
   const add = (role?: NamedRole | null, fallback?: Record<string, unknown>) => {
     const name = (role?.name || role?.code || (fallback?.name as string) || (fallback?.code as string) || '').trim()
@@ -96,6 +103,39 @@ export const RoleBadges = ({ user }: { user: UserItem }) => {
   )
 }
 
+/**
+ * One row per role, the same height in the Department, Role and Properties columns, so a
+ * person's roles line up across the columns (row 2 is the same role in each).
+ */
+export const ROLE_ROW_CLASS = 'flex h-10 min-w-0 items-center'
+export const ROLE_ROWS_CLASS = 'flex flex-col gap-1.5'
+
+/** Someone with several roles: their role badges, one per row (see ROLE_ROW_CLASS). */
+export const RoleDepartmentList = ({ user }: { user: UserItem }) => {
+  const roles = user.roles || []
+  if (roles.length <= 1) return <RoleBadges user={user} />
+  return (
+    <div className={ROLE_ROWS_CLASS}>
+      {roles.map((r) => {
+        const [chip, dot] = roleStyle({ name: r.label, code: (r.roleCode || '').toUpperCase() })
+        return (
+          <div key={r.departmentId || r.label} className={ROLE_ROW_CLASS}>
+            <span
+              className={cn(
+                'inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-semibold',
+                chip,
+              )}
+            >
+              <span className={cn('h-1.5 w-1.5 rounded-full', dot)} />
+              {r.label}
+            </span>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
 const AVATAR_TONES = [
   'bg-sky-100 text-sky-700',
   'bg-violet-100 text-violet-700',
@@ -158,14 +198,17 @@ export const EmployeeContact = ({ user }: { user: UserItem }) => {
 
 export const DepartmentCell = ({
   pairs,
+  rows = false,
 }: {
   pairs: Array<{ deptName?: string | undefined; catName?: string | undefined }>
+  /** One fixed-height row per role, lined up with the Role column (several roles). */
+  rows?: boolean
 }) => {
   if (pairs.length === 0) return <span className="text-xs text-gray-400">—</span>
   return (
-    <div className="space-y-1.5">
+    <div className={rows ? ROLE_ROWS_CLASS : 'space-y-1.5'}>
       {pairs.map((p, i) => (
-        <div key={i}>
+        <div key={i} className={rows ? cn(ROLE_ROW_CLASS, 'flex-col items-start justify-center') : undefined}>
           {p.deptName && <p className="text-xs font-semibold text-gray-900 dark:text-white">{p.deptName}</p>}
           {p.catName && <p className="text-[11px] text-gray-500">{p.catName}</p>}
         </div>

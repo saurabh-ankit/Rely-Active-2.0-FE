@@ -11,6 +11,7 @@ import type { EmployeeShiftAssignment, ShiftEmployeeDate } from '@/lib/services/
 import { useLocationStore } from '@/lib/stores/locationStore'
 import type { UserItem } from '@/lib/types'
 import {
+  atLocation,
   getUserDepartmentIds,
   getUserDepartmentName,
   getUserDisplayName,
@@ -164,7 +165,7 @@ const EmployeesList = () => {
     () =>
       employeeSource.map((emp) => {
         const info = rosterByEmployee.get(emp.id)
-        const roles = [...new Set(getUserRoleCodes(emp))]
+        const roles = [...new Set(getUserRoleCodes(atLocation(emp, locationId)))]
         return {
           employeeId: emp.id,
           name: getUserDisplayName(emp),

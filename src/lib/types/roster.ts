@@ -53,6 +53,15 @@ export interface CreateShiftPayload {
 
 export type UpdateShiftPayload = Partial<CreateShiftPayload> & { isActive?: boolean }
 
+/** The role a shift is for (a user_locations row); absent / null = all of the person's roles. */
+export interface ShiftRoleRef {
+  id: string
+  roleName?: string | null
+  departmentId?: string | null
+  role?: { code?: string; name?: string } | null
+  department?: { id: string; code?: string; name?: string } | null
+}
+
 export interface EmployeeShiftAssignment {
   id: string
   employeeId: string
@@ -68,6 +77,9 @@ export interface EmployeeShiftAssignment {
   floorId?: string | null
   amenityId?: string | null
   slotTimeRange?: string | null
+  /** Set: the shift is for that role only. Null: all of the person's roles. */
+  userLocationId?: string | null
+  userLocation?: ShiftRoleRef | null
   isDeleted?: boolean
   /** Days of this roster that still exist (deleted days are excluded). */
   dates?: Array<{ id: string; date: string; status: string }>
@@ -127,10 +139,16 @@ export interface CreateEmployeeShiftPayload {
   floorId?: string | null
   amenityId?: string | null
   slotTimeRange?: string | null
+  /** The one role the shift is for; omitted = the server picks it (department, or their only role). */
+  userLocationId?: string
+  /** The department the roster is in; the role must be in it. */
+  departmentId?: string
 }
 
 export interface BulkCreateEmployeeShiftPayload {
   employeeIds: string[]
+  /** The department the roster is in: each employee is rostered for their one role in it, at this property. */
+  departmentId: string
   shiftId: string
   startDate: string
   endDate: string
@@ -147,6 +165,8 @@ export interface BulkCreateEmployeeShiftPayload {
   amenityId?: string | null
   amenityIds?: string[]
   slotTimeRange?: string | null
+  /** Per employee: the role the shift is for (user_locations id); missing = their role in the department. */
+  employeeRoles?: Record<string, string>
 }
 
 export interface HousekeepingPhotoAttachment {
@@ -196,6 +216,8 @@ export interface ShiftEmployeeDate {
     floorId?: string | null
     unitId?: string | null
     amenityId?: string | null
+    userLocationId?: string | null
+    userLocation?: ShiftRoleRef | null
     employee?: {
       id: string
       email?: string
