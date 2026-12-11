@@ -8,6 +8,7 @@ import {
   FlaskConical,
   HeartPulse,
   History,
+  Hospital,
   Pill,
   Stethoscope,
   TriangleAlert,
@@ -21,6 +22,7 @@ import {
   useResidentDocumentsQuery,
   useResidentLabReportsQuery,
 } from '@/hooks/react-query/resident'
+import { useHospitalizationHistoryQuery } from '@/hooks/react-query/hospitalization'
 import { useCareTaskAssignmentsQuery } from '@/hooks/react-query/medical'
 import { cn } from '@/lib/utils'
 import { clinicalSubjectId } from '@/lib/clinicalSubject'
@@ -32,6 +34,7 @@ import { AllergiesTab } from './medical/AllergiesTab'
 import { FluidBalanceTab } from './medical/FluidBalanceTab'
 import { IncidentsTab } from './medical/IncidentsTab'
 import { TimelineTab } from './medical/TimelineTab'
+import { HospitalizationTab } from './medical/HospitalizationTab'
 import { DoctorSuggestionsTab } from './medical/DoctorSuggestionsTab'
 import { DocumentsTab } from './medical/DocumentsTab'
 import { ClinicalErrorBanner } from './medical/ClinicalShared'
@@ -44,6 +47,8 @@ export interface ResidentMedicalTabProps {
    */
   familyMember?: { id: string; isResiding?: boolean } | null
   canUpdateResident: boolean
+  /** The person's death is recorded: every tab is read-only. */
+  servicesStopped?: boolean
   canViewMedical?: boolean
   overviewContent?: React.ReactNode
   showOverviewTab?: boolean
@@ -59,6 +64,7 @@ export type MedicalSubTab =
   | 'allergies'
   | 'fluid-balance'
   | 'incidents'
+  | 'hospitalization'
   | 'timeline'
   | 'doctor-suggestions'
   | 'documents'
@@ -72,6 +78,7 @@ const VALID_SUBTABS: MedicalSubTab[] = [
   'allergies',
   'fluid-balance',
   'incidents',
+  'hospitalization',
   'timeline',
   'doctor-suggestions',
   'documents',
@@ -88,7 +95,8 @@ interface SubTabItemConfig {
 export const ResidentMedicalTab: React.FC<ResidentMedicalTabProps> = ({
   resident,
   familyMember = null,
-  canUpdateResident,
+  canUpdateResident: mayUpdate,
+  servicesStopped = false,
   canViewMedical = true,
   overviewContent,
   showOverviewTab = false,
@@ -97,6 +105,8 @@ export const ResidentMedicalTab: React.FC<ResidentMedicalTabProps> = ({
   const propertyId = resident.locId || (resident as unknown as Record<string, string>).loc_id || null
   // Whose records the tabs show: the resident, or one family member (see lib/clinicalSubject).
   const subjectId = clinicalSubjectId(resident.id, familyMember?.id)
+
+  const canUpdateResident = mayUpdate && !servicesStopped
 
   const [searchParams, setSearchParams] = useSearchParams()
   const subtabParam = searchParams.get('subtab') as MedicalSubTab | null
@@ -133,6 +143,9 @@ export const ResidentMedicalTab: React.FC<ResidentMedicalTabProps> = ({
   const clinicalQuery = useResidentClinicalQuery(subjectId, canViewMedical)
   const labReportsQuery = useResidentLabReportsQuery(subjectId, canViewMedical)
   const documentsQuery = useResidentDocumentsQuery(subjectId, canViewMedical)
+  // Hospitalization belongs to the resident, so family member profiles don't have this tab.
+  const showHospitalization = canViewMedical
+  const hospitalizationQuery = useHospitalizationHistoryQuery(subjectId, showHospitalization)
   const careTasksQuery = useCareTaskAssignmentsQuery({
     residentId: resident.id,
     familyMemberId: familyMember?.id || 'none',
@@ -154,6 +167,7 @@ export const ResidentMedicalTab: React.FC<ResidentMedicalTabProps> = ({
   const doctorNotesCount = clinical?.doctorNotes?.length ?? 0
   const labReportsCount = labReportsQuery.data?.length ?? 0
   const documentsCount = documentsQuery.data?.length ?? 0
+  const hospitalizationCount = hospitalizationQuery.data?.length ?? 0
 
   const careTasksCount = useMemo(() => {
     const data = careTasksQuery.data
@@ -227,6 +241,17 @@ export const ResidentMedicalTab: React.FC<ResidentMedicalTabProps> = ({
             count: incidentsCount,
             badgeVariant: 'danger' as const,
           },
+          ...(showHospitalization
+            ? [
+                {
+                  value: 'hospitalization' as const,
+                  label: 'Hospitalization',
+                  icon: Hospital,
+                  count: hospitalizationCount,
+                  badgeVariant: 'default' as const,
+                },
+              ]
+            : []),
           {
             value: 'timeline' as const,
             label: 'Timeline',
@@ -273,6 +298,7 @@ export const ResidentMedicalTab: React.FC<ResidentMedicalTabProps> = ({
             {clinicalError}
             <MedicationsTab
               residentId={subjectId}
+              pauseResidentId={subjectId}
               canUpdateResident={canUpdateResident}
               medications={clinical?.medications ?? []}
               insulin={clinical?.insulin ?? []}
@@ -351,6 +377,8 @@ export const ResidentMedicalTab: React.FC<ResidentMedicalTabProps> = ({
             />
           </>
         )
+      case 'hospitalization':
+        return <HospitalizationTab residentId={subjectId} />
       case 'timeline':
         return <TimelineTab residentId={subjectId} minDate={resident.moveInDate} />
       case 'doctor-suggestions':

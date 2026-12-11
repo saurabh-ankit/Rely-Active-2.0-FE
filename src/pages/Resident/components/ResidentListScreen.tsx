@@ -69,6 +69,19 @@ const ResidingBadge = () => (
   </span>
 )
 
+const OutBadge = () => (
+  <span className="inline-flex items-center gap-1.5 rounded-full border border-orange-200 bg-orange-50 px-2.5 py-1 text-xs font-semibold text-orange-700">
+    <span className="h-1.5 w-1.5 rounded-full bg-orange-500" />
+    Out
+  </span>
+)
+
+const MCCD_LABEL = {
+  DEATH_INITIATED: 'MCCD initiated',
+  DEATH_RECORDED: 'Death recorded',
+  MCCD_COMPLETED: 'MCCD completed',
+} as const
+
 interface PersonRowProps {
   name: string
   photoUrl?: string | null
@@ -77,6 +90,10 @@ interface PersonRowProps {
   phone?: string | null
   rent?: React.ReactNode
   residing?: boolean
+  /** Marked out of the property. */
+  out?: boolean
+  /** Where the MCCD process stands, if one was started. */
+  mccd?: ResidentItem['lifeRecordStatus']
   /** Off-site people: smaller, grey row. */
   muted?: boolean
   /** Off-site family member: indented under the off-site list. */
@@ -102,6 +119,8 @@ const PersonRow = ({
   phone,
   rent,
   residing,
+  out,
+  mccd,
   muted,
   nested,
   branch,
@@ -164,6 +183,11 @@ const PersonRow = ({
             >
               {chip.label}
             </span>
+            {mccd && (
+              <span className="rounded-full border border-red-200 bg-red-50 px-2.5 py-0.5 text-[11px] font-bold uppercase text-red-700">
+                {MCCD_LABEL[mccd]}
+              </span>
+            )}
           </p>
           {subline && <p className="truncate text-[13px] text-gray-500">{subline}</p>}
         </div>
@@ -171,7 +195,7 @@ const PersonRow = ({
     </div>
 
     <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pl-12 text-sm md:pl-0">
-      <span className="w-28">{residing && <ResidingBadge />}</span>
+      <span className="w-28">{out ? <OutBadge /> : residing && <ResidingBadge />}</span>
       <span className={cn('w-32', muted ? 'text-gray-500' : 'text-gray-700 dark:text-gray-300')}>{phone || '—'}</span>
       <span className="w-40">{rent}</span>
     </div>
@@ -398,6 +422,8 @@ const FlatCard = ({
                   phone={head.phone}
                   rent={rentCell(head)}
                   residing
+                  out={head.isOut}
+                  mccd={head.lifeRecordStatus}
                   hasBranches={family.length > 0}
                   onOpen={!canView ? undefined : () => onOpenResident(head.id)}
                 />
@@ -416,6 +442,8 @@ const FlatCard = ({
                   subline={fm.email}
                   phone={fm.phone}
                   residing
+                  out={fm.isOut}
+                  mccd={fm.lifeRecordStatus}
                   branch={head.isResiding ? (i === family.length - 1 ? 'last' : 'mid') : undefined}
                   nested={!head.isResiding}
                   onOpen={!canView ? undefined : () => (fm.id ? onOpenMember(head.id, fm.id) : onOpenResident(head.id))}

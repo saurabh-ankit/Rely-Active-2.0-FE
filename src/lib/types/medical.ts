@@ -319,6 +319,12 @@ export interface CareTaskAssignment {
   completions?: ResidentCareTaskCompletion[]
 }
 
+export interface ServiceAvailability {
+  status: 'HOSPITALIZED' | 'NOT_AVAILABLE'
+  since: string | null
+  reason: string | null
+}
+
 export interface CareTaskAssignmentSlot {
   id: string
   time: string
@@ -337,6 +343,8 @@ export interface CareTaskAssignmentSlot {
   customInstructions?: string | null
   source?: AssignmentSource
   rawAssignment: CareTaskAssignment
+  /** Set while the task can't be done: paused, or the resident is in hospital. */
+  availability?: ServiceAvailability | null
 }
 
 export interface GroupedCareTaskAssignment {

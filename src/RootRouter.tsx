@@ -15,6 +15,12 @@ const PropertyPage = lazy(() => import('@/pages/Property'))
 const CreatePropertyPage = lazy(() => import('@/pages/Property/CreatePropertyPage'))
 const PropertyDetailsPage = lazy(() => import('@/pages/Property/PropertyDetailsPage'))
 const ResidentPage = lazy(() => import('@/pages/Resident'))
+const HospitalizationReturnPage = lazy(
+  () => import('@/pages/Resident/components/hospitalization/HospitalizationReturnPage'),
+)
+const HospitalizationNotePage = lazy(
+  () => import('@/pages/Resident/components/hospitalization/HospitalizationNotePage'),
+)
 const ResidentBillingPage = lazy(() => import('@/pages/Resident').then((m) => ({ default: m.ResidentBillingPage })))
 const SectionPage = lazy(() => import('@/pages/SectionPage'))
 const SetupPage = lazy(() => import('@/pages/Setup'))
@@ -310,6 +316,22 @@ export default function RootRouter() {
           element={
             <ProtectedRoute resourceKey="RESIDENT" action="view">
               <ResidentPage initialView="view" />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="admin/residents/details/:id/hospitalization-note"
+          element={
+            <ProtectedRoute resourceKey="RESIDENT.MEDICAL" action="update">
+              <HospitalizationNotePage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="admin/residents/details/:id/hospitalization-return"
+          element={
+            <ProtectedRoute resourceKey="RESIDENT.MEDICAL" action="update">
+              <HospitalizationReturnPage />
             </ProtectedRoute>
           }
         />

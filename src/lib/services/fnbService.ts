@@ -267,8 +267,10 @@ export const fnbService = {
   },
 
   // ==================== Resident Package Subscriptions ====================
-  getResidentPackage: async (residentId: string): Promise<Record<string, unknown>[]> => {
-    const res = await api.get(API_ENDPOINTS.fnb.residentPackage.get(residentId))
+  getResidentPackage: async (residentId: string, includeCancelled = false): Promise<Record<string, unknown>[]> => {
+    const res = await api.get(API_ENDPOINTS.fnb.residentPackage.get(residentId), {
+      params: includeCancelled ? { includeCancelled: true } : undefined,
+    })
     return res.data?.data || []
   },
   assignResidentPackage: async (payload: Record<string, unknown>): Promise<Record<string, unknown>> => {

@@ -7,6 +7,7 @@ import { cn, getFileUrl } from '@/lib/utils'
 import { unitLocationLabel } from '@/utils/unitLabel'
 import ResidentGuardiansPanel from './ResidentGuardiansPanel'
 import { formatDate, formatDob } from './residentDates'
+import { StoppedTag } from './mccd/StoppedTag'
 
 export interface FnbSubscriptionItem {
   id: string
@@ -45,6 +46,7 @@ export interface ResidentPersonalDetailsTabProps {
   getSlotDisplayName: (slot: string) => string
   canUpdateResident: boolean
   onAssignFoodPackage?: () => void
+  servicesStopped?: boolean
   /** Opens a family member's own profile. */
   onOpenFamilyMember?: (familyMemberId: string) => void
 }
@@ -85,6 +87,8 @@ export const FoodPlan = ({
           <span className={cn('font-semibold text-gray-900', compact ? 'text-xs' : 'text-sm')}>
             {gPkg?.name || 'Food package'}
           </span>
+          {/* Cancelled plans are only listed for someone whose death stopped them. */}
+          {sub.status?.toLowerCase() === 'cancelled' && <StoppedTag />}
           <span
             className={cn(
               'rounded-full border px-2 py-px text-[10px] font-semibold capitalize',
@@ -121,6 +125,7 @@ export const ResidentPersonalDetailsTab: React.FC<ResidentPersonalDetailsTabProp
   getSlotDisplayName,
   canUpdateResident,
   onAssignFoodPackage,
+  servicesStopped = false,
   onOpenFamilyMember,
 }) => {
   const unit = resident.unit
@@ -197,7 +202,7 @@ export const ResidentPersonalDetailsTab: React.FC<ResidentPersonalDetailsTabProp
             icon={Utensils}
             title="Food plan"
             action={
-              primarySub ? (
+              servicesStopped ? null : primarySub ? (
                 // An assigned plan is changed from Food & Beverage, not from the resident profile.
                 <span className="text-[11px] text-gray-500">
                   Change in <b className="text-gray-700">Food &amp; Beverage → Property Packages &amp; Pricing</b>
@@ -324,7 +329,7 @@ export const ResidentPersonalDetailsTab: React.FC<ResidentPersonalDetailsTabProp
           )}
         </Panel>
 
-        <ResidentGuardiansPanel residentId={resident.id} canUpdateResident={canUpdateResident} />
+        <ResidentGuardiansPanel residentId={resident.id} canUpdateResident={canUpdateResident && !servicesStopped} />
       </div>
 
       <div className="space-y-5">

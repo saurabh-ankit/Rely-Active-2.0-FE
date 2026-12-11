@@ -38,6 +38,12 @@ import {
   PaginationPrevious,
 } from '@/components/ui/pagination'
 import { cn, formatDisplayDate, formatDisplayDateTime } from '@/lib/utils'
+import { ResumeServiceButton, UnavailableBadge } from '@/pages/Resident/components/servicePause/PausedService'
+import {
+  availabilitySummary,
+  usePausedServices,
+  type PausedLookup,
+} from '@/pages/Resident/components/servicePause/usePausedServices'
 
 const PAGE_SIZE_OPTIONS = [10, 25, 50] as const
 const DEFAULT_PAGE_SIZE = 10
@@ -136,6 +142,12 @@ const filterGroupedAssignmentsForDisplay = (
 
 export type AssignedTasksTabType = 'PENDING' | 'COMPLETED' | 'OVERDUE'
 
+/** The open pause behind a slot, its own or its care package's, so it can be resumed from here. */
+const slotPause = (pausedService: PausedLookup, slot: GroupedCareTaskAssignment['slots'][number]) =>
+  slot.availability
+    ? (pausedService('CARE_TASK', slot.id) ?? pausedService('CARE_PACKAGE', slot.rawAssignment?.packageSubscriptionId))
+    : undefined
+
 export interface AssignedTasksTabProps {
   forcedPropertyId?: string | null
   forcedResidentId?: string | null
@@ -146,6 +158,9 @@ export interface AssignedTasksTabProps {
   forcedFamilyMemberId?: string | null
   isCompact?: boolean
   actionSlot?: React.ReactNode
+  /** The resident whose paused services to mark in the list. */
+  pauseResidentId?: string
+  canResume?: boolean
 }
 
 export const AssignedTasksTab: React.FC<AssignedTasksTabProps> = ({
@@ -154,7 +169,10 @@ export const AssignedTasksTab: React.FC<AssignedTasksTabProps> = ({
   forcedFamilyMemberId,
   isCompact = false,
   actionSlot,
+  pauseResidentId,
+  canResume = false,
 }) => {
+  const pausedService = usePausedServices(pauseResidentId)
   const { selectedLocationId } = useLocationContext()
   const effectiveLocId = forcedPropertyId !== undefined ? forcedPropertyId : selectedLocationId
 
@@ -948,6 +966,7 @@ export const AssignedTasksTab: React.FC<AssignedTasksTabProps> = ({
                     const slots = group.slots
                     const firstSlot = slots[0]
                     const otherSlots = slots.slice(1)
+                    const firstPause = slotPause(pausedService, firstSlot)
 
                     return (
                       <React.Fragment key={group.groupKey}>
@@ -1166,42 +1185,60 @@ export const AssignedTasksTab: React.FC<AssignedTasksTabProps> = ({
                               </span>
                               <span> • Duration: {getSlotDurationMinutes(firstSlot)} min</span>
                             </div>
+                            {firstSlot.availability && (
+                              <div className="mt-1 text-[10px] font-semibold text-orange-700 dark:text-orange-300">
+                                {availabilitySummary(firstSlot.availability)}
+                              </div>
+                            )}
                           </TableCell>
 
                           {/* Status (Slot 1) */}
                           <TableCell className="px-4 py-3.5 align-middle text-center">
-                            <span
-                              className={cn(
-                                'inline-flex items-center rounded-full px-2.5 py-1 text-[10px] font-extrabold',
-                                activeTab === 'OVERDUE'
-                                  ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
-                                  : firstSlot.status === 'ACTIVE'
-                                    ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
-                                    : firstSlot.status === 'CANCELLED'
-                                      ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
-                                      : firstSlot.isStopped || firstSlot.status === 'STOPPED'
-                                        ? 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300'
-                                        : 'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300',
-                              )}
-                            >
-                              {activeTab === 'OVERDUE' ? 'OVERDUE' : firstSlot.status}
-                            </span>
+                            {firstSlot.availability ? (
+                              <UnavailableBadge availability={firstSlot.availability} />
+                            ) : (
+                              <span
+                                className={cn(
+                                  'inline-flex items-center rounded-full px-2.5 py-1 text-[10px] font-extrabold',
+                                  activeTab === 'OVERDUE'
+                                    ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                                    : firstSlot.status === 'ACTIVE'
+                                      ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                                      : firstSlot.status === 'CANCELLED'
+                                        ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                                        : firstSlot.isStopped || firstSlot.status === 'STOPPED'
+                                          ? 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300'
+                                          : 'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300',
+                                )}
+                              >
+                                {activeTab === 'OVERDUE' ? 'OVERDUE' : firstSlot.status}
+                              </span>
+                            )}
                           </TableCell>
 
                           {/* Actions (Slot 1) */}
                           <TableCell className="px-4 py-3.5 align-middle text-right">
                             <div className="flex items-center justify-end gap-1.5">
-                              {firstSlot.status === 'ACTIVE' && (
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  onClick={() => setCompletingAssignment(firstSlot.rawAssignment)}
-                                  className="h-auto inline-flex min-w-[112px] items-center justify-center gap-1.5 rounded-md border border-emerald-700 bg-emerald-600 px-3 py-1.5 text-[11px] font-extrabold text-white shadow-sm transition-colors hover:bg-emerald-700 hover:text-white dark:border-emerald-500 dark:bg-emerald-600 dark:hover:bg-emerald-500 cursor-pointer"
-                                >
-                                  <CheckCircle2 className="size-3" />
-                                  Complete Task
-                                </Button>
-                              )}
+                              {firstSlot.availability
+                                ? canResume &&
+                                  firstPause && (
+                                    <ResumeServiceButton
+                                      pause={firstPause}
+                                      label={firstPause.serviceType === 'CARE_PACKAGE' ? 'Resume Package' : 'Resume'}
+                                      className="min-w-[112px] justify-center"
+                                    />
+                                  )
+                                : firstSlot.status === 'ACTIVE' && (
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      onClick={() => setCompletingAssignment(firstSlot.rawAssignment)}
+                                      className="h-auto inline-flex min-w-[112px] items-center justify-center gap-1.5 rounded-md border border-emerald-700 bg-emerald-600 px-3 py-1.5 text-[11px] font-extrabold text-white shadow-sm transition-colors hover:bg-emerald-700 hover:text-white dark:border-emerald-500 dark:bg-emerald-600 dark:hover:bg-emerald-500 cursor-pointer"
+                                    >
+                                      <CheckCircle2 className="size-3" />
+                                      Complete Task
+                                    </Button>
+                                  )}
 
                               <Button
                                 type="button"
@@ -1222,6 +1259,7 @@ export const AssignedTasksTab: React.FC<AssignedTasksTabProps> = ({
                         {/* ── Additional Slots for the same task ──────── */}
                         {otherSlots.map((slot, sIdx) => {
                           const slotNum = sIdx + 2
+                          const pause = slotPause(pausedService, slot)
                           return (
                             <TableRow
                               key={slot.id}
@@ -1257,42 +1295,60 @@ export const AssignedTasksTab: React.FC<AssignedTasksTabProps> = ({
                                   <span> • {slot.endDate ? `To: ${formatDisplayDate(slot.endDate)}` : 'Lifetime'}</span>
                                   <span> • Duration: {getSlotDurationMinutes(slot)} min</span>
                                 </div>
+                                {slot.availability && (
+                                  <div className="mt-1 text-[10px] font-semibold text-orange-700 dark:text-orange-300">
+                                    {availabilitySummary(slot.availability)}
+                                  </div>
+                                )}
                               </TableCell>
 
                               {/* Status (Subsequent Slot) */}
                               <TableCell className="px-4 py-3.5 align-middle text-center">
-                                <span
-                                  className={cn(
-                                    'inline-flex items-center rounded-full px-2.5 py-1 text-[10px] font-extrabold',
-                                    activeTab === 'OVERDUE'
-                                      ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
-                                      : slot.status === 'ACTIVE'
-                                        ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
-                                        : slot.status === 'CANCELLED'
-                                          ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
-                                          : slot.isStopped || slot.status === 'STOPPED'
-                                            ? 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300'
-                                            : 'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300',
-                                  )}
-                                >
-                                  {activeTab === 'OVERDUE' ? 'OVERDUE' : slot.status}
-                                </span>
+                                {slot.availability ? (
+                                  <UnavailableBadge availability={slot.availability} />
+                                ) : (
+                                  <span
+                                    className={cn(
+                                      'inline-flex items-center rounded-full px-2.5 py-1 text-[10px] font-extrabold',
+                                      activeTab === 'OVERDUE'
+                                        ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                                        : slot.status === 'ACTIVE'
+                                          ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                                          : slot.status === 'CANCELLED'
+                                            ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                                            : slot.isStopped || slot.status === 'STOPPED'
+                                              ? 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300'
+                                              : 'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300',
+                                    )}
+                                  >
+                                    {activeTab === 'OVERDUE' ? 'OVERDUE' : slot.status}
+                                  </span>
+                                )}
                               </TableCell>
 
                               {/* Actions (Subsequent Slot) */}
                               <TableCell className="px-4 py-3.5 align-middle text-right">
                                 <div className="flex items-center justify-end gap-1.5">
-                                  {slot.status === 'ACTIVE' && (
-                                    <Button
-                                      type="button"
-                                      variant="ghost"
-                                      onClick={() => setCompletingAssignment(slot.rawAssignment)}
-                                      className="h-auto inline-flex min-w-[112px] items-center justify-center gap-1.5 rounded-md border border-emerald-700 bg-emerald-600 px-3 py-1.5 text-[11px] font-extrabold text-white shadow-sm transition-colors hover:bg-emerald-700 hover:text-white dark:border-emerald-500 dark:bg-emerald-600 dark:hover:bg-emerald-500 cursor-pointer"
-                                    >
-                                      <CheckCircle2 className="size-3" />
-                                      Complete Task
-                                    </Button>
-                                  )}
+                                  {slot.availability
+                                    ? canResume &&
+                                      pause && (
+                                        <ResumeServiceButton
+                                          pause={pause}
+                                          label={pause.serviceType === 'CARE_PACKAGE' ? 'Resume Package' : 'Resume'}
+                                          className="min-w-[112px] justify-center"
+                                        />
+                                      )
+                                    : slot.status === 'ACTIVE' && (
+                                        <Button
+                                          type="button"
+                                          variant="ghost"
+                                          onClick={() => setCompletingAssignment(slot.rawAssignment)}
+                                          className="h-auto inline-flex min-w-[112px] items-center justify-center gap-1.5 rounded-md border border-emerald-700 bg-emerald-600 px-3 py-1.5 text-[11px] font-extrabold text-white shadow-sm transition-colors hover:bg-emerald-700 hover:text-white dark:border-emerald-500 dark:bg-emerald-600 dark:hover:bg-emerald-500 cursor-pointer"
+                                        >
+                                          <CheckCircle2 className="size-3" />
+                                          Complete Task
+                                        </Button>
+                                      )}
 
                                   <Button
                                     type="button"

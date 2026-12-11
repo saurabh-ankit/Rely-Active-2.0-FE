@@ -148,6 +148,16 @@ const assignmentTouchesWorkingDays = (
   const aEnd = assignment.endDate
   if (!aStart || !aEnd || endDate < aStart || startDate > aEnd) return false
 
+  // Use the days that still exist, so a deleted day no longer blocks a new roster.
+  if (assignment.dates && assignment.dates.length > 0) {
+    return assignment.dates.some((d) => {
+      if (d.status === 'day_off' || d.status === 'covered') return false
+      if (d.date < startDate || d.date > endDate) return false
+      const dayName = WEEKDAY_BY_INDEX[parseLocalYmd(d.date).getDay()]
+      return !!dayName && (workingDays.length === 0 || workingDays.includes(dayName))
+    })
+  }
+
   const rangeStart = startDate > aStart ? startDate : aStart
   const rangeEnd = endDate < aEnd ? endDate : aEnd
   const start = parseLocalYmd(rangeStart)
@@ -174,6 +184,8 @@ const AssignShiftDialog = ({ open, onOpenChange, shift = null }: AssignShiftDial
   const { data: areasData } = useListAreas({ page: 1, limit: 100 }, open)
   const { data: assignmentsData } = useListEmployeeShifts(undefined, open)
   const createBulk = useBulkCreateEmployeeShifts()
+  const { reset: resetCreate, isSuccess: isCreated } = createBulk
+  const isCreating = createBulk.isPending || isCreated
   const employeeChipsAnchor = useComboboxAnchor()
   const areaChipsAnchor = useComboboxAnchor()
   const amenityChipsAnchor = useComboboxAnchor()
@@ -388,6 +400,7 @@ const AssignShiftDialog = ({ open, onOpenChange, shift = null }: AssignShiftDial
 
   useEffect(() => {
     if (open) {
+      resetCreate()
       reset({
         ...assignShiftFormDefaultValues,
         shiftId: shift?.id || '',
@@ -397,7 +410,7 @@ const AssignShiftDialog = ({ open, onOpenChange, shift = null }: AssignShiftDial
         workingDays: weekdaysInDateRange(today, today),
       })
     }
-  }, [open, shift, today, reset])
+  }, [open, shift, today, reset, resetCreate])
 
   useEffect(() => {
     setValue('roleCode', '', { shouldValidate: true })
@@ -497,6 +510,8 @@ const AssignShiftDialog = ({ open, onOpenChange, shift = null }: AssignShiftDial
   }, [selectedShift, startDate, endDate, selectedSlotRange, today, workingDays, effectiveWindow, blockedWeekOffDays])
 
   const overlapValidationError = useMemo(() => {
+    // Once submitted, the reloaded list contains the roster just made, which would "overlap" itself.
+    if (isCreating) return null
     if (employeeIds.length === 0 || !effectiveWindow || !startDate || !endDate || workingDays.length === 0) {
       return null
     }
@@ -527,7 +542,16 @@ const AssignShiftDialog = ({ open, onOpenChange, shift = null }: AssignShiftDial
     }
 
     return null
-  }, [employeeIds, effectiveWindow, startDate, endDate, workingDays, existingAssignments, employeesInDepartment])
+  }, [
+    isCreating,
+    employeeIds,
+    effectiveWindow,
+    startDate,
+    endDate,
+    workingDays,
+    existingAssignments,
+    employeesInDepartment,
+  ])
 
   const onSubmit = async (values: AssignShiftFormValues) => {
     const selectedDept = activeDepartments.find((d) => d.id === values.departmentId) || null
@@ -1381,6 +1405,7 @@ const AssignShiftDialog = ({ open, onOpenChange, shift = null }: AssignShiftDial
                   saved={saved}
                   savedLabel="Created"
                   disabled={
+                    isCreated ||
                     !selectedShiftId ||
                     !departmentId ||
                     (isMedicalDept && !roleCode) ||
