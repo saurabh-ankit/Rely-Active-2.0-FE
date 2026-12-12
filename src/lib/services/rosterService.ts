@@ -252,9 +252,9 @@ export interface EmployeeCarePerson {
 }
 
 export interface EmployeeCareTeamData {
-  /** False for anyone other than a nurse or in-house doctor of this property. */
+  /** False for anyone other than a nurse, caregiver or in-house doctor of this property. */
   eligible: boolean
-  role: 'NURSE' | 'DOCTOR' | null
+  role: 'NURSE' | 'DOCTOR' | 'CAREGIVER' | null
   people: EmployeeCarePerson[]
 }
 

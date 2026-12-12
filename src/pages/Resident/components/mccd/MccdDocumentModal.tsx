@@ -6,7 +6,7 @@ import { SaveButton } from '@/components/common/SaveButton'
 import { useSaveMccdDocumentMutation } from '@/hooks/react-query/lifeRecord'
 import type { LifeRecord, MccdDocumentFields } from '@/lib/types/lifeRecord'
 import { MccdFields } from './MccdFields'
-import { FIELDS, MAX_FILE_MB } from './mccdFields'
+import { FIELDS, MAX_FILE_MB } from './mccdFieldConfig'
 
 interface MccdDocumentFormProps {
   record: LifeRecord

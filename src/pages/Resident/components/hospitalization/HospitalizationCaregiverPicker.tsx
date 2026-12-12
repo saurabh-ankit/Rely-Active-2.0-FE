@@ -15,7 +15,7 @@ interface HospitalizationCaregiverPickerProps {
 }
 
 /** Medical roles are listed first, in this order; every other role follows alphabetically. */
-const MEDICAL_ROLE_ORDER = ['doctor', 'nurse', 'caretaker']
+const MEDICAL_ROLE_ORDER = ['doctor', 'nurse', 'caregiver']
 
 const roleRank = (role: string): number => {
   const index = MEDICAL_ROLE_ORDER.findIndex((r) => role.includes(r))

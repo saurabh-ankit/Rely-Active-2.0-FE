@@ -6,7 +6,7 @@ import { Card } from '@/components/ui/card'
 import { useHospitalDeathDefaultsQuery, useRecordHospitalDeathMutation } from '@/hooks/react-query/lifeRecord'
 import type { HospitalDeathDefaults, MccdDocumentFields } from '@/lib/types/lifeRecord'
 import { MccdFields } from './MccdFields'
-import { FIELDS, MAX_FILE_MB } from './mccdFields'
+import { FIELDS, MAX_FILE_MB } from './mccdFieldConfig'
 
 const Editor = ({
   residentId,
