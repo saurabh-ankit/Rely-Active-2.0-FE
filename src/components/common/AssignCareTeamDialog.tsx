@@ -1,5 +1,5 @@
 import React from 'react'
-import { X, Loader2, Stethoscope, Heart, AlertTriangle } from 'lucide-react'
+import { X, Loader2, Stethoscope, Heart, HeartHandshake, AlertTriangle } from 'lucide-react'
 import { getFileUrl } from '@/lib/utils'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
@@ -40,10 +40,18 @@ const ROLE_STYLE = {
     card: 'border-rose-100 dark:border-rose-950/60',
     avatar: 'bg-rose-100 text-rose-600 dark:bg-rose-950',
   },
+  CAREGIVER: {
+    label: 'Caregiver',
+    title: 'Caregivers',
+    Icon: HeartHandshake,
+    heading: 'text-violet-500',
+    card: 'border-violet-100 dark:border-violet-950/60',
+    avatar: 'bg-violet-100 text-violet-600 dark:bg-violet-950',
+  },
 } as const
 
 /**
- * Read-only view of a person's care team. Nurses and in-house doctors are assigned from
+ * Read-only view of a person's care team. Nurses, caregivers and in-house doctors are assigned from
  * Shift & Roster → employee → "Manage residents".
  */
 const CareTeamContent: React.FC<{ onClose: () => void; residentId: string; residentName?: string }> = ({
@@ -65,7 +73,8 @@ const CareTeamContent: React.FC<{ onClose: () => void; residentId: string; resid
             <h2 className="text-base font-black text-gray-900 dark:text-white">Care Team</h2>
             {residentName && (
               <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
-                Doctors and nurses caring for <span className="font-bold text-[#005390]">{residentName}</span>
+                Doctors, nurses and caregivers caring for{' '}
+                <span className="font-bold text-[#005390]">{residentName}</span>
               </p>
             )}
           </div>
@@ -93,7 +102,7 @@ const CareTeamContent: React.FC<{ onClose: () => void; residentId: string; resid
             <p className="text-sm font-semibold text-gray-600 dark:text-gray-300">No care team assigned yet</p>
           </div>
         ) : (
-          (['DOCTOR', 'NURSE'] as const).map((role) => {
+          (['DOCTOR', 'NURSE', 'CAREGIVER'] as const).map((role) => {
             const members = activeTeam.filter((m) => m.role === role)
             if (members.length === 0) return null
             const style = ROLE_STYLE[role]
@@ -137,7 +146,7 @@ const CareTeamContent: React.FC<{ onClose: () => void; residentId: string; resid
 
       <div className="flex shrink-0 items-center justify-between gap-3 border-t border-gray-100 px-6 py-4 dark:border-gray-800">
         <p className="text-xs text-gray-500 dark:text-gray-400">
-          Nurses and in-house doctors are assigned in Shift &amp; Roster → employee → Manage residents.
+          Nurses, caregivers and in-house doctors are assigned in Shift &amp; Roster → employee → Manage residents.
         </p>
         <Button type="button" variant="outline" size="sm" onClick={onClose} className="shrink-0 rounded-xl">
           Done

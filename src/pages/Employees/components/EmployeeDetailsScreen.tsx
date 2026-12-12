@@ -15,6 +15,7 @@ import {
   ShieldAlert,
   User,
   UserCheck,
+  Users,
 } from 'lucide-react'
 import { useEmployeeActivitySummary, useUserByIdQuery } from '@/hooks/react-query/user'
 import { useLocationStore } from '@/lib/stores/locationStore'
@@ -26,6 +27,8 @@ import { HeroFact, InfoList, NotAdded, Panel } from '@/components/common/DetailP
 import { ResponsiveTabs, type TabItem } from '@/components/common/ResponsiveTabs'
 import { DepartmentActivity } from './activity/DepartmentActivity'
 import { WorkLogTimeline } from './activity/WorkLogTimeline'
+import { AssignedResidentsCard } from '@/components/employees/AssignedResidentsCard'
+import { useEmployeeCareTeam } from '@/hooks/react-query/roster'
 import { EmployeeMonthlyRoster } from './EmployeeMonthlyRoster'
 import { RangeFilter } from './activity/shared'
 import { ACTIVITY_META, defaultRange, type DateRange } from './activity/utils'
@@ -100,6 +103,9 @@ export const EmployeeDetailsScreen: React.FC<EmployeeDetailsScreenProps> = ({ is
   const isGlobal = isGlobalMode || window.location.pathname.includes('/global-settings')
   const selectedLocationId = useLocationStore((state) => state.selectedLocationId)
   const activityLocId = isGlobal ? null : selectedLocationId || null
+  // Care team is per property, so there is none in global mode.
+  const careTeamQuery = useEmployeeCareTeam(id, !isGlobal)
+  const careTeam = careTeamQuery.data?.data
   const [activityRange, setActivityRange] = useState<DateRange>(defaultRange)
   const [activeTab, setActiveTab] = useState('overview')
   const { data: activitySummary, isLoading: activitySummaryLoading } = useEmployeeActivitySummary(
@@ -262,6 +268,17 @@ export const EmployeeDetailsScreen: React.FC<EmployeeDetailsScreenProps> = ({ is
           <WorkLogTimeline employeeId={id} employeeName={fullName} range={activityRange} locId={activityLocId} />
         </>
       ),
+    })
+  }
+
+  // Nurses, caregivers and in-house doctors: their care team at this property, beside the work log.
+  if (id && careTeam?.eligible) {
+    activityTabs.push({
+      value: 'assigned-residents',
+      label: 'Assigned residents',
+      shortLabel: 'Residents',
+      icon: Users,
+      content: <AssignedResidentsCard people={careTeam.people} loading={careTeamQuery.isLoading} />,
     })
   }
 

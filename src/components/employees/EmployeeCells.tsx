@@ -47,7 +47,7 @@ const ROLE_STYLES: Record<string, string> = {
   EMPLOYEE: 'border-sky-200 bg-sky-50 text-sky-700',
   DOCTOR: 'border-teal-200 bg-teal-50 text-teal-700',
   NURSE: 'border-pink-200 bg-pink-50 text-pink-700',
-  CARETAKER: 'border-violet-200 bg-violet-50 text-violet-700',
+  CAREGIVER: 'border-violet-200 bg-violet-50 text-violet-700',
   VENDOR: 'border-orange-200 bg-orange-50 text-orange-700',
 }
 
@@ -58,7 +58,7 @@ const ROLE_DOTS: Record<string, string> = {
   EMPLOYEE: 'bg-sky-500',
   DOCTOR: 'bg-teal-500',
   NURSE: 'bg-pink-500',
-  CARETAKER: 'bg-violet-500',
+  CAREGIVER: 'bg-violet-500',
   VENDOR: 'bg-orange-500',
 }
 

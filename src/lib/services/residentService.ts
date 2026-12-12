@@ -37,7 +37,7 @@ import type {
 } from '@/lib/types/resident'
 
 // ── Care Team types (local, shared between service + hooks) ───────────────────
-export type CareTeamRole = 'DOCTOR' | 'NURSE'
+export type CareTeamRole = 'DOCTOR' | 'NURSE' | 'CAREGIVER'
 
 export interface CareTeamMember {
   id: string
