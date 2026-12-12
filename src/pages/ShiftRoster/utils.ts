@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import type { UserItem } from '@/lib/types'
 import type { EmployeeShiftAssignment, ShiftEmployeeDate, ShiftRoleRef, ShiftV2 } from '@/lib/types/roster'
 
-const MEDICAL_ROLE_CODES = ['DOCTOR', 'NURSE', 'CARETAKER']
+const MEDICAL_ROLE_CODES = ['DOCTOR', 'NURSE', 'CAREGIVER']
 
 /** True when department is Medical (by code MED or name). */
 export const isMedicalDepartment = (department?: { code?: string; name?: string } | null): boolean => {
@@ -62,7 +62,7 @@ export const getUserJobCategoryCodes = (
 
 /**
  * Match Medical roster role selector values:
- * NURSE | DOCTOR_VISITING | DOCTOR_INHOUSE
+ * NURSE | CAREGIVER | DOCTOR_VISITING | DOCTOR_INHOUSE
  */
 export const userMatchesMedicalRosterRole = (
   user: UserItem,
@@ -111,6 +111,7 @@ export const getUserJobCategoryLabel = (
 export const medicalRosterRoleEmptyLabel = (rosterRoleCode: string): string => {
   const code = (rosterRoleCode || '').toUpperCase()
   if (code === 'NURSE') return 'nurses'
+  if (code === 'CAREGIVER') return 'caregivers'
   if (code === 'DOCTOR_VISITING') return 'visiting doctors'
   if (code === 'DOCTOR_INHOUSE') return 'in-house doctors'
   if (code === 'DOCTOR') return 'doctors'
@@ -125,13 +126,13 @@ export const isMedicalRosterDoctorRole = (rosterRoleCode: string): boolean => {
 
 /**
  * Medical roster roles that must be assigned to Unit only (no Area).
- * Nurse and In-house Doctor.
+ * Nurse, Caregiver and In-house Doctor.
  */
 export const isMedicalUnitOnlyRosterRole = (rosterRoleCode: string): boolean => {
   // Nurses and in-house doctors see the residents that are both on their care team
   // ("Manage residents") and inside the roster's tower / floor / flat.
   const code = (rosterRoleCode || '').toUpperCase()
-  return code === 'NURSE' || code === 'DOCTOR_INHOUSE'
+  return code === 'NURSE' || code === 'CAREGIVER' || code === 'DOCTOR_INHOUSE'
 }
 
 /**
@@ -235,7 +236,7 @@ export const isSameRoleGroup = (roleA?: string, roleB?: string): boolean => {
   const b = roleB.toLowerCase()
   if (a.includes('doctor') && b.includes('doctor')) return true
   if (a.includes('nurse') && b.includes('nurse')) return true
-  const careRole = /caretaker|caregiver/ // code CARETAKER, shown as Caregiver
+  const careRole = /caregiver/
   if (careRole.test(a) && careRole.test(b)) return true
   // Operational Staff and named Other roles (Driver, …) are one group, as on the server.
   const combinable = (r: string) => r.trim() === 'employee' || r.trim() === 'other'

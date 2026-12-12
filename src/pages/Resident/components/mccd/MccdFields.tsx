@@ -3,7 +3,7 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import type { MccdDocumentFields } from '@/lib/types/lifeRecord'
 import { cn, getFileUrl } from '@/lib/utils'
-import { FIELDS } from './mccdFields'
+import { FIELDS } from './mccdFieldConfig'
 
 interface MccdFieldsProps {
   values: MccdDocumentFields

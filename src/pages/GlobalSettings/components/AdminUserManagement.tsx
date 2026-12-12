@@ -142,7 +142,7 @@ const ROLE_HIERARCHY_ORDER: Record<string, number> = {
   DOCTOR: 4,
   NURSE: 5,
   EMPLOYEE: 6,
-  CARETAKER: 7,
+  CAREGIVER: 7,
   VENDOR: 8,
 }
 
@@ -479,9 +479,9 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
   const roleUpper = (selectedRoleCode || '').toUpperCase()
   const isAdminRole = ['SUPER_ADMIN', 'ADMIN'].includes(roleUpper)
   const isSuperAdminRole = roleUpper === 'SUPER_ADMIN'
-  const isMedicalRole = ['DOCTOR', 'NURSE', 'CARETAKER'].includes(roleUpper)
+  const isMedicalRole = ['DOCTOR', 'NURSE', 'CAREGIVER'].includes(roleUpper)
   const isDoctorRole = roleUpper === 'DOCTOR'
-  const isNurseOrCaretakerRole = ['NURSE', 'CARETAKER'].includes(roleUpper)
+  const isNurseOrCaregiverRole = ['NURSE', 'CAREGIVER'].includes(roleUpper)
   const isOtherRole = roleUpper === 'OTHER'
   /**
    * Operational Staff and Other roles can hold more roles, and a Doctor or Nurse can also be a
@@ -511,7 +511,7 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
         ['MED_INHOUSE', 'MED_VISITING'].includes((jc.code || '').toUpperCase()) ||
         ['inhouse', 'visiting'].includes(jc.name.toLowerCase()),
     )
-  } else if (isNurseOrCaretakerRole && medDepartment) {
+  } else if (isNurseOrCaregiverRole && medDepartment) {
     availableJobCategories = (medDepartment.jobCategories || []).filter(
       (jc) => (jc.code || '').toUpperCase() === 'MED_INHOUSE' || jc.name.toLowerCase().includes('inhouse'),
     )
@@ -537,7 +537,7 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
     if (['SUPER_ADMIN', 'ADMIN'].includes(currentRoleUpper)) {
       if (selectedDepartmentId) setValue('selectedDepartmentId', '')
       if (selectedJobCategoryId) setValue('selectedJobCategoryId', '')
-    } else if (['DOCTOR', 'NURSE', 'CARETAKER'].includes(currentRoleUpper)) {
+    } else if (['DOCTOR', 'NURSE', 'CAREGIVER'].includes(currentRoleUpper)) {
       if (medDepartment) {
         if (selectedDepartmentId !== medDepartment.id) {
           setValue('selectedDepartmentId', medDepartment.id)
@@ -558,7 +558,7 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
             setValue('selectedJobCategoryId', inhouseCat.id)
           }
         } else {
-          // Nurse or Caretaker: ONLY Inhouse
+          // Nurse or Caregiver: ONLY Inhouse
           if (inhouseCat && selectedJobCategoryId !== inhouseCat.id) {
             setValue('selectedJobCategoryId', inhouseCat.id)
           }
@@ -1606,7 +1606,7 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
                           <Select
                             value={field.value || undefined}
                             onValueChange={(val) => field.onChange(val || '')}
-                            disabled={isNurseOrCaretakerRole || availableJobCategories.length === 0}
+                            disabled={isNurseOrCaregiverRole || availableJobCategories.length === 0}
                           >
                             <SelectTrigger
                               id="job-cat-select-page"

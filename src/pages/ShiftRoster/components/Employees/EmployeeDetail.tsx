@@ -28,6 +28,7 @@ import { useUsersQuery } from '@/hooks/react-query/user'
 import type { EmployeeShiftAssignment, ShiftEmployeeDate } from '@/lib/services/rosterService'
 import { useLocationStore } from '@/lib/stores/locationStore'
 import { cn } from '@/lib/utils'
+import { AssignedResidentsCard } from '@/components/employees/AssignedResidentsCard'
 import {
   atLocation,
   formatExtraTimeLabel,
@@ -419,6 +420,10 @@ const EmployeeDetail = ({ openManageResidents = false }: EmployeeDetailProps) =>
           </div>
         </div>
       </Card>
+
+      {careTeam?.eligible && (
+        <AssignedResidentsCard people={careTeam.people} onEdit={() => setIsManageResidentsOpen(true)} />
+      )}
 
       {busyElsewhere.length > 0 && (
         <Card className="gap-0 rounded-2xl border-amber-200 bg-amber-50/60 px-4 py-3 shadow-none sm:px-5">
