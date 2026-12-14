@@ -21,6 +21,7 @@ const MarkInForm = ({ residentId, onClose }: { residentId: string; onClose: () =
   const items: PausableServiceItem[] = pauses.map((pause) => ({
     serviceType: pause.serviceType,
     sourceId: pause.sourceId,
+    timeOfDay: pause.timeOfDay,
     label: pause.sourceLabel,
     detail: `Paused ${fmtDateTime(pause.pausedAt)}`,
     familyMemberId: null,

@@ -16,6 +16,18 @@ export interface PausableServiceItem {
   detail: string | null
   familyMemberId: string | null
   familyMemberName: string | null
+  /** Medication / insulin: the times of day that can still be paused. */
+  timings?: PausableTiming[]
+  /** Set on the pauses of a medicine paused for one time of day (mark-in lists pauses as items). */
+  timeOfDay?: PauseTimeOfDay | null
+}
+
+export type PauseTimeOfDay = 'morning' | 'afternoon' | 'evening' | 'night'
+
+export interface PausableTiming {
+  timeOfDay: PauseTimeOfDay
+  /** "HH:mm" */
+  time: string
 }
 
 export interface ServicePause {
@@ -25,6 +37,8 @@ export interface ServicePause {
   serviceType: PausableServiceType
   sourceId: string
   sourceLabel: string
+  /** Medication / insulin paused for one time of day; null = the whole item. */
+  timeOfDay: PauseTimeOfDay | null
   status: 'PAUSED' | 'RESUMED'
   reason: string | null
   expectedResumeDate: string | null
@@ -37,7 +51,7 @@ export interface ServicePause {
 }
 
 export interface PauseServicesPayload {
-  items: Array<{ serviceType: PausableServiceType; sourceId: string }>
+  items: Array<{ serviceType: PausableServiceType; sourceId: string; timeOfDays?: PauseTimeOfDay[] }>
   reason?: string
   expectedResumeDate?: string
 }

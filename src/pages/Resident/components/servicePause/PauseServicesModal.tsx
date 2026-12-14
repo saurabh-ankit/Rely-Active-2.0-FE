@@ -19,7 +19,7 @@ import { cn } from '@/lib/utils'
 import type { ServicePause } from '@/lib/types/servicePause'
 import { personNoun } from '@/lib/clinicalSubject'
 import { ServiceChecklist, ServiceIcon, ServiceRow } from './ServiceChecklist'
-import { GROUP_LABEL, SERVICE_GROUPS, itemKey } from './serviceGroups'
+import { GROUP_LABEL, SERVICE_GROUPS, selectedItemCount, toPauseItems } from './serviceGroups'
 
 interface PauseServicesModalProps {
   open: boolean
@@ -55,9 +55,7 @@ const PauseTab: React.FC<{ residentId: string; onDone: () => void }> = ({ reside
   const handlePause = () => {
     pause.mutate(
       {
-        items: items
-          .filter((item) => selected.has(itemKey(item)))
-          .map(({ serviceType, sourceId }) => ({ serviceType, sourceId })),
+        items: toPauseItems(items, selected),
         reason: reason.trim() || undefined,
         expectedResumeDate: expectedResumeDate || undefined,
       },
@@ -124,7 +122,7 @@ const PauseTab: React.FC<{ residentId: string; onDone: () => void }> = ({ reside
           disabled={selected.size === 0}
           className="min-w-32"
         >
-          {`Pause${selected.size ? ` (${selected.size})` : ''}`}
+          {`Pause${selected.size ? ` (${selectedItemCount(items, selected)})` : ''}`}
         </SaveButton>
       </div>
     </div>

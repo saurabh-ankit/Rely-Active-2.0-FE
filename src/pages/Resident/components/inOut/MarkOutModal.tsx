@@ -10,7 +10,7 @@ import { personNoun } from '@/lib/clinicalSubject'
 import { useMarkOutMutation } from '@/hooks/react-query/residentInOut'
 import { useAvailableServicesQuery } from '@/hooks/react-query/servicePause'
 import { ServiceChecklist } from '../servicePause/ServiceChecklist'
-import { itemKey } from '../servicePause/serviceGroups'
+import { allSelectionKeys, toPauseItems } from '../servicePause/serviceGroups'
 
 const Optional = () => <span className="text-xs font-normal text-gray-400"> (Optional)</span>
 
@@ -21,7 +21,7 @@ const MarkOutForm = ({ residentId, onClose }: { residentId: string; onClose: () 
   const items = useMemo(() => available.data ?? [], [available.data])
   // What was unticked is remembered, so everything is selected as soon as the list arrives.
   const [unticked, setUnticked] = useState<Set<string>>(new Set())
-  const selected = new Set(items.map(itemKey).filter((key) => !unticked.has(key)))
+  const selected = new Set(allSelectionKeys(items).filter((key) => !unticked.has(key)))
   const [reason, setReason] = useState('')
   const [expectedReturnDate, setExpectedReturnDate] = useState('')
   const today = format(new Date(), 'yyyy-MM-dd')
@@ -29,9 +29,7 @@ const MarkOutForm = ({ residentId, onClose }: { residentId: string; onClose: () 
   const handleMarkOut = () => {
     markOut.mutate(
       {
-        items: items
-          .filter((item) => selected.has(itemKey(item)))
-          .map(({ serviceType, sourceId }) => ({ serviceType, sourceId })),
+        items: toPauseItems(items, selected),
         reason: reason.trim() || undefined,
         expectedReturnDate: expectedReturnDate || undefined,
       },
@@ -53,7 +51,7 @@ const MarkOutForm = ({ residentId, onClose }: { residentId: string; onClose: () 
         <ServiceChecklist
           items={items}
           selected={selected}
-          onChange={(next) => setUnticked(new Set(items.map(itemKey).filter((key) => !next.has(key))))}
+          onChange={(next) => setUnticked(new Set(allSelectionKeys(items).filter((key) => !next.has(key))))}
           hint={`The ticked services will be paused while the ${personNoun(residentId)} is out.`}
         />
       )}

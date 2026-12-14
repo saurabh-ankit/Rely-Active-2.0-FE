@@ -1,6 +1,6 @@
 import React from 'react'
 import { format } from 'date-fns'
-import { CheckCircle2, Moon, Pill, Sun, Sunrise, Sunset, Syringe, XCircle, type LucideIcon } from 'lucide-react'
+import { CheckCircle2, Moon, Pause, Pill, Sun, Sunrise, Sunset, Syringe, XCircle, type LucideIcon } from 'lucide-react'
 import { MedicationMealTiming } from '@/lib/constants/medication'
 import type { MedicationAdministrationKind, MedicationTimeOfDay, ResidentMedicationItem } from '@/lib/types/resident'
 import type { ServicePause } from '@/lib/types/servicePause'
@@ -53,8 +53,8 @@ interface MedicationCardProps {
   today: string
   administrations: TodayAdministrations
   canUpdate: boolean
-  /** Set while this medicine is paused: no dose is due until it is resumed. */
-  pause?: ServicePause
+  /** Open pauses of this medicine: the whole of it, or just some of its times of day. */
+  pauses?: ServicePause[]
   /** Set when the recorded death ended this course. */
   stopped?: boolean
   onEdit: () => void
@@ -68,7 +68,7 @@ export const MedicationCard: React.FC<MedicationCardProps> = ({
   today,
   administrations,
   canUpdate,
-  pause,
+  pauses = [],
   stopped = false,
   onEdit,
   onDelete,
@@ -79,10 +79,18 @@ export const MedicationCard: React.FC<MedicationCardProps> = ({
   const unit = doseUnitLabel(kind, med)
   const status = medicationDayStatus(med, kind, today, administrations)
   const badge = STATUS_BADGES[status]
-  const paused = status === 'ENDED' || stopped ? undefined : pause
+  const livePauses = status === 'ENDED' || stopped ? [] : pauses
+  const wholePause = livePauses.find((p) => !p.timeOfDay)
+  const pausedTimes = new Set(livePauses.flatMap((p) => (p.timeOfDay ? [p.timeOfDay] : [])))
   const showTodayMarks = status === 'PENDING' || status === 'COMPLETED' || status === 'CANCELLED'
   const timings = TIME_OF_DAY_ORDER.map((timeOfDay) => med.timings.find((t) => t.timeOfDay === timeOfDay) ?? null)
   const selectedTimes = timings.flatMap((t) => (t?.selected ? [formatTime12h(t.time)] : []))
+  const scheduledTimes = timings.flatMap((t) => (t?.selected ? [t.timeOfDay] : []))
+  // Paused as a whole, or every one of its times is; if only some are, the card keeps running for the others.
+  const paused =
+    wholePause ??
+    (scheduledTimes.length > 0 && scheduledTimes.every((t) => pausedTimes.has(t)) ? livePauses[0] : undefined)
+  const partlyPaused = !paused && livePauses.length > 0
 
   return (
     <Card
@@ -133,6 +141,7 @@ export const MedicationCard: React.FC<MedicationCardProps> = ({
             const active = Boolean(timing?.selected)
             const record = active ? administrations.get(administrationKey(kind, med.id, timeOfDay)) : undefined
             const mark = showTodayMarks ? record?.status : undefined
+            const timePaused = active && (Boolean(wholePause) || pausedTimes.has(timeOfDay))
             const markTitle =
               mark === 'COMPLETED'
                 ? `Given by ${record?.nurseName || 'Nurse'}${record?.completedAt ? ` at ${format(new Date(record.completedAt), 'hh:mm a')}` : ''}`
@@ -152,11 +161,15 @@ export const MedicationCard: React.FC<MedicationCardProps> = ({
                 }
                 className={cn(
                   'relative flex h-[68px] w-[60px] flex-col items-center justify-start gap-0.5 rounded-xl border px-1 pt-1.5 text-center',
+                  timePaused && !paused && 'opacity-45 grayscale',
                   active
                     ? 'border-orange-200 bg-orange-50 dark:border-orange-900/60 dark:bg-orange-950/30'
                     : 'border-gray-200 bg-white dark:border-gray-800 dark:bg-slate-900',
                 )}
               >
+                {timePaused && !paused && (
+                  <Pause className="absolute -right-1 -top-1 h-3.5 w-3.5 rounded-full bg-white p-0.5 text-orange-600 dark:bg-slate-900" />
+                )}
                 {mark === 'COMPLETED' && (
                   <CheckCircle2 className="absolute -right-1 -top-1 h-3.5 w-3.5 rounded-full bg-white text-emerald-600 dark:bg-slate-900" />
                 )}
@@ -202,10 +215,15 @@ export const MedicationCard: React.FC<MedicationCardProps> = ({
         <span className="italic text-gray-500 dark:text-gray-400">{med.note || 'No special instructions'}</span>
       </div>
 
-      {paused && (
-        <p className="rounded-lg border border-orange-200 bg-orange-50 px-2.5 py-1.5 text-[11px] font-semibold text-orange-800 dark:border-orange-900/60 dark:bg-orange-950/30 dark:text-orange-300">
-          {pauseSummary(paused)}
-        </p>
+      {livePauses.length > 0 && (
+        <div className="space-y-1 rounded-lg border border-orange-200 bg-orange-50 px-2.5 py-1.5 text-[11px] font-semibold text-orange-800 dark:border-orange-900/60 dark:bg-orange-950/30 dark:text-orange-300">
+          {livePauses.map((p) => (
+            <p key={p.id}>
+              {p.timeOfDay ? `${TIME_OF_DAY_LABELS[p.timeOfDay]}: ` : ''}
+              {pauseSummary(p)}
+            </p>
+          ))}
+        </div>
       )}
 
       {stopped && (
@@ -220,6 +238,8 @@ export const MedicationCard: React.FC<MedicationCardProps> = ({
             <StoppedTag />
           ) : paused ? (
             <PausedBadge />
+          ) : partlyPaused ? (
+            <PausedBadge label="Partly paused" />
           ) : (
             <span
               className={cn(
@@ -241,7 +261,13 @@ export const MedicationCard: React.FC<MedicationCardProps> = ({
         </div>
         {canUpdate && (
           <div className="flex items-center gap-2">
-            {paused && <ResumeServiceButton pause={paused} />}
+            {livePauses.map((p) => (
+              <ResumeServiceButton
+                key={p.id}
+                pause={p}
+                label={p.timeOfDay ? `Resume ${TIME_OF_DAY_LABELS[p.timeOfDay]}` : 'Resume'}
+              />
+            ))}
             <ClinicalRowActions label={isInsulin ? 'insulin' : 'medication'} onEdit={onEdit} onDelete={onDelete} />
           </div>
         )}
