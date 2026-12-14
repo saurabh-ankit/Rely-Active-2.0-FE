@@ -189,12 +189,12 @@ export const RoleModuleManagement: React.FC<RoleModuleManagementProps> = ({ init
       }
     }
 
-    // Permissions belong to the Property Admin role: a Doctor or Nurse who is also a Property
-    // Admin gets them only at the properties they administer.
+    // Permissions belong to the Admin roles: a Doctor or Nurse who is also an Admin gets them
+    // only at the properties they administer (in any of their Admin roles).
     const roles = (selectedUser as { roles?: Array<{ roleCode?: string | null; locIds?: string[] }> }).roles
-    const adminRole = Array.isArray(roles) ? roles.find((r) => (r.roleCode || '').toUpperCase() === 'ADMIN') : undefined
-    if (adminRole && roles && roles.length > 1) {
-      const adminLocIds = new Set(adminRole.locIds || [])
+    const adminRoles = Array.isArray(roles) ? roles.filter((r) => (r.roleCode || '').toUpperCase() === 'ADMIN') : []
+    if (adminRoles.length > 0 && roles && roles.length > adminRoles.length) {
+      const adminLocIds = new Set(adminRoles.flatMap((r) => r.locIds || []))
       return Array.from(propMap.values()).filter((p) => adminLocIds.has(p.id))
     }
 

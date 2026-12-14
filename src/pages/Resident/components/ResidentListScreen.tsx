@@ -11,6 +11,7 @@ import {
   Search,
   UserCheck,
   UserPlus,
+  Plus,
 } from 'lucide-react'
 import type { Property, ResidentItem } from '@/lib/types'
 import { getPropertiesAPI } from '@/lib/services/propertyService'
@@ -33,6 +34,10 @@ import {
 } from '@/components/ui/pagination'
 import { cn, getFileUrl } from '@/lib/utils'
 import { floorLabel as floorText } from '@/utils/unitLabel'
+import { clinicalSubjectId } from '@/lib/clinicalSubject'
+import { AssignCareTeamDialog } from '@/components/common/AssignCareTeamDialog'
+import { CareTeamAvatars } from '@/components/common/CareTeamAvatars'
+import type { CareTeamSummary } from '@/lib/types'
 
 interface FlatGroup {
   unitId: string
@@ -104,6 +109,8 @@ interface PersonRowProps {
   hasBranches?: boolean
   /** Missing when the viewer may not open profiles. */
   onOpen?: () => void
+  /** The care team cell; undefined hides the column, null keeps it empty (off-site people). */
+  careTeam?: React.ReactNode
 }
 
 /** Branch lines sit under the centre of the resident's avatar (px-4 gutter + half of the 40px avatar). */
@@ -126,6 +133,7 @@ const PersonRow = ({
   branch,
   hasBranches,
   onOpen,
+  careTeam,
 }: PersonRowProps) => (
   <div
     className={cn(
@@ -196,6 +204,7 @@ const PersonRow = ({
 
     <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pl-12 text-sm md:pl-0">
       <span className="w-28">{out ? <OutBadge /> : residing && <ResidingBadge />}</span>
+      {careTeam !== undefined && <span className="w-48 min-w-0">{careTeam}</span>}
       <span className={cn('w-32', muted ? 'text-gray-500' : 'text-gray-700 dark:text-gray-300')}>{phone || '—'}</span>
       <span className="w-40">{rent}</span>
     </div>
@@ -227,6 +236,44 @@ interface FlatCardProps {
   onOpenBilling: (unitId: string) => void
   /** Present when the user may onboard: opens the form with this flat and Tenant preselected. */
   onOnboardTenant?: (unitId: string) => void
+  /** Present when the user may see care teams: opens the Care Team dialog for a residing person. */
+  onOpenCareTeam?: (subjectId: string, name: string) => void
+  canEditCareTeam?: boolean
+}
+
+/** A residing person's care team in the list: avatars, or a prompt to assign one. */
+const CareTeamCell = ({
+  team,
+  canEdit,
+  onOpen,
+}: {
+  team: CareTeamSummary[] | undefined
+  canEdit: boolean
+  onOpen: () => void
+}) => {
+  if (team && team.length > 0) {
+    return (
+      <button
+        type="button"
+        onClick={onOpen}
+        className="-mx-1.5 flex max-w-full cursor-pointer items-center rounded-lg px-1.5 py-1 transition-colors hover:bg-rose-50/70 dark:hover:bg-rose-950/20"
+        aria-label="View care team"
+      >
+        <CareTeamAvatars team={team} />
+      </button>
+    )
+  }
+  if (!canEdit) return <span className="text-xs text-gray-400">No care team</span>
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-dashed border-rose-200 px-2.5 py-1 text-xs font-semibold text-rose-600 transition-colors hover:border-rose-300 hover:bg-rose-50 dark:border-rose-900 dark:text-rose-300 dark:hover:bg-rose-950/30"
+    >
+      <Plus className="h-3.5 w-3.5" />
+      Assign care team
+    </button>
+  )
 }
 
 /**
@@ -246,7 +293,13 @@ const FlatCard = ({
   onEditHousehold,
   onOpenBilling,
   onOnboardTenant,
+  onOpenCareTeam,
+  canEditCareTeam = false,
 }: FlatCardProps) => {
+  const careCell = (subjectId: string, name: string, team: CareTeamSummary[] | undefined) =>
+    onOpenCareTeam ? (
+      <CareTeamCell team={team} canEdit={canEditCareTeam} onOpen={() => onOpenCareTeam(subjectId, name)} />
+    ) : undefined
   const households = flat.allOccupants
   const livingCount = households.reduce(
     (n, h) => n + (h.isResiding ? 1 : 0) + (h.familyMembers || []).filter(fmResides).length,
@@ -426,6 +479,7 @@ const FlatCard = ({
                   mccd={head.lifeRecordStatus}
                   hasBranches={family.length > 0}
                   onOpen={!canView ? undefined : () => onOpenResident(head.id)}
+                  careTeam={careCell(clinicalSubjectId(head.id), personName(head), head.careTeam)}
                 />
               ) : (
                 <p className="px-4 pt-3 pb-1 text-xs text-gray-500">
@@ -447,6 +501,7 @@ const FlatCard = ({
                   branch={head.isResiding ? (i === family.length - 1 ? 'last' : 'mid') : undefined}
                   nested={!head.isResiding}
                   onOpen={!canView ? undefined : () => (fm.id ? onOpenMember(head.id, fm.id) : onOpenResident(head.id))}
+                  careTeam={fm.id ? careCell(clinicalSubjectId(head.id, fm.id), personName(fm), fm.careTeam) : null}
                 />
               ))}
             </li>
@@ -483,6 +538,7 @@ const FlatCard = ({
                     phone={p.phone}
                     muted
                     nested={!p.isHead}
+                    careTeam={onOpenCareTeam ? null : undefined}
                     onOpen={
                       !canView
                         ? undefined
@@ -510,6 +566,14 @@ export const ResidentListScreen: React.FC<ResidentListScreenProps> = ({ isGlobal
   const canUpdateResident = hasResourcePermission('RESIDENT', 'update')
   const canViewResident = hasResourcePermission('RESIDENT', 'view')
   const canViewBilling = useResourceAccess(RESOURCE.BILLING).canView
+  const medicalAccess = useResourceAccess(RESOURCE.RESIDENT_MEDICAL)
+  const rosterAccess = useResourceAccess(RESOURCE.ROSTER)
+  // Same rules as the resident profile's Care Team.
+  const canViewCareTeam = medicalAccess.canView
+  const canEditCareTeam = medicalAccess.canUpdate || rosterAccess.canUpdate
+  const [careTeamFor, setCareTeamFor] = useState<{ subjectId: string; name: string } | null>(null)
+  /** Bumped after a care team change, to reload the list. */
+  const [reloadKey, setReloadKey] = useState(0)
 
   const [residents, setResidents] = useState<ResidentItem[]>([])
   const [properties, setProperties] = useState<Property[]>([])
@@ -586,7 +650,7 @@ export const ResidentListScreen: React.FC<ResidentListScreenProps> = ({ isGlobal
     return () => {
       isCancelled = true
     }
-  }, [isGlobalMode, selectedPropertyId, selectedLocationId, debouncedSearchTerm, filterType, filterResiding])
+  }, [isGlobalMode, selectedPropertyId, selectedLocationId, debouncedSearchTerm, filterType, filterResiding, reloadKey])
 
   // Group residents by Flat / Unit
   const groupedFlats = useMemo(() => {
@@ -837,6 +901,8 @@ export const ResidentListScreen: React.FC<ResidentListScreenProps> = ({ isGlobal
                     ? (unitId) => navigate(`/admin/residents/create?unitId=${unitId}&type=TENANT`)
                     : undefined
                 }
+                onOpenCareTeam={canViewCareTeam ? (subjectId, name) => setCareTeamFor({ subjectId, name }) : undefined}
+                canEditCareTeam={canEditCareTeam}
               />
             ))
           )}
@@ -921,6 +987,17 @@ export const ResidentListScreen: React.FC<ResidentListScreenProps> = ({ isGlobal
             </Card>
           )}
         </div>
+      )}
+
+      {careTeamFor && (
+        <AssignCareTeamDialog
+          open
+          onOpenChange={(open) => !open && setCareTeamFor(null)}
+          residentId={careTeamFor.subjectId}
+          residentName={careTeamFor.name}
+          canEdit={canEditCareTeam}
+          onSuccess={() => setReloadKey((k) => k + 1)}
+        />
       )}
     </div>
   )

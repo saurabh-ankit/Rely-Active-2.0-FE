@@ -1,5 +1,14 @@
 import type { MedicationMealTiming, MedicationRoute } from '@/lib/constants/medication'
 
+/** A care team member as the resident directory list shows them. */
+export interface CareTeamSummary {
+  id: string
+  userId: string
+  role: 'DOCTOR' | 'NURSE' | 'CAREGIVER'
+  name: string
+  photoUrl: string | null
+}
+
 export type ResidentType = 'OWNER' | 'TENANT'
 export type OwnershipType = 'PRIMARY' | 'CO_OWNER' | 'DEPENDENT'
 export type ResidentStatus = 'PENDING' | 'ACTIVE' | 'INACTIVE' | 'MOVED_OUT'
@@ -25,6 +34,8 @@ export interface ResidentFamilyMember {
   isDeceased?: boolean
   /** Directory list only: where the MCCD process stands. */
   lifeRecordStatus?: 'DEATH_INITIATED' | 'DEATH_RECORDED' | 'MCCD_COMPLETED' | null
+  /** Directory list only: the person's active care team. */
+  careTeam?: CareTeamSummary[]
   gender?: 'MALE' | 'FEMALE' | 'OTHER' | null
   dob?: string | null
   bloodGroup?: string | null
@@ -72,6 +83,8 @@ export interface ResidentItem {
   isDeceased?: boolean
   /** Directory list only: where the MCCD process stands. */
   lifeRecordStatus?: 'DEATH_INITIATED' | 'DEATH_RECORDED' | 'MCCD_COMPLETED' | null
+  /** Directory list only: the person's active care team. */
+  careTeam?: CareTeamSummary[]
   firstName: string
   lastName?: string | null
   gender?: 'MALE' | 'FEMALE' | 'OTHER' | null

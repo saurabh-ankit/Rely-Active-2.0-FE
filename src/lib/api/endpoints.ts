@@ -54,6 +54,7 @@ export const API_ENDPOINTS = {
     billing: (id: string) => `${BASE_URL}/residents/billing/${id}`,
     // Clinical routes take a clinical subject id (resident, or `residentId:familyMemberId`); see lib/clinicalSubject.
     careTeam: (residentId: string) => clinicalResidentUrl(BASE_URL, residentId, `/care-team`),
+    careTeamCandidates: (residentId: string) => clinicalResidentUrl(BASE_URL, residentId, `/care-team/candidates`),
     removeCareTeamMember: (residentId: string, memberId: string) =>
       clinicalResidentUrl(BASE_URL, residentId, `/care-team/${memberId}`),
     clinical: (residentId: string) => clinicalResidentUrl(BASE_URL, residentId, '/clinical'),
@@ -176,6 +177,8 @@ export const API_ENDPOINTS = {
       `${BASE_URL}/resources/users/${userId}/location-permissions?locationId=${locationId}`,
     saveLocationPermissions: (userId: string) => `${BASE_URL}/resources/users/${userId}/location-permissions`,
     getDepartments: `${BASE_URL}/departments`,
+    createDepartment: `${BASE_URL}/departments`,
+    getDepartmentFlows: `${BASE_URL}/departments/flows`,
     getModules: `${BASE_URL}/permissions/modules`,
     getPermissions: `${BASE_URL}/permissions`,
   },

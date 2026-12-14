@@ -69,7 +69,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ initialView = 'main'
           <>
             <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-gray-600 bg-white/70 border border-gray-200 shadow-2xs backdrop-blur-sm">
               <Shield className="w-3.5 h-3.5 text-[#005390]" />
-              {isSuperAdmin ? 'Super Admin' : 'Property Admin'}
+              {isSuperAdmin ? 'Super Admin' : 'Admin'}
             </span>
           </>
         }

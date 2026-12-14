@@ -16,6 +16,28 @@ export const getUserDepartmentCode = (user: UserAuthData | null | undefined): st
   return ''
 }
 
+/**
+ * The flow of the user's department (HK, RNM, ...), sent by the server. A department created in a
+ * flow ("Night Cleaning Crew" in HK) has its own code, so the flow decides what it opens.
+ */
+export const getUserDepartmentFlow = (user: UserAuthData | null | undefined): string => {
+  if (!user) return ''
+  if (user.department) return (user.department.flowCode || '').toUpperCase()
+  const firstLoc = user.userLocations?.[0]
+  if (firstLoc?.department) return (firstLoc.department.flowCode || '').toUpperCase()
+  return (user.scopes?.[0]?.departmentFlow || '').toUpperCase()
+}
+
+/** Flow → the screens its staff are limited to on the web. */
+const FLOW_MANAGER_TYPE: Record<string, DepartmentManagerType> = {
+  RNM: 'RNM',
+  CON: 'CON',
+  FNB: 'FNB',
+  EVT: 'EVENTS',
+  SEC: 'GNS',
+  HK: 'HOUSEKEEPING',
+}
+
 export const getUserDepartmentName = (user: UserAuthData | null | undefined): string => {
   if (!user) return ''
 
@@ -32,6 +54,10 @@ export const getDepartmentManagerType = (user: UserAuthData | null | undefined):
   if (!user || user.isSuperAdmin || user.roles?.includes('SUPER_ADMIN') || user.username === 'superadmin') {
     return null
   }
+
+  // The server sends the flow; older sessions (no flow yet) fall back to the code and name.
+  const flow = getUserDepartmentFlow(user)
+  if (flow) return FLOW_MANAGER_TYPE[flow] ?? null
 
   const code = getUserDepartmentCode(user)
   const name = getUserDepartmentName(user).toUpperCase()

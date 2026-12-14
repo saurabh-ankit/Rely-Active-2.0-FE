@@ -22,7 +22,7 @@ import { useLocationStore } from '@/lib/stores/locationStore'
 import { Button } from '@/components/ui/button'
 import PageLoader from '@/components/shared/PageLoader'
 import { Card } from '@/components/ui/card'
-import { RoleBadges } from '@/components/employees/EmployeeCells'
+import { AdminTag, RoleBadges } from '@/components/employees/EmployeeCells'
 import { HeroFact, InfoList, NotAdded, Panel } from '@/components/common/DetailPanel'
 import { ResponsiveTabs, type TabItem } from '@/components/common/ResponsiveTabs'
 import { DepartmentActivity } from './activity/DepartmentActivity'
@@ -175,6 +175,33 @@ export const EmployeeDetailsScreen: React.FC<EmployeeDetailsScreenProps> = ({ is
     scopeLoc && rolesHere.length > 1
       ? catsHere.join(', ') || undefined
       : primaryLoc?.jobCategory?.name || primaryLoc?.jobCategoryName
+  // The Department value: each role's department (the typed name first), an Admin role with an "ADMIN" tag.
+  const deptRoles = scopeLoc ? rolesHere : user.roles || []
+  const deptEntries = deptRoles
+    .map((r) => ({
+      name: r.departmentLabel || r.department?.name || '',
+      isAdmin: (r.roleCode || '').toUpperCase() === 'ADMIN',
+    }))
+    .filter(
+      (e, i, all) => (e.name || e.isAdmin) && all.findIndex((o) => o.name === e.name && o.isAdmin === e.isAdmin) === i,
+    )
+  const hasAdminRole = deptEntries.some((e) => e.isAdmin)
+  const deptValue = (withCategory: boolean): React.ReactNode => {
+    const cat = withCategory && catName && !(deptRoles.length > 1) ? ` · ${catName}` : ''
+    if (!hasAdminRole) return deptName ? `${deptName}${cat}` : null
+    return (
+      <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
+        {deptEntries.map((e, i) => (
+          <span key={`${e.name}-${i}`} className="inline-flex items-center gap-1.5">
+            {e.name && <span>{e.name}</span>}
+            {e.isAdmin && <AdminTag />}
+            {i < deptEntries.length - 1 && <span className="text-gray-400">,</span>}
+          </span>
+        ))}
+        {cat && <span>{cat}</span>}
+      </span>
+    )
+  }
   const mgr = primaryLoc?.manager
   const mgrProfile = mgr?.profile || {}
   const mgrName = mgr
@@ -203,7 +230,8 @@ export const EmployeeDetailsScreen: React.FC<EmployeeDetailsScreenProps> = ({ is
     .map((r) => ({
       key: r.departmentId || r.label,
       label: r.label,
-      department: r.department?.name || null,
+      department: r.departmentLabel || r.department?.name || null,
+      isAdmin: (r.roleCode || '').toUpperCase() === 'ADMIN',
       properties: r.locIds
         .map((id) => ({ id, name: propertyName(id, r.locations?.find((l) => l.locId === id)?.name) }))
         .filter((x) => x.name),
@@ -294,7 +322,7 @@ export const EmployeeDetailsScreen: React.FC<EmployeeDetailsScreenProps> = ({ is
           <Panel icon={Briefcase} title="Work details">
             <InfoList
               rows={[
-                ['Department', deptName ?? null],
+                ['Department', deptValue(false)],
                 ['Job category', catName ?? null],
                 ['Qualification', profile?.qualification || null],
                 ['Experience', profile?.experience ? `${profile.experience} year(s)` : null],
@@ -415,10 +443,15 @@ export const EmployeeDetailsScreen: React.FC<EmployeeDetailsScreenProps> = ({ is
                       className="text-xs font-semibold text-gray-800 dark:text-gray-200"
                     >
                       {r.label}
-                      {r.department?.name && (
+                      {(r.departmentLabel || r.department?.name) && (
                         <span className="ml-1.5 font-normal text-gray-500">
-                          {r.department.name}
+                          {r.departmentLabel || r.department?.name}
                           {r.jobCategory?.name ? ` · ${r.jobCategory.name}` : ''}
+                        </span>
+                      )}
+                      {(r.roleCode || '').toUpperCase() === 'ADMIN' && (
+                        <span className="ml-1.5 inline-block align-middle">
+                          <AdminTag />
                         </span>
                       )}
                     </p>
@@ -433,6 +466,11 @@ export const EmployeeDetailsScreen: React.FC<EmployeeDetailsScreenProps> = ({ is
                     <p className="mb-1.5 text-xs font-semibold text-gray-800 dark:text-gray-200">
                       {g.label}
                       {g.department && <span className="ml-1.5 font-normal text-gray-500">{g.department}</span>}
+                      {g.isAdmin && (
+                        <span className="ml-1.5 inline-block align-middle">
+                          <AdminTag />
+                        </span>
+                      )}
                     </p>
                     <div className="flex flex-wrap gap-1.5">
                       {g.properties.map((p) => (
@@ -513,7 +551,9 @@ export const EmployeeDetailsScreen: React.FC<EmployeeDetailsScreenProps> = ({ is
             icon={Briefcase}
             label="Department"
             value={
-              deptName ? (
+              hasAdminRole ? (
+                deptValue(true)
+              ) : deptName ? (
                 `${deptName}${catName && !(scopeLoc && rolesHere.length > 1) ? ` · ${catName}` : ''}`
               ) : (
                 <NotAdded />

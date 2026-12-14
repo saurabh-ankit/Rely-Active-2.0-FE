@@ -24,6 +24,8 @@ import {
   updateAmenitySlotConfigAPI,
 } from '@/lib/services/amenitySlotService'
 import { notifyError, notifySuccess } from '@/utils/toast'
+import { useResourceAccess } from '@/hooks/useResourceAccess'
+import { RESOURCE } from '@/lib/permissions/resourceKeys'
 
 const formatRupees = (amount: number) => amount.toLocaleString('en-IN', { maximumFractionDigits: 2 })
 
@@ -198,10 +200,24 @@ export function SlotManager({
   amenity,
   locationId,
   onConfigUpdated,
-  tab: activeTab,
+  tab: requestedTab,
   onTabChange,
   historyView,
 }: SlotManagerProps) {
+  // Amenities permissions: Bookings (book, cancel, history) and Slots & blocks (setup, blocking).
+  const bookingsAccess = useResourceAccess(RESOURCE.AMENITIES_BOOKINGS)
+  const slotsAccess = useResourceAccess(RESOURCE.AMENITIES_SLOTS)
+  const canBook = bookingsAccess.canCreate
+  const canCancel = bookingsAccess.canDelete
+  const canBlock = slotsAccess.canCreate
+  const canUnblock = slotsAccess.canDelete
+  const canSaveSetup = slotsAccess.canUpdate
+  const allowedTabs: SlotTab[] = [
+    ...(bookingsAccess.canView || slotsAccess.canView ? (['bookings'] as const) : []),
+    ...(slotsAccess.canView ? (['setup'] as const) : []),
+    ...(bookingsAccess.canView ? (['history'] as const) : []),
+  ]
+  const activeTab: SlotTab = allowedTabs.includes(requestedTab) ? requestedTab : (allowedTabs[0] ?? 'bookings')
   const [configResponse, setConfigResponse] = useState<AmenitySlotConfigResponse | null>(null)
   const [configLoading, setConfigLoading] = useState(false)
   const [slotsResponse, setSlotsResponse] = useState<AmenitySlotsForDateResponse | null>(null)
@@ -690,7 +706,8 @@ export function SlotManager({
           type="button"
           className="w-full rounded-xl bg-[#005390] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#005390]/90 disabled:opacity-50"
           onClick={saveSetup}
-          disabled={savingConfig || (!timesLocked && invalidHours) || draft.daysOfWeek.length === 0}
+          disabled={!canSaveSetup || savingConfig || (!timesLocked && invalidHours) || draft.daysOfWeek.length === 0}
+          title={canSaveSetup ? undefined : 'You need Edit access to Amenities > Slots & blocks'}
         >
           {savingConfig ? 'Saving...' : 'Save slot setup'}
         </Button>
@@ -849,13 +866,15 @@ export function SlotManager({
               <p className="text-sm text-gray-500">Blocked, so residents cannot book this slot.</p>
             </div>
             <div className="flex gap-2">
-              <Button
-                type="button"
-                onClick={handleUnblock}
-                className="flex-1 rounded-lg bg-[#005390] px-3 py-2 text-sm font-semibold text-white hover:bg-[#005390]/90"
-              >
-                Unblock slot
-              </Button>
+              {canUnblock && (
+                <Button
+                  type="button"
+                  onClick={handleUnblock}
+                  className="flex-1 rounded-lg bg-[#005390] px-3 py-2 text-sm font-semibold text-white hover:bg-[#005390]/90"
+                >
+                  Unblock slot
+                </Button>
+              )}
               <Button
                 variant="outline"
                 type="button"
@@ -923,7 +942,7 @@ export function SlotManager({
                       ) : null}
                     </div>
                     {/* A paid booking is billed once its slot starts, so it can only be cancelled before then. */}
-                    {booking.chargeAmount && activeSlot.isPast ? null : (
+                    {!canCancel || (booking.chargeAmount && activeSlot.isPast) ? null : (
                       <Button
                         variant="ghost"
                         type="button"
@@ -938,7 +957,8 @@ export function SlotManager({
               </div>
             )}
 
-            {!activeSlot.isPast &&
+            {canBook &&
+              !activeSlot.isPast &&
               !activeSlot.isBlocked &&
               activeSlot.remainingCount > 0 &&
               activeSlot.status !== 'LEGACY_BOOKED' && (
@@ -1041,7 +1061,8 @@ export function SlotManager({
             ) : null}
 
             <div className="flex flex-wrap gap-2">
-              {!activeSlot.isPast &&
+              {canBook &&
+              !activeSlot.isPast &&
               !activeSlot.isBlocked &&
               activeSlot.remainingCount > 0 &&
               activeSlot.status !== 'LEGACY_BOOKED' ? (
@@ -1055,7 +1076,7 @@ export function SlotManager({
                 </Button>
               ) : null}
 
-              {!activeSlot.isPast && activeSlot.bookings.length === 0 && !activeSlot.isBlocked ? (
+              {canBlock && !activeSlot.isPast && activeSlot.bookings.length === 0 && !activeSlot.isBlocked ? (
                 <Button
                   variant="ghost"
                   type="button"
@@ -1091,15 +1112,21 @@ export function SlotManager({
       }}
     >
       <TabsList className="flex w-full sm:w-auto">
-        <TabsTrigger value="bookings" className="gap-1.5">
-          Bookings
-        </TabsTrigger>
-        <TabsTrigger value="setup" className="gap-1.5">
-          Slot setup
-        </TabsTrigger>
-        <TabsTrigger value="history" className="gap-1.5">
-          Booking history
-        </TabsTrigger>
+        {allowedTabs.includes('bookings') && (
+          <TabsTrigger value="bookings" className="gap-1.5">
+            Bookings
+          </TabsTrigger>
+        )}
+        {allowedTabs.includes('setup') && (
+          <TabsTrigger value="setup" className="gap-1.5">
+            Slot setup
+          </TabsTrigger>
+        )}
+        {allowedTabs.includes('history') && (
+          <TabsTrigger value="history" className="gap-1.5">
+            Booking history
+          </TabsTrigger>
+        )}
       </TabsList>
     </Tabs>
   )

@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  createDepartmentAPI,
   createRoleAPI,
+  getDepartmentFlowsAPI,
   getDepartmentsAPI,
   getModulesAPI,
   getPermissionsAndModulesAPI,
@@ -15,6 +17,7 @@ export const RBAC_KEYS = {
   roles: ['rbac', 'roles'] as const,
   resources: ['rbac', 'resources'] as const,
   departments: ['rbac', 'departments'] as const,
+  departmentFlows: ['rbac', 'departments', 'flows'] as const,
   modules: ['rbac', 'modules'] as const,
   permissions: ['rbac', 'permissions'] as const,
   locationPermissions: (userId?: string, locationId?: string) =>
@@ -88,6 +91,26 @@ export const useDepartmentsQuery = () => {
   return useQuery({
     queryKey: RBAC_KEYS.departments,
     queryFn: getDepartmentsAPI,
+  })
+}
+
+export const useDepartmentFlowsQuery = (enabled = true) => {
+  return useQuery({
+    queryKey: RBAC_KEYS.departmentFlows,
+    queryFn: getDepartmentFlowsAPI,
+    enabled,
+    staleTime: Infinity,
+  })
+}
+
+/** Adds a department in one of the flows; the department lists refresh. */
+export const useCreateDepartmentMutation = () => {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: createDepartmentAPI,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: RBAC_KEYS.departments })
+    },
   })
 }
 

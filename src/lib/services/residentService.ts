@@ -62,10 +62,20 @@ export interface CareTeamMember {
   }
 }
 
+/** A nurse, caregiver or in-house doctor of the resident's property who can join the care team. */
+export interface CareTeamCandidate {
+  userId: string
+  role: CareTeamRole
+  name: string
+  photoUrl: string | null
+  employeeCode: string | null
+}
+
 export interface AssignCareTeamPayload {
   userId: string
   role: CareTeamRole
-  locId: string
+  /** Ignored by the server: the care team is always at the resident's property. */
+  locId?: string
   note?: string | null
 }
 
@@ -191,6 +201,11 @@ export const assignCareTeamMemberAPI = async (
 ): Promise<CareTeamMember> => {
   const response = await api.post(API_ENDPOINTS.resident.careTeam(residentId), payload)
   return response.data?.data || response.data
+}
+
+export const getCareTeamCandidatesAPI = async (residentId: string): Promise<CareTeamCandidate[]> => {
+  const response = await api.get(API_ENDPOINTS.resident.careTeamCandidates(residentId))
+  return response.data?.data || []
 }
 
 export const removeCareTeamMemberAPI = async (residentId: string, memberId: string): Promise<void> => {

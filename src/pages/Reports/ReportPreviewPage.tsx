@@ -4,7 +4,8 @@ import { PageHeader } from '@/components/common/PageHeader'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useExportReport, useReportPreviewQuery, useReportsQuery } from '@/hooks/react-query/reports'
-import { useAuth } from '@/hooks/useAuth'
+import { useResourceAccess } from '@/hooks/useResourceAccess'
+import { RESOURCE } from '@/lib/permissions/resourceKeys'
 import { useLocation } from '@/hooks/useLocation'
 import type { ReportKey } from '@/lib/types/report'
 import { cn } from '@/lib/utils'
@@ -12,7 +13,6 @@ import { ReportFilters } from './components/ReportFilters'
 import { ReportTable } from './components/ReportTable'
 import { presetRange, prettyDay, rangeDays, rangeError } from './dateRange'
 import { REPORT_CARD_STYLE } from './reportCards'
-import { REPORT_ROLES } from './roles'
 
 const PAGE_SIZES = [25, 50, 100]
 const DEFAULT_LIMIT = 25
@@ -26,9 +26,8 @@ export default function ReportPreviewPage() {
   const { reportKey } = useParams<{ reportKey: ReportKey }>()
   const [params, setParams] = useSearchParams()
   const navigate = useNavigate()
-  const { roles, isSuperAdmin } = useAuth()
   const { selectedLocationId, selectedLocationName } = useLocation()
-  const canView = isSuperAdmin || roles.some((r) => REPORT_ROLES.includes(r))
+  const canView = useResourceAccess(RESOURCE.REPORTS).canView
 
   const { data: list, isLoading: listLoading } = useReportsQuery(selectedLocationId, canView)
   const info = list?.reports.find((r) => r.key === reportKey)
@@ -123,7 +122,9 @@ export default function ReportPreviewPage() {
       <div className="flex h-[70vh] flex-col items-center justify-center p-6 text-center">
         <ShieldAlert className="mb-4 h-12 w-12 text-rose-500" />
         <h2 className="mb-1 text-xl font-bold text-gray-900">Access Denied</h2>
-        <p className="max-w-md text-sm text-gray-500">Only a Super Admin or Admin can view and download reports.</p>
+        <p className="max-w-md text-sm text-gray-500">
+          You don&apos;t have access to reports for this property. Ask a Super Admin to give you Reports access.
+        </p>
       </div>
     )
   }
