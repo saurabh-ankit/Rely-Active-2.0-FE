@@ -112,7 +112,7 @@ const MedicationColumn: React.FC<MedicationColumnProps> = ({
               today={today}
               administrations={administrations}
               canUpdate={canUpdate}
-              pause={pausedService(kind, med.id)}
+              pauses={pausedService.allOf(kind, med.id)}
               stopped={wasStopped(med)}
               onEdit={() => onEdit(med)}
               onDelete={() => onDelete(med)}

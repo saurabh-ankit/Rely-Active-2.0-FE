@@ -10,7 +10,7 @@ import {
   Utensils,
   type LucideIcon,
 } from 'lucide-react'
-import type { PausableServiceItem, PausableServiceType } from '@/lib/types/servicePause'
+import type { PausableServiceItem, PausableServiceType, PauseServicesPayload } from '@/lib/types/servicePause'
 
 export const SERVICE_GROUPS: Array<{
   type: PausableServiceType
@@ -64,5 +64,31 @@ export const GROUP_META = Object.fromEntries(SERVICE_GROUPS.map((g) => [g.type, 
   (typeof SERVICE_GROUPS)[number]
 >
 
-export const itemKey = (item: Pick<PausableServiceItem, 'serviceType' | 'sourceId'>) =>
-  `${item.serviceType}:${item.sourceId}`
+export const itemKey = (item: Pick<PausableServiceItem, 'serviceType' | 'sourceId' | 'timeOfDay'>) =>
+  `${item.serviceType}:${item.sourceId}${item.timeOfDay ? `:${item.timeOfDay}` : ''}`
+
+type Pickable = Pick<PausableServiceItem, 'serviceType' | 'sourceId' | 'timeOfDay' | 'timings'>
+
+/** What is ticked for an item: one key per time of day for a medicine, otherwise just the item. */
+export const selectionKeys = (item: Pickable): string[] =>
+  item.timings?.length ? item.timings.map((t) => `${itemKey(item)}:${t.timeOfDay}`) : [itemKey(item)]
+
+export const allSelectionKeys = (items: Pickable[]): string[] => items.flatMap(selectionKeys)
+
+/** The request items for what is ticked; a medicine names the times of day that were ticked. */
+export const toPauseItems = (items: PausableServiceItem[], selected: Set<string>): PauseServicesPayload['items'] =>
+  items.flatMap((item) => {
+    const ticked = selectionKeys(item).filter((key) => selected.has(key))
+    if (ticked.length === 0) return []
+    if (!item.timings?.length) return [{ serviceType: item.serviceType, sourceId: item.sourceId }]
+    return [
+      {
+        serviceType: item.serviceType,
+        sourceId: item.sourceId,
+        timeOfDays: item.timings.filter((t) => selected.has(`${itemKey(item)}:${t.timeOfDay}`)).map((t) => t.timeOfDay),
+      },
+    ]
+  })
+
+export const selectedItemCount = (items: Pickable[], selected: Set<string>): number =>
+  items.filter((item) => selectionKeys(item).some((key) => selected.has(key))).length
