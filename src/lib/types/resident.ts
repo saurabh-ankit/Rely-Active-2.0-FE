@@ -1,6 +1,7 @@
 import type { MedicationMealTiming, MedicationRoute } from '@/lib/constants/medication'
 
 export type ResidentType = 'OWNER' | 'TENANT'
+export type TenureType = 'RTL' | 'RENTAL' | 'SHORT_STAY'
 export type OwnershipType = 'PRIMARY' | 'CO_OWNER' | 'DEPENDENT'
 export type ResidentStatus = 'PENDING' | 'ACTIVE' | 'INACTIVE' | 'MOVED_OUT'
 
@@ -62,6 +63,7 @@ export interface ResidentItem {
   locId: string
   companyId?: string | null
   residentType: ResidentType
+  tenureType?: TenureType | null
   ownershipType?: OwnershipType | null
   isResiding: boolean
   /** Set when a hospitalization note is submitted; cleared when the resident returns. */
@@ -84,6 +86,7 @@ export interface ResidentItem {
   photoUrl?: string | null
   moveInDate?: string | null
   moveOutDate?: string | null
+  contractEndDate?: string | null
   /** Day they moved into their current flat (the original move-in if they never changed flats). */
   currentFlatMovedIn?: string | null
   /** Flats lived in, oldest first; the last is the current flat. */
@@ -622,6 +625,8 @@ export interface CreateResidentPayload {
   locId: string
   companyId?: string
   residentType: ResidentType
+  tenureType?: TenureType | null
+  contractEndDate?: string | null
   ownershipType?: OwnershipType
   isResiding?: boolean
   firstName: string

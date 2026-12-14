@@ -440,6 +440,16 @@ export const ResidentDetailsScreen: React.FC<ResidentDetailsScreenProps> = ({ is
                   {resident.residentType === 'OWNER' ? 'Owner' : 'Tenant'}
                 </span>
 
+                {resident.tenureType && (
+                  <span className="rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-700">
+                    {resident.tenureType === 'RTL'
+                      ? 'Right To Live (RTL)'
+                      : resident.tenureType === 'SHORT_STAY'
+                        ? 'Short Stay'
+                        : 'Rental'}
+                  </span>
+                )}
+
                 {/* Residing / Off-site */}
                 <span
                   className={cn(

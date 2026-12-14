@@ -308,6 +308,8 @@ const residentFormSchema = z.object({
   locId: z.string().min(1, 'Property Location is required'),
   companyId: z.string().optional(),
   residentType: z.enum(['OWNER', 'TENANT']),
+  tenureType: z.enum(['RTL', 'RENTAL', 'SHORT_STAY']).optional().nullable(),
+  contractEndDate: z.string().optional().nullable(),
   ownershipType: z.enum(['PRIMARY', 'CO_OWNER', 'DEPENDENT']).optional(),
   isResiding: z.boolean(),
   firstName: z
@@ -531,6 +533,7 @@ export const OnboardResidentScreen: React.FC<OnboardResidentScreenProps> = ({
   })
 
   const watchedResidentType = useWatch({ control, name: 'residentType' })
+  const watchedTenureType = useWatch({ control, name: 'tenureType' })
   const watchedIsResiding = useWatch({ control, name: 'isResiding' })
   const watchedPhotoUrl = useWatch({ control, name: 'photoUrl' })
   const watchedFamilyMembers = useWatch({ control, name: 'familyMembers' })
@@ -1307,9 +1310,9 @@ export const OnboardResidentScreen: React.FC<OnboardResidentScreenProps> = ({
   }
 
   // Filter available units based on Resident Type
-  // For Tenants: Only show units that have an already registered Off-site Owner (isResiding === false)
+  // For Tenants (except SHORT_STAY): Only show units that have an already registered Off-site Owner (isResiding === false)
   const availableUnits = units.filter((u) => {
-    if (watchedResidentType === 'TENANT') {
+    if (watchedResidentType === 'TENANT' && watchedTenureType !== 'SHORT_STAY') {
       const hasOffsiteOwner = existingResidents.some(
         (r) => r.unitId === u.id && r.residentType === 'OWNER' && !r.isResiding,
       )
@@ -1351,14 +1354,16 @@ export const OnboardResidentScreen: React.FC<OnboardResidentScreenProps> = ({
     }
   }
 
-  const handleResidentTypeChange = (newType: ResidentType) => {
+  const handleResidentTypeChange = (newType: ResidentType, nextTenure?: 'RTL' | 'RENTAL' | 'SHORT_STAY') => {
     setValue('residentType', newType, { shouldValidate: true })
+    const resolvedTenure = nextTenure ?? (newType === 'OWNER' ? 'RTL' : 'RENTAL')
+    setValue('tenureType', resolvedTenure)
     if (newType === 'TENANT') {
       setValue('isResiding', true)
     }
 
     const newAvailableUnits = units.filter((u) => {
-      if (newType === 'TENANT') {
+      if (newType === 'TENANT' && resolvedTenure !== 'SHORT_STAY') {
         return existingResidents.some((r) => r.unitId === u.id && r.residentType === 'OWNER' && !r.isResiding)
       }
       return true
@@ -1491,6 +1496,44 @@ export const OnboardResidentScreen: React.FC<OnboardResidentScreenProps> = ({
                   <p className="mt-1 text-xs font-semibold text-red-500">{errors.residentType.message}</p>
                 )}
               </div>
+
+              <div>
+                <p className="mb-2 text-xs font-semibold text-gray-700">Tenure type</p>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  <ChoiceCard
+                    selected={(watchedTenureType ?? (watchedResidentType === 'OWNER' ? 'RTL' : 'RENTAL')) === 'RTL'}
+                    title="Right To Live (RTL)"
+                    hint="Until cancellation or demise"
+                    onSelect={() => handleResidentTypeChange('OWNER', 'RTL')}
+                  />
+                  <ChoiceCard
+                    selected={(watchedTenureType ?? (watchedResidentType === 'OWNER' ? 'RTL' : 'RENTAL')) === 'RENTAL'}
+                    title="Rental"
+                    hint="11-month renewable contract"
+                    onSelect={() => handleResidentTypeChange('TENANT', 'RENTAL')}
+                  />
+                  <ChoiceCard
+                    selected={watchedTenureType === 'SHORT_STAY'}
+                    title="Short Stay"
+                    hint="1 day to 3 months (Guest / Trial)"
+                    onSelect={() => handleResidentTypeChange('TENANT', 'SHORT_STAY')}
+                  />
+                </div>
+              </div>
+
+              {(watchedTenureType === 'RENTAL' || watchedTenureType === 'SHORT_STAY') && (
+                <div>
+                  <label htmlFor="contractEndDate" className="mb-1 block text-xs font-semibold text-gray-700">
+                    Contract / Stay End Date
+                  </label>
+                  <input
+                    id="contractEndDate"
+                    type="date"
+                    {...register('contractEndDate')}
+                    className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900 focus:border-primary focus:outline-none sm:max-w-xs"
+                  />
+                </div>
+              )}
 
               {watchedResidentType !== 'TENANT' && (
                 <div>

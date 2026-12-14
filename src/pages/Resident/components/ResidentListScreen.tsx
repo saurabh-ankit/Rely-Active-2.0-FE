@@ -60,7 +60,11 @@ type FamilyMember = NonNullable<ResidentItem['familyMembers']>[number]
 const personName = (p: { firstName: string; lastName?: string | null }) => `${p.firstName} ${p.lastName || ''}`.trim()
 /** Family members live in the flat unless explicitly marked otherwise. */
 const fmResides = (fm: FamilyMember) => fm.isResiding !== false
-const typeLabel = (r: ResidentItem) => (r.residentType === 'TENANT' ? 'Tenant' : 'Owner')
+const TENURE_LABEL: Record<string, string> = { RTL: 'RTL', RENTAL: 'Rental', SHORT_STAY: 'Short Stay' }
+const typeLabel = (r: ResidentItem) => {
+  const base = r.residentType === 'TENANT' ? 'Tenant' : 'Owner'
+  return r.tenureType && TENURE_LABEL[r.tenureType] ? `${base} · ${TENURE_LABEL[r.tenureType]}` : base
+}
 
 const ResidingBadge = () => (
   <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700">
