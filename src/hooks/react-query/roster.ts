@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import {
+  getEmployeeBusyElsewhereAPI,
   getEmployeeCareTeamAPI,
   updateEmployeeCareTeamAPI,
   bulkCreateEmployeeShiftsAPI,
@@ -479,5 +480,15 @@ export const useUpdateEmployeeCareTeam = (employeeId?: string) => {
     onError: (error: ApiError) => {
       toast.error(error?.response?.data?.message || error.message || 'Failed to update assigned residents')
     },
+  })
+}
+
+/** Next 30 days (server default) of an employee's duty at other properties, times only. */
+export const useEmployeeBusyElsewhere = (employeeId?: string) => {
+  const locationId = useLocationId()
+  return useQuery({
+    queryKey: ['employee-busy-elsewhere', locationId, employeeId] as const,
+    queryFn: () => getEmployeeBusyElsewhereAPI(locationId!, employeeId!),
+    enabled: !!locationId && !!employeeId,
   })
 }

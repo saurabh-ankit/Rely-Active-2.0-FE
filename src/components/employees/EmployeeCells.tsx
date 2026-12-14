@@ -20,6 +20,13 @@ export interface EmployeeRole {
  * so all three are merged and de-duplicated by name.
  */
 const getEmployeeRoles = (user: UserItem): EmployeeRole[] => {
+  // The API's grouped roles: named Other roles show their own name ("Driver").
+  if (user.roles?.length) {
+    const seen = new Set<string>()
+    return user.roles
+      .map((r) => ({ name: r.label || r.roleCode || '', code: (r.roleCode || '').toUpperCase() }))
+      .filter((r) => r.name && !seen.has(r.name.toLowerCase()) && seen.add(r.name.toLowerCase()))
+  }
   const byName = new Map<string, EmployeeRole>()
   const add = (role?: NamedRole | null, fallback?: Record<string, unknown>) => {
     const name = (role?.name || role?.code || (fallback?.name as string) || (fallback?.code as string) || '').trim()
@@ -30,11 +37,8 @@ const getEmployeeRoles = (user: UserItem): EmployeeRole[] => {
   add((user as unknown as { role?: NamedRole }).role)
   user.userRoles?.forEach((ur) => add(ur.role, ur as unknown as Record<string, unknown>))
   user.userLocations?.forEach((ul) => add((ul as { role?: NamedRole }).role, ul as unknown as Record<string, unknown>))
-  if (user.isCrmUser) {
-    const crmLabel = user.crmRole ? `CRM User (${user.crmRole})` : 'CRM User'
-    if (!byName.has('crm user') && !byName.has(crmLabel.toLowerCase())) {
-      byName.set('crm_user_tag', { name: crmLabel, code: 'CRM_USER' })
-    }
+  if (user.isCrmUser && !byName.has('crm user')) {
+    byName.set('crm_user_tag', { name: 'CRM User', code: 'CRM_USER' })
   }
   return Array.from(byName.values())
 }
@@ -46,7 +50,7 @@ const ROLE_STYLES: Record<string, string> = {
   EMPLOYEE: 'border-sky-200 bg-sky-50 text-sky-700',
   DOCTOR: 'border-teal-200 bg-teal-50 text-teal-700',
   NURSE: 'border-pink-200 bg-pink-50 text-pink-700',
-  CARETAKER: 'border-violet-200 bg-violet-50 text-violet-700',
+  CAREGIVER: 'border-violet-200 bg-violet-50 text-violet-700',
   VENDOR: 'border-orange-200 bg-orange-50 text-orange-700',
   CRM_USER: 'border-emerald-200 bg-emerald-50 text-emerald-700',
 }
@@ -58,7 +62,7 @@ const ROLE_DOTS: Record<string, string> = {
   EMPLOYEE: 'bg-sky-500',
   DOCTOR: 'bg-teal-500',
   NURSE: 'bg-pink-500',
-  CARETAKER: 'bg-violet-500',
+  CAREGIVER: 'bg-violet-500',
   VENDOR: 'bg-orange-500',
   CRM_USER: 'bg-emerald-500',
 }
@@ -98,6 +102,39 @@ export const RoleBadges = ({ user }: { user: UserItem }) => {
             <span className={cn('h-1.5 w-1.5 rounded-full', dot)} />
             {role.name}
           </span>
+        )
+      })}
+    </div>
+  )
+}
+
+/**
+ * One row per role, the same height in the Department, Role and Properties columns, so a
+ * person's roles line up across the columns (row 2 is the same role in each).
+ */
+export const ROLE_ROW_CLASS = 'flex h-10 min-w-0 items-center'
+export const ROLE_ROWS_CLASS = 'flex flex-col gap-1.5'
+
+/** Someone with several roles: their role badges, one per row (see ROLE_ROW_CLASS). */
+export const RoleDepartmentList = ({ user }: { user: UserItem }) => {
+  const roles = user.roles || []
+  if (roles.length <= 1) return <RoleBadges user={user} />
+  return (
+    <div className={ROLE_ROWS_CLASS}>
+      {roles.map((r) => {
+        const [chip, dot] = roleStyle({ name: r.label, code: (r.roleCode || '').toUpperCase() })
+        return (
+          <div key={r.departmentId || r.label} className={ROLE_ROW_CLASS}>
+            <span
+              className={cn(
+                'inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-semibold',
+                chip,
+              )}
+            >
+              <span className={cn('h-1.5 w-1.5 rounded-full', dot)} />
+              {r.label}
+            </span>
+          </div>
         )
       })}
     </div>
@@ -166,14 +203,17 @@ export const EmployeeContact = ({ user }: { user: UserItem }) => {
 
 export const DepartmentCell = ({
   pairs,
+  rows = false,
 }: {
   pairs: Array<{ deptName?: string | undefined; catName?: string | undefined }>
+  /** One fixed-height row per role, lined up with the Role column (several roles). */
+  rows?: boolean
 }) => {
   if (pairs.length === 0) return <span className="text-xs text-gray-400">—</span>
   return (
-    <div className="space-y-1.5">
+    <div className={rows ? ROLE_ROWS_CLASS : 'space-y-1.5'}>
       {pairs.map((p, i) => (
-        <div key={i}>
+        <div key={i} className={rows ? cn(ROLE_ROW_CLASS, 'flex-col items-start justify-center') : undefined}>
           {p.deptName && <p className="text-xs font-semibold text-gray-900 dark:text-white">{p.deptName}</p>}
           {p.catName && <p className="text-[11px] text-gray-500">{p.catName}</p>}
         </div>

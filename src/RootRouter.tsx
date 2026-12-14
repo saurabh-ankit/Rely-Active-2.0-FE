@@ -1,5 +1,5 @@
 import { lazy } from 'react'
-import { Navigate, Route, Routes } from 'react-router-dom'
+import { Navigate, Route, Routes, useParams } from 'react-router-dom'
 import Layout from '@/layouts/Layout'
 import LoginPage from '@/pages/Login'
 import { ProtectedRoute } from '@/components/common/ProtectedRoute'
@@ -15,6 +15,12 @@ const PropertyPage = lazy(() => import('@/pages/Property'))
 const CreatePropertyPage = lazy(() => import('@/pages/Property/CreatePropertyPage'))
 const PropertyDetailsPage = lazy(() => import('@/pages/Property/PropertyDetailsPage'))
 const ResidentPage = lazy(() => import('@/pages/Resident'))
+const HospitalizationReturnPage = lazy(
+  () => import('@/pages/Resident/components/hospitalization/HospitalizationReturnPage'),
+)
+const HospitalizationNotePage = lazy(
+  () => import('@/pages/Resident/components/hospitalization/HospitalizationNotePage'),
+)
 const ResidentBillingPage = lazy(() => import('@/pages/Resident').then((m) => ({ default: m.ResidentBillingPage })))
 const SectionPage = lazy(() => import('@/pages/SectionPage'))
 const SetupPage = lazy(() => import('@/pages/Setup'))
@@ -34,6 +40,12 @@ const SettingsPage = lazy(() => import('@/pages/Settings'))
 const MedicalPage = lazy(() => import('@/pages/Medical'))
 const AppointmentBookingsPage = lazy(() => import('@/pages/Medical/components/appointments/AppointmentBookings'))
 const AmenitiesPage = lazy(() => import('@/pages/Amenities'))
+const AmenityPage = lazy(() => import('@/pages/Amenities/AmenityPage'))
+/** Old one-amenity history link → the amenity page's history tab. */
+const AmenityHistoryRedirect = () => {
+  const { amenityId } = useParams<{ amenityId: string }>()
+  return <Navigate to={`/admin/amenities/${amenityId}?tab=history`} replace />
+}
 const InventoryPage = lazy(() => import('@/pages/Inventory'))
 const FeedbackPage = lazy(() => import('@/pages/Feedback'))
 const AdvertisementsPage = lazy(() => import('@/pages/Feedback/AdvertisementsPage'))
@@ -324,6 +336,22 @@ export default function RootRouter() {
           }
         />
         <Route
+          path="admin/residents/details/:id/hospitalization-note"
+          element={
+            <ProtectedRoute resourceKey="RESIDENT.MEDICAL" action="update">
+              <HospitalizationNotePage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="admin/residents/details/:id/hospitalization-return"
+          element={
+            <ProtectedRoute resourceKey="RESIDENT.MEDICAL" action="update">
+              <HospitalizationReturnPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
           path="admin/residents/details/:id/member/:memberId"
           element={
             <ProtectedRoute resourceKey="RESIDENT" action="view">
@@ -371,6 +399,23 @@ export default function RootRouter() {
             </ProtectedRoute>
           }
         />
+        <Route
+          path="admin/amenities/bookings"
+          element={
+            <ProtectedRoute>
+              <AmenityPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="admin/amenities/:amenityId"
+          element={
+            <ProtectedRoute>
+              <AmenityPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route path="admin/amenities/:amenityId/bookings" element={<AmenityHistoryRedirect />} />
         <Route
           path="admin/employees"
           element={

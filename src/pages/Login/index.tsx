@@ -11,7 +11,7 @@ import { getCompaniesAPI } from '@/lib/services/companyService'
 import { clearLocationFetchCache } from '@/hooks/useLocation'
 import { clearAppSession } from '@/lib/utils/session'
 import { decrypt, encrypt } from '@/utils/encrypt'
-import { getCrmFrontendUrl } from '@/utils/crmUrl'
+import type { PlatformAccessData } from '@/lib/types'
 import { notifyError, notifySuccess } from '@/utils/toast'
 
 import { getDepartmentManagerType, getDepartmentManagerDefaultRoute } from '@/utils/departmentManager'
@@ -32,6 +32,25 @@ export default function LoginPage() {
   const [shakeScope, animateShake] = useAnimate<HTMLDivElement>()
   const reduceMotion = useReducedMotion()
   const processedTokenRef = useRef<string | null>(null)
+
+  /**
+   * CRM users never get an Active session: send them to Rely CRM with their encrypted sign-in.
+   * Returns false (with an error shown) when CRM can't be opened, so the caller stops.
+   */
+  const redirectToCrm = async (access: PlatformAccessData | undefined, email: string, secret: string) => {
+    clearAppSession({ redirectToLogin: false })
+    const crmLoginUrl = access?.crmRedirectUrl || null
+    if (!crmLoginUrl) {
+      const msg = 'This account uses Rely CRM, which is not available right now. Please try again later.'
+      setErrorMsg(msg)
+      notifyError('Rely CRM unavailable', msg)
+      return false
+    }
+    const encrypted = await encrypt(JSON.stringify({ email, password: secret }))
+    notifySuccess('Redirecting to Rely CRM...', 'Signing you into Rely CRM.')
+    window.location.href = `${crmLoginUrl}?token=${encrypted}`
+    return true
+  }
 
   const navigateIntoActive = async (loggedInUser: Parameters<typeof getDepartmentManagerType>[0]) => {
     try {
@@ -83,6 +102,12 @@ export default function LoginPage() {
           username: credentials.email,
           password: credentials.password,
         })
+        // A CRM user arriving through a switch link is sent back to Rely CRM, never into Active.
+        if (loggedInUser.platformAccess?.targetPlatform === 'CRM') {
+          const email = loggedInUser.platformAccess.crmEmail || loggedInUser.email || credentials.email
+          if (!(await redirectToCrm(loggedInUser.platformAccess, email, credentials.password))) setTokenFailed(true)
+          return
+        }
         try {
           const crmEncrypted = await encrypt(
             JSON.stringify({
@@ -140,15 +165,9 @@ export default function LoginPage() {
       const isCrmEnabled = import.meta.env.VITE_CRM_INTEGRATION_ENABLED === 'true'
       const access = user.platformAccess
 
-      if (isCrmEnabled && access?.targetPlatform === 'CRM' && access.crmRedirectUrl) {
-        const encrypted = await encrypt(
-          JSON.stringify({
-            email: user.email || trimmedUsername,
-            password: trimmedPassword,
-          }),
-        )
-        notifySuccess('Redirecting to Rely CRM...', 'Signing you into Rely CRM.')
-        window.location.href = `${getCrmFrontendUrl()}/login?token=${encrypted}`
+      // The backend decides: a CRM user always goes to Rely CRM, never into Active.
+      if (access?.targetPlatform === 'CRM') {
+        if (!(await redirectToCrm(access, user.email || trimmedUsername, trimmedPassword))) shake()
         return
       }
 

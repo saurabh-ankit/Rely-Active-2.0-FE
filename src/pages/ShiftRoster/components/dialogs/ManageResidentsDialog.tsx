@@ -22,7 +22,7 @@ interface ManageResidentsDialogProps {
   onOpenChange: (open: boolean) => void
   employeeId: string
   employeeName: string
-  role: 'NURSE' | 'DOCTOR'
+  role: 'NURSE' | 'DOCTOR' | 'CAREGIVER'
   people: EmployeeCarePerson[]
   canUpdate: boolean
 }
@@ -91,7 +91,7 @@ const ManageResidentsContent = ({
     onOpenChange(false)
   }
 
-  const roleLabel = role === 'NURSE' ? 'nurse' : 'in-house doctor'
+  const roleLabel = role === 'NURSE' ? 'nurse' : role === 'CAREGIVER' ? 'caregiver' : 'in-house doctor'
 
   return (
     <DialogContent className="flex max-h-[88vh] flex-col gap-0 p-0 sm:max-w-2xl">

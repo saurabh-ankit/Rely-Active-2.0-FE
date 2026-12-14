@@ -8,6 +8,7 @@ import {
   formatShiftDuration,
   getShiftAccent,
   resolveDisplayTimeRange,
+  shiftRoleLabel,
   statusBadgeClass,
   statusLabelForEvent,
 } from '../../utils'
@@ -31,6 +32,8 @@ const RosterShiftCard = ({
   onSelectChange,
 }: RosterShiftCardProps) => {
   const location = event.locationLabel || event.areaName
+  // Set when the shift is for one of the person's roles only (e.g. Driver).
+  const roleLabel = shiftRoleLabel(event.assignment?.userLocation)
   const timeLabel = resolveDisplayTimeRange(event.slotTimeRange, event.shiftTime)
   const duration = formatShiftDuration(event.slotTimeRange, event.shiftTime)
   const accent = getShiftAccent(event.shiftName)
@@ -89,6 +92,15 @@ const RosterShiftCard = ({
             <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
             <span className="leading-snug">{location}</span>
           </div>
+        ) : null}
+
+        {roleLabel ? (
+          <span
+            className="mt-2 inline-flex items-center rounded-full bg-[#2a517c]/10 px-2 py-0.5 text-[11px] font-semibold text-[#2a517c]"
+            title="This shift is for this role only"
+          >
+            As {roleLabel}
+          </span>
         ) : null}
 
         {event.isCoverDuty && event.originalEmployeeName ? (

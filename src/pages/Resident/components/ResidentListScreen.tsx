@@ -69,6 +69,19 @@ const ResidingBadge = () => (
   </span>
 )
 
+const OutBadge = () => (
+  <span className="inline-flex items-center gap-1.5 rounded-full border border-orange-200 bg-orange-50 px-2.5 py-1 text-xs font-semibold text-orange-700">
+    <span className="h-1.5 w-1.5 rounded-full bg-orange-500" />
+    Out
+  </span>
+)
+
+const MCCD_LABEL = {
+  DEATH_INITIATED: 'MCCD initiated',
+  DEATH_RECORDED: 'Death recorded',
+  MCCD_COMPLETED: 'MCCD completed',
+} as const
+
 interface PersonRowProps {
   name: string
   photoUrl?: string | null
@@ -77,6 +90,10 @@ interface PersonRowProps {
   phone?: string | null
   rent?: React.ReactNode
   residing?: boolean
+  /** Marked out of the property. */
+  out?: boolean
+  /** Where the MCCD process stands, if one was started. */
+  mccd?: ResidentItem['lifeRecordStatus']
   /** Off-site people: smaller, grey row. */
   muted?: boolean
   /** Off-site family member: indented under the off-site list. */
@@ -102,6 +119,8 @@ const PersonRow = ({
   phone,
   rent,
   residing,
+  out,
+  mccd,
   muted,
   nested,
   branch,
@@ -164,6 +183,11 @@ const PersonRow = ({
             >
               {chip.label}
             </span>
+            {mccd && (
+              <span className="rounded-full border border-red-200 bg-red-50 px-2.5 py-0.5 text-[11px] font-bold uppercase text-red-700">
+                {MCCD_LABEL[mccd]}
+              </span>
+            )}
           </p>
           {subline && <p className="truncate text-[13px] text-gray-500">{subline}</p>}
         </div>
@@ -171,11 +195,22 @@ const PersonRow = ({
     </div>
 
     <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pl-12 text-sm md:pl-0">
-      <span className="w-28">{residing && <ResidingBadge />}</span>
+      <span className="w-28">{out ? <OutBadge /> : residing && <ResidingBadge />}</span>
       <span className={cn('w-32', muted ? 'text-gray-500' : 'text-gray-700 dark:text-gray-300')}>{phone || '—'}</span>
       <span className="w-40">{rent}</span>
     </div>
   </div>
+)
+
+const OnboardTenantButton = ({ onClick }: { onClick: () => void }) => (
+  <button
+    type="button"
+    onClick={onClick}
+    className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-[#005390]/25 bg-[#005390]/5 px-3 text-xs font-semibold text-[#005390] transition-colors hover:border-[#005390]/50 hover:bg-[#005390]/10 active:scale-[0.98] dark:text-sky-300"
+  >
+    <UserPlus className="h-3.5 w-3.5" />
+    Onboard tenant
+  </button>
 )
 
 interface FlatCardProps {
@@ -190,6 +225,8 @@ interface FlatCardProps {
   onOpenMember: (residentId: string, familyMemberId: string) => void
   onEditHousehold: (residentId: string) => void
   onOpenBilling: (unitId: string) => void
+  /** Present when the user may onboard: opens the form with this flat and Tenant preselected. */
+  onOnboardTenant?: (unitId: string) => void
 }
 
 /**
@@ -208,6 +245,7 @@ const FlatCard = ({
   onOpenMember,
   onEditHousehold,
   onOpenBilling,
+  onOnboardTenant,
 }: FlatCardProps) => {
   const households = flat.allOccupants
   const livingCount = households.reduce(
@@ -279,6 +317,13 @@ const FlatCard = ({
     headerButtonClass,
     'border-[#005390]/25 bg-[#005390]/5 text-[#005390] hover:border-[#005390]/50 hover:bg-[#005390]/10 dark:text-sky-300',
   )
+  // A tenant can move in only where the owner lives elsewhere and nobody resides yet.
+  const canTakeTenant =
+    !!onOnboardTenant &&
+    flat.unitId !== 'UNASSIGNED' &&
+    households.some((h) => h.residentType === 'OWNER' && !h.isResiding) &&
+    !households.some((h) => h.isResiding)
+
   // Billing is per flat; only flats someone lives in have invoices.
   const showBilling = canViewBilling && livingCount > 0 && flat.unitId !== 'UNASSIGNED'
 
@@ -377,6 +422,8 @@ const FlatCard = ({
                   phone={head.phone}
                   rent={rentCell(head)}
                   residing
+                  out={head.isOut}
+                  mccd={head.lifeRecordStatus}
                   hasBranches={family.length > 0}
                   onOpen={!canView ? undefined : () => onOpenResident(head.id)}
                 />
@@ -395,6 +442,8 @@ const FlatCard = ({
                   subline={fm.email}
                   phone={fm.phone}
                   residing
+                  out={fm.isOut}
+                  mccd={fm.lifeRecordStatus}
                   branch={head.isResiding ? (i === family.length - 1 ? 'last' : 'mid') : undefined}
                   nested={!head.isResiding}
                   onOpen={!canView ? undefined : () => (fm.id ? onOpenMember(head.id, fm.id) : onOpenResident(head.id))}
@@ -408,18 +457,21 @@ const FlatCard = ({
       {/* Off-site people: one small line, expandable */}
       {offsite.length > 0 && (
         <div className={cn(residingBlocks.length > 0 && 'border-t border-gray-100 dark:border-gray-800')}>
-          <button
-            type="button"
-            onClick={onToggleOffsite}
-            aria-expanded={offsiteOpen}
-            className="flex w-full cursor-pointer items-center gap-1.5 px-4 py-2.5 text-left text-xs text-gray-500 transition-colors hover:text-gray-700 dark:hover:text-gray-300"
-          >
-            <ChevronRight className={cn('h-3.5 w-3.5 shrink-0 transition-transform', offsiteOpen && 'rotate-90')} />
-            <span className="shrink-0 font-semibold">+{offsite.length} off-site</span>
-            {!offsiteOpen && (
-              <span className="truncate">· {offsite.map((p) => `${p.name} (${p.chip})`).join(', ')}</span>
-            )}
-          </button>
+          <div className="flex items-center gap-2 pr-4">
+            <button
+              type="button"
+              onClick={onToggleOffsite}
+              aria-expanded={offsiteOpen}
+              className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 px-4 py-2.5 text-left text-xs text-gray-500 transition-colors hover:text-gray-700 dark:hover:text-gray-300"
+            >
+              <ChevronRight className={cn('h-3.5 w-3.5 shrink-0 transition-transform', offsiteOpen && 'rotate-90')} />
+              <span className="shrink-0 font-semibold">+{offsite.length} off-site</span>
+              {!offsiteOpen && (
+                <span className="truncate">· {offsite.map((p) => `${p.name} (${p.chip})`).join(', ')}</span>
+              )}
+            </button>
+            {canTakeTenant && <OnboardTenantButton onClick={() => onOnboardTenant(flat.unitId)} />}
+          </div>
           {offsiteOpen && (
             <ul className="divide-y divide-gray-50 bg-gray-50/40 pb-1 dark:divide-gray-800/60 dark:bg-slate-800/20">
               {offsite.map((p) => (
@@ -780,6 +832,11 @@ export const ResidentListScreen: React.FC<ResidentListScreenProps> = ({ isGlobal
                 onOpenMember={(residentId, memberId) => navigate(`${residentPath(residentId)}/member/${memberId}`)}
                 onEditHousehold={goToEditHousehold}
                 onOpenBilling={(unitId) => navigate(`/admin/billing-management/invoice/${unitId}?tab=invoices`)}
+                onOnboardTenant={
+                  !isGlobalMode && canCreateResident
+                    ? (unitId) => navigate(`/admin/residents/create?unitId=${unitId}&type=TENANT`)
+                    : undefined
+                }
               />
             ))
           )}

@@ -11,7 +11,9 @@ import {
   EmployeeIdentity,
   EmployeeStatus,
   JoinedDate,
-  RoleBadges,
+  RoleDepartmentList,
+  ROLE_ROW_CLASS,
+  ROLE_ROWS_CLASS,
 } from '@/components/employees/EmployeeCells'
 import { DataTable } from '@/components/ui/data-table'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -24,6 +26,7 @@ import {
   Key,
   Lock,
   Mail,
+  MapPin,
   MoreVertical,
   Pencil,
   Phone,
@@ -40,6 +43,8 @@ import { usePropertiesQuery } from '@/hooks/react-query/property'
 import { useDepartmentsQuery, useRolesQuery } from '@/hooks/react-query/rbac'
 import {
   useCreateUserMutation,
+  useCrmJobCategoryName,
+  useCrmReportingManagerName,
   useCrmUserOptionsQuery,
   useUpdateUserMutation,
   useUpdateUserPropertiesMutation,
@@ -48,7 +53,7 @@ import {
 } from '@/hooks/react-query/user'
 import { useLocationStore } from '@/lib/stores/locationStore'
 import { useAuth } from '@/hooks/useAuth'
-import type { RoleItem, UserItem } from '@/lib/types'
+import type { RoleItem, UserItem, UserRoleSummary } from '@/lib/types'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -56,8 +61,82 @@ import { notifyError, notifySuccess } from '@/utils/toast'
 import { getSpecializationsAPI, type Specialization } from '@/lib/services/specializationService'
 import { RoleModuleManagement } from './RoleModuleManagement'
 import { Checkbox } from '@/components/ui/checkbox'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { WEEK_DAYS } from '@/pages/ShiftRoster/utils'
 import type { WeekDay } from '@/lib/types/roster'
+import { AdditionalRolesSection } from './AdditionalRolesSection'
+import { RolePropertyPicker } from './RolePropertyPicker'
+import { ManageLocationsDialog } from './ManageLocationsDialog'
+import {
+  extraRoleChoicesFor,
+  extrasFitRole,
+  newExtraRoleDraft,
+  validateExtraRoles,
+  type ExtraRoleCode,
+  type ExtraRoleDraft,
+} from './additionalRoles'
+
+const MAX_VISIBLE_PROPS = 3
+
+const PropertyChip = ({ name }: { name: string }) => (
+  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+    <Building2 className="w-3 h-3" />
+    {name}
+  </span>
+)
+
+/** First few properties as chips, the rest behind "+N more". */
+const PropertyChipList = ({
+  names,
+  title,
+  max = MAX_VISIBLE_PROPS,
+}: {
+  names: string[]
+  title: string
+  max?: number
+}) => (
+  <>
+    {names.slice(0, max).map((pName) => (
+      <PropertyChip key={pName} name={pName} />
+    ))}
+    {names.length > max && (
+      <Popover>
+        <PopoverTrigger
+          render={
+            <button
+              type="button"
+              onClick={(e) => e.stopPropagation()}
+              className="inline-flex cursor-pointer items-center rounded-full border border-gray-200 bg-gray-50 px-2 py-0.5 text-[10px] font-semibold text-gray-600 hover:bg-gray-100"
+            />
+          }
+        >
+          +{names.length - max} more
+        </PopoverTrigger>
+        <PopoverContent align="start" className="w-64 p-3" onClick={(e) => e.stopPropagation()}>
+          <p className="mb-2 text-xs font-semibold text-gray-700">
+            {title} ({names.length})
+          </p>
+          <div className="flex flex-wrap gap-1">
+            {names.map((pName) => (
+              <PropertyChip key={pName} name={pName} />
+            ))}
+          </div>
+        </PopoverContent>
+      </Popover>
+    )}
+  </>
+)
+
+/** Holds the Super Admin role (every property). */
+const isSuperAdminUser = (u: UserItem) => {
+  const roleObj = (u as unknown as Record<string, unknown>).role as { code?: string } | undefined
+  return (
+    !!u.isSuperAdmin ||
+    roleObj?.code === 'SUPER_ADMIN' ||
+    !!u.userLocations?.some((ul) => ul.role?.code === 'SUPER_ADMIN') ||
+    !!u.userRoles?.some((ur) => ur.role?.code === 'SUPER_ADMIN')
+  )
+}
 
 const ROLE_HIERARCHY_ORDER: Record<string, number> = {
   SUPER_ADMIN: 1,
@@ -66,7 +145,7 @@ const ROLE_HIERARCHY_ORDER: Record<string, number> = {
   DOCTOR: 4,
   NURSE: 5,
   EMPLOYEE: 6,
-  CARETAKER: 7,
+  CAREGIVER: 7,
   VENDOR: 8,
 }
 
@@ -241,15 +320,26 @@ const userFormSchema = z
         message: 'Address cannot exceed 500 characters',
       }),
     selectedRoleCode: z.string().min(1, 'Role is required'),
+    /** Name of an Other role (e.g. Driver). */
+    selectedRoleName: z.string().max(100, 'Role name cannot exceed 100 characters').optional(),
     selectedDepartmentId: z.string().optional(),
     selectedJobCategoryId: z.string().optional(),
     selectedManagerId: z.string().optional(),
-    crmReportingToId: z.string().optional(),
+    crmReportingToEmail: z.string().optional(),
     consultantFee: z.string().optional(),
     weekOffDays: z.array(z.enum(WEEK_DAYS as unknown as [WeekDay, ...WeekDay[]])).optional(),
   })
   .superRefine((data, ctx) => {
-    const isSpecialRole = ['SUPER_ADMIN', 'ADMIN'].includes((data.selectedRoleCode || '').toUpperCase())
+    const roleCode = (data.selectedRoleCode || '').toUpperCase()
+    const isSpecialRole = ['SUPER_ADMIN', 'ADMIN'].includes(roleCode)
+    const isOther = roleCode === 'OTHER'
+    if (isOther && !data.selectedRoleName?.trim()) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Enter a name for this role (e.g. Driver)',
+        path: ['selectedRoleName'],
+      })
+    }
     if (!isSpecialRole) {
       if (!data.selectedDepartmentId || !data.selectedDepartmentId.trim()) {
         ctx.addIssue({
@@ -258,7 +348,8 @@ const userFormSchema = z
           path: ['selectedDepartmentId'],
         })
       }
-      if (!data.selectedJobCategoryId || !data.selectedJobCategoryId.trim()) {
+      // Other roles may have no matching job category ("Driver" in Concierge).
+      if (!isOther && (!data.selectedJobCategoryId || !data.selectedJobCategoryId.trim())) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           message: 'Job category is required',
@@ -295,6 +386,8 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
     isLocationScoped ? selectedLocationId : null,
     canManageSuperAdmins,
   )
+  const crmJobCategoryName = useCrmJobCategoryName(users)
+  const crmReportingManagerName = useCrmReportingManagerName(users)
   const { data: fetchedUser, isLoading: isLoadingUser } = useUserByIdQuery(paramId)
   const isEditingSeededSuperAdmin =
     !!paramId && (fetchedUser?.isSeededSuperAdmin || fetchedUser?.username === 'superadmin')
@@ -315,18 +408,30 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
   // Edit user state
   const [editingUserId, setEditingUserId] = useState<string | null>(paramId || null)
   const [loadedUserId, setLoadedUserId] = useState<string | null>(null)
-  const [initialUserRoleCode, setInitialUserRoleCode] = useState<string>('')
-  const [initialUserDepartmentId, setInitialUserDepartmentId] = useState<string>('')
   const [selectedPropertyIds, setSelectedPropertyIds] = useState<Set<string>>(new Set())
+  /** Roles on top of the one chosen in the form (Operational Staff / named Other roles only). */
+  const [extraRoles, setExtraRoles] = useState<ExtraRoleDraft[]>([])
+  const [extraRoleErrors, setExtraRoleErrors] = useState<Record<string, string>>({})
+  /** Editing: the department the main role had when loaded (lets the server keep its rows). */
+  const [primaryOriginalDeptId, setPrimaryOriginalDeptId] = useState<string | null | undefined>(undefined)
+  /** Location screens: roles not shown in the form (held at other properties); saved unchanged. */
+  const [keptRoles, setKeptRoles] = useState<UserRoleSummary[]>([])
+  /** The extra roles as loaded, to tell which ones were removed on this screen. */
+  const [loadedExtras, setLoadedExtras] = useState<ExtraRoleDraft[]>([])
+  /** Editing: each property's current "reports to" admin, kept as-is on save. */
+  const [existingReporting, setExistingReporting] = useState<Record<string, string | null>>({})
+  /** Employee whose per-role properties are open in "Manage Locations". */
+  const [manageLocationsUser, setManageLocationsUser] = useState<UserItem | null>(null)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [propertySelectionError, setPropertySelectionError] = useState<string | null>(null)
   const [selectedDepartmentFilter, setSelectedDepartmentFilter] = useState('ALL')
   const [selectedJobCategoryFilter, setSelectedJobCategoryFilter] = useState('ALL')
   const [selectedRoleFilter, setSelectedRoleFilter] = useState('ALL')
   const [selectedStatusFilter, setSelectedStatusFilter] = useState('ALL')
+  const [selectedLocationFilter, setSelectedLocationFilter] = useState('ALL')
   const [selectedUserTypeTab, setSelectedUserTypeTab] = useState<'ALL' | 'ACTIVE_STAFF' | 'CRM_USERS'>('ALL')
-  const [dateOfBirthInputKey, setDateOfBirthInputKey] = useState(0)
   const [credentialsUnlocked, setCredentialsUnlocked] = useState(false)
+  const [dateOfBirthInputKey, setDateOfBirthInputKey] = useState(0)
 
   // React Hook Form + Zod
   const {
@@ -358,10 +463,11 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
       experience: '',
       address: '',
       selectedRoleCode: 'EMPLOYEE',
+      selectedRoleName: '',
       selectedDepartmentId: '',
       selectedJobCategoryId: '',
       selectedManagerId: '',
-      crmReportingToId: '',
+      crmReportingToEmail: '',
       consultantFee: '',
       weekOffDays: [],
     },
@@ -382,12 +488,17 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
   const roleUpper = (selectedRoleCode || '').toUpperCase()
   const isAdminRole = ['SUPER_ADMIN', 'ADMIN'].includes(roleUpper)
   const isSuperAdminRole = roleUpper === 'SUPER_ADMIN'
-  const isMedicalRole = ['DOCTOR', 'NURSE', 'CARETAKER'].includes(roleUpper)
+  const isMedicalRole = ['DOCTOR', 'NURSE', 'CAREGIVER'].includes(roleUpper)
   const isDoctorRole = roleUpper === 'DOCTOR'
-  const isNurseOrCaretakerRole = ['NURSE', 'CARETAKER'].includes(roleUpper)
+  const isNurseOrCaregiverRole = ['NURSE', 'CAREGIVER'].includes(roleUpper)
+  const isOtherRole = roleUpper === 'OTHER'
   const isCrmRole = roleUpper === 'CRM_USER'
+  /**
+   * Operational Staff and Other roles can hold more roles, and a Doctor or Nurse can also be a
+   * Property Admin; every other role is held on its own.
+   */
+  const canHaveExtraRoles = extraRoleChoicesFor(roleUpper).length > 0
 
-  const isMultiPropertyRole = isAdminRole
   const selectedDepartmentId = useWatch({ control, name: 'selectedDepartmentId' })
   const selectedJobCategoryId = useWatch({ control, name: 'selectedJobCategoryId' })
   const weekOffDays = useWatch({ control, name: 'weekOffDays' }) || []
@@ -396,6 +507,7 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
   const medDepartment = departments.find(
     (d) => (d.code || '').toUpperCase() === 'MED' || d.name.toLowerCase() === 'medical',
   )
+
   const crmDepartment = departments.find(
     (d) => (d.code || '').toUpperCase() === 'CRM' || d.name.toLowerCase() === 'crm',
   )
@@ -416,11 +528,12 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
             d.name.toLowerCase() !== 'crm',
         )
 
-  const { data: crmOptions, isLoading: isLoadingCrmOptions } = useCrmUserOptionsQuery(
-    undefined,
-    editingUserId || paramId || undefined,
-    isCrmRole,
-  )
+  // CRM job categories + Reporting To always come live from Rely CRM (no local copy).
+  const {
+    data: crmOptions,
+    isLoading: isLoadingCrmOptions,
+    isError: isCrmOptionsError,
+  } = useCrmUserOptionsQuery(editingUserId || paramId || undefined, isCrmRole)
 
   let availableJobCategories = selectedDepartment?.jobCategories || []
   if (isDoctorRole && medDepartment) {
@@ -429,44 +542,39 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
         ['MED_INHOUSE', 'MED_VISITING'].includes((jc.code || '').toUpperCase()) ||
         ['inhouse', 'visiting'].includes(jc.name.toLowerCase()),
     )
-  } else if (isNurseOrCaretakerRole && medDepartment) {
+  } else if (isNurseOrCaregiverRole && medDepartment) {
     availableJobCategories = (medDepartment.jobCategories || []).filter(
       (jc) => (jc.code || '').toUpperCase() === 'MED_INHOUSE' || jc.name.toLowerCase().includes('inhouse'),
     )
   } else if (isCrmRole) {
-    availableJobCategories =
-      crmOptions?.jobCategories && crmOptions.jobCategories.length > 0
-        ? crmOptions.jobCategories
-        : crmDepartment?.jobCategories || []
+    // For a CRM user the job category value is the Rely CRM code, which Active stores as crmJobCategoryCode.
+    availableJobCategories = (crmOptions?.jobCategories || []).map((jc) => ({
+      id: jc.code,
+      code: jc.code,
+      name: jc.name,
+      description: jc.description ?? null,
+    }))
   }
 
   const selectedJobCategory = availableJobCategories.find((jc) => jc.id === selectedJobCategoryId)
-  const crmRoleByJobCatCode: Record<string, string> = {
-    CRM_SALES_ADMIN: 'salesadmin',
-    CRM_PRESALES: 'presales',
-    CRM_SALES_MANAGER: 'salesmanager',
-    CRM_POSTSALES: 'postsales',
-  }
   const selectedCrmJobCatOption = isCrmRole
-    ? crmOptions?.jobCategories?.find((jc) => jc.id === selectedJobCategoryId)
+    ? crmOptions?.jobCategories?.find((jc) => jc.code === selectedJobCategoryId)
     : undefined
-  const selectedCrmRole = isCrmRole
-    ? selectedCrmJobCatOption?.crmRole ||
-      crmRoleByJobCatCode[(selectedJobCategory?.code || '').toUpperCase()] ||
-      ((selectedJobCategory?.code || '').toUpperCase().startsWith('CRM_')
-        ? selectedJobCategory!.code.slice(4).toLowerCase()
-        : null)
-    : null
-  const requiresCrmReportingTo = isCrmRole
-    ? selectedCrmJobCatOption
-      ? Boolean(selectedCrmJobCatOption.requiresReportingTo)
-      : selectedCrmRole === 'presales' || selectedCrmRole === 'salesmanager'
-    : false
+  const requiresCrmReportingTo = Boolean(selectedCrmJobCatOption?.requiresReportingTo)
+  // Who this job category may report to is decided by Rely CRM (reportingManagerEmails).
+  const allowedCrmManagerEmails = new Set(selectedCrmJobCatOption?.reportingManagerEmails || [])
   const crmReportingManagers = (crmOptions?.reportingManagers || []).filter((mgr) =>
-    selectedCrmRole === 'salesmanager' ? (mgr.role || '').toLowerCase() !== 'presales' : true,
+    allowedCrmManagerEmails.has(mgr.email),
   )
   const isLoadingCrmManagers = isCrmRole && isLoadingCrmOptions
-  const selectedCrmReportingToId = useWatch({ control, name: 'crmReportingToId' })
+  const selectedCrmReportingToEmail = useWatch({ control, name: 'crmReportingToEmail' })
+  /** A Property Admin who is also a Doctor: the Doctor is one of the extra roles. */
+  const extraDoctor = extraRoles.find((r) => r.roleCode === 'DOCTOR')
+  const isVisitingCategoryId = (id: string | undefined) => {
+    const jc = medDepartment?.jobCategories?.find((c) => c.id === id)
+    return !!jc && ((jc.code || '').toUpperCase() === 'MED_VISITING' || jc.name.toLowerCase().includes('visiting'))
+  }
+  const needsDoctorDetails = isDoctorRole || !!extraDoctor
   const isVisitingJobCategory =
     isDoctorRole &&
     !!selectedJobCategory &&
@@ -479,7 +587,7 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
     if (['SUPER_ADMIN', 'ADMIN'].includes(currentRoleUpper)) {
       if (selectedDepartmentId) setValue('selectedDepartmentId', '')
       if (selectedJobCategoryId) setValue('selectedJobCategoryId', '')
-    } else if (['DOCTOR', 'NURSE', 'CARETAKER'].includes(currentRoleUpper)) {
+    } else if (['DOCTOR', 'NURSE', 'CAREGIVER'].includes(currentRoleUpper)) {
       if (medDepartment) {
         if (selectedDepartmentId !== medDepartment.id) {
           setValue('selectedDepartmentId', medDepartment.id)
@@ -500,7 +608,7 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
             setValue('selectedJobCategoryId', inhouseCat.id)
           }
         } else {
-          // Nurse or Caretaker: ONLY Inhouse
+          // Nurse or Caregiver: ONLY Inhouse
           if (inhouseCat && selectedJobCategoryId !== inhouseCat.id) {
             setValue('selectedJobCategoryId', inhouseCat.id)
           }
@@ -511,16 +619,11 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
       if (targetCrmDeptId && selectedDepartmentId !== targetCrmDeptId) {
         setValue('selectedDepartmentId', targetCrmDeptId)
       }
-      const crmJobCats =
-        crmOptions?.jobCategories && crmOptions.jobCategories.length > 0
-          ? crmOptions.jobCategories
-          : crmDepartment?.jobCategories || []
-      const validCrmJcIds = new Set(crmJobCats.map((jc) => jc.id))
-      if (crmJobCats.length > 0 && (!selectedJobCategoryId || !validCrmJcIds.has(selectedJobCategoryId))) {
-        const defaultCrmJc = crmJobCats.find((jc) => (jc.code || '').toUpperCase() === 'CRM_PRESALES') || crmJobCats[0]
-        if (defaultCrmJc) {
-          setValue('selectedJobCategoryId', defaultCrmJc.id)
-        }
+      const crmJobCats = crmOptions?.jobCategories || []
+      const validCrmCodes = new Set(crmJobCats.map((jc) => jc.code))
+      // No default: the admin picks one of the job categories Rely CRM offers.
+      if (crmJobCats.length > 0 && selectedJobCategoryId && !validCrmCodes.has(selectedJobCategoryId)) {
+        setValue('selectedJobCategoryId', '')
       }
     } else {
       if (medDepartment && selectedDepartmentId === medDepartment.id) {
@@ -544,13 +647,13 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
   ])
 
   useEffect(() => {
-    if ((!isCrmRole || (selectedJobCategory && !requiresCrmReportingTo)) && selectedCrmReportingToId) {
-      setValue('crmReportingToId', '')
+    if ((!isCrmRole || (selectedJobCategory && !requiresCrmReportingTo)) && selectedCrmReportingToEmail) {
+      setValue('crmReportingToEmail', '')
     }
-  }, [isCrmRole, selectedJobCategory, requiresCrmReportingTo, selectedCrmReportingToId, setValue])
+  }, [isCrmRole, selectedJobCategory, requiresCrmReportingTo, selectedCrmReportingToEmail, setValue])
 
   useEffect(() => {
-    if (!isDoctorRole || specializations.length > 0) return
+    if (!needsDoctorDetails || specializations.length > 0) return
     let ignore = false
     const load = async () => {
       try {
@@ -564,7 +667,7 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
     return () => {
       ignore = true
     }
-  }, [isDoctorRole, specializations.length])
+  }, [needsDoctorDetails, specializations.length])
 
   const toggleSpecialization = (id: string) => {
     setSpecializationError(null)
@@ -578,17 +681,6 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
       return next
     })
   }
-
-  useEffect(() => {
-    if (!isMultiPropertyRole && selectedPropertyIds.size > 1) {
-      const timer = setTimeout(() => {
-        const firstId = Array.from(selectedPropertyIds)[0]
-        setSelectedPropertyIds(new Set(firstId ? [firstId] : []))
-        setPropertySelectionError(null)
-      }, 0)
-      return () => clearTimeout(timer)
-    }
-  }, [isMultiPropertyRole, selectedPropertyIds])
 
   const populateFormForUser = (u: UserItem) => {
     setEditingUserId(u.id)
@@ -633,12 +725,25 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
     )
     const userLoc = (u.userLocations?.[0] || u.userRoles?.[0]) as Record<string, unknown> | undefined
     const userLocRole = userLoc?.role as { code?: string } | undefined
-    const firstRole = userLocRole?.code || 'EMPLOYEE'
+    // A CRM user holds no property locations: isCrmUser is their role.
+    const firstRole = userLocRole?.code || (u.isCrmUser ? 'CRM_USER' : 'EMPLOYEE')
     const firstDept = (userLoc?.departmentId || userLoc?.department_id || '') as string
-    const firstJobCat = (userLoc?.jobCategoryId ||
-      userLoc?.job_category_id ||
-      (userLoc?.jobCategory as { id?: string } | undefined)?.id ||
-      '') as string
+    const isCrmUserRecord = firstRole.toUpperCase() === 'CRM_USER'
+    const firstJobCat =
+      (isCrmUserRecord ? u.crmJobCategoryCode : null) ||
+      ((userLoc?.jobCategoryId ||
+        userLoc?.job_category_id ||
+        (userLoc?.jobCategory as { id?: string } | undefined)?.id ||
+        '') as string)
+    // Reports to is per property; keep each one as it is when the profile is saved.
+    const reporting: Record<string, string | null> = {}
+    for (const ul of (u.userLocations || []) as Array<Record<string, unknown>>) {
+      const locId = (ul.locId || ul.loc_id || ul.locationId) as string | undefined
+      if (!locId) continue
+      reporting[locId] = ((ul.managerId || ul.manager_id || (ul.manager as { id?: string } | undefined)?.id) ??
+        null) as string | null
+    }
+    setExistingReporting(reporting)
     const firstMgr = (u.userLocations
       ?.map(
         (ul: Record<string, unknown>) =>
@@ -659,9 +764,7 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
     setValue('selectedDepartmentId', firstDept)
     setValue('selectedJobCategoryId', firstJobCat)
     setValue('selectedManagerId', firstMgr)
-    setValue('crmReportingToId', u.crmReportingToId || '')
-    setInitialUserRoleCode(firstRole)
-    setInitialUserDepartmentId(firstDept)
+    setValue('crmReportingToEmail', u.crmReportingToEmail || '')
 
     setTimeout(() => {
       setValue('selectedJobCategoryId', firstJobCat)
@@ -685,6 +788,43 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
         .filter((id): id is string => typeof id === 'string') || []
     const initialPropIds = Array.from(new Set([...propIdList, ...userLocIdList]))
     setSelectedPropertyIds(new Set(initialPropIds))
+
+    // Roles: the first is edited in the form above (with its own properties), the rest as extras.
+    // Doctor/Nurse + Property Admin: either can be the main role; the server's order is kept.
+    // On a property's screen only the roles held at that property are shown and edited.
+    const allRoles = u.roles || []
+    const scopeLoc = isLocationScoped ? selectedLocationId : null
+    const hereRoles = scopeLoc ? allRoles.filter((r) => r.locIds.includes(scopeLoc)) : allRoles
+    const userRoles = hereRoles.length > 0 ? hereRoles : allRoles
+    const [primary, ...others] = userRoles
+    if (primary) {
+      setValue('selectedRoleCode', primary.roleCode || firstRole)
+      setValue('selectedRoleName', primary.roleName || '')
+      setValue('selectedDepartmentId', primary.departmentId || '')
+      setValue('selectedJobCategoryId', primary.jobCategoryId || '')
+      setTimeout(() => setValue('selectedJobCategoryId', primary.jobCategoryId || ''), 100)
+      setPrimaryOriginalDeptId(primary.departmentId ?? null)
+      if (primary.locIds.length > 0) setSelectedPropertyIds(new Set(primary.locIds))
+    } else {
+      setPrimaryOriginalDeptId(undefined)
+    }
+    const extraChoices = extraRoleChoicesFor(primary?.roleCode || '')
+    const fits = (r: UserRoleSummary) => extraChoices.includes((r.roleCode || '').toUpperCase() as ExtraRoleCode)
+    const drafts = others.filter(fits).map((r) =>
+      newExtraRoleDraft({
+        roleCode: (r.roleCode || 'OTHER').toUpperCase() as ExtraRoleCode,
+        roleName: r.roleName || '',
+        departmentId: r.departmentId || '',
+        originalDepartmentId: r.departmentId ?? null,
+        jobCategoryId: r.jobCategoryId || '',
+        locIds: [...r.locIds],
+      }),
+    )
+    setExtraRoles(drafts)
+    setLoadedExtras(drafts)
+    // Roles held only at other properties (or not editable here) are kept as they are.
+    setKeptRoles([...allRoles.filter((r) => !userRoles.includes(r)), ...others.filter((r) => !fits(r))])
+    setExtraRoleErrors({})
   }
 
   useEffect(() => {
@@ -723,14 +863,18 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
   const resetForm = () => {
     setEditingUserId(null)
     setLoadedUserId(null)
-    setInitialUserRoleCode('')
-    setInitialUserDepartmentId('')
-    setCredentialsUnlocked(false)
     resetHookForm()
     if (departments.length > 0) setValue('selectedDepartmentId', departments[0].id)
     setValue('selectedJobCategoryId', '')
     setValue('selectedManagerId', '')
-    setValue('crmReportingToId', '')
+    setValue('crmReportingToEmail', '')
+    setCredentialsUnlocked(false)
+    setExistingReporting({})
+    setExtraRoles([])
+    setExtraRoleErrors({})
+    setPrimaryOriginalDeptId(undefined)
+    setKeptRoles([])
+    setLoadedExtras([])
     if (selectedLocationId) {
       setSelectedPropertyIds(new Set([selectedLocationId]))
     } else {
@@ -740,39 +884,30 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
     setPropertySelectionError(null)
   }
 
-  const togglePropertySelection = (pId: string) => {
-    const isMulti = ['SUPER_ADMIN', 'ADMIN'].includes((selectedRoleCode || '').toUpperCase())
+  // Properties of the role above (the person's main role). Anyone may work at several properties.
+  const setPrimaryProperties = (ids: string[]) => {
+    setSelectedPropertyIds(new Set(ids))
+    setPropertySelectionError(ids.length === 0 ? 'At least one property location is mandatory.' : null)
+  }
 
-    setSelectedPropertyIds((prev) => {
-      if (!isMulti) {
-        if (prev.has(pId)) {
-          const next = new Set<string>()
-          setPropertySelectionError('At least one property location is mandatory.')
-          return next
-        } else {
-          setPropertySelectionError(null)
-          return new Set([pId])
-        }
-      } else {
-        const next = new Set(prev)
-        if (next.has(pId)) next.delete(pId)
-        else next.add(pId)
-        if (next.size === 0) {
-          setPropertySelectionError('At least one property location is mandatory.')
-        } else {
-          setPropertySelectionError(null)
-        }
-        return next
-      }
-    })
+  /** "Use these for all roles": every role of the person gets exactly these properties. */
+  const applyPropertiesToAllRoles = (ids: string[]) => {
+    if (ids.length === 0) return
+    setPrimaryProperties(ids)
+    setExtraRoles((prev) => prev.map((r) => ({ ...r, locIds: [...ids] })))
+    setExtraRoleErrors({})
+    notifySuccess(
+      `Same ${ids.length} propert${ids.length === 1 ? 'y' : 'ies'} set for all ${extraRoles.length + 1} roles`,
+    )
   }
 
   const onSubmit = async (values: UserFormValues) => {
     setErrorMsg(null)
 
     const propertyIdsToSave = Array.from(selectedPropertyIds)
-    const isMultiRole = ['SUPER_ADMIN', 'ADMIN'].includes((values.selectedRoleCode || '').toUpperCase())
     const isSuperAdminSubmission = (values.selectedRoleCode || '').toUpperCase() === 'SUPER_ADMIN'
+    // A CRM user works only in Rely CRM and is assigned no property.
+    const needsProperty = !isSuperAdminSubmission && !isCrmRole
     const isEditSubmission = initialMode === 'edit' || !!editingUserId || !!paramId
 
     if (isSuperAdminSubmission && !isEditSubmission && !values.password) {
@@ -783,16 +918,8 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
       return
     }
 
-    if (!isSuperAdminSubmission && propertyIdsToSave.length === 0) {
+    if (needsProperty && propertyIdsToSave.length === 0) {
       const msg = 'At least one property location is mandatory.'
-      setErrorMsg(msg)
-      setPropertySelectionError(msg)
-      notifyError('Validation Error', msg)
-      return
-    }
-
-    if (!isMultiRole && propertyIdsToSave.length > 1) {
-      const msg = `Users with role '${values.selectedRoleCode}' can only be assigned to a single property location. Only Super Admin and Property Admin can have multiple properties.`
       setErrorMsg(msg)
       setPropertySelectionError(msg)
       notifyError('Validation Error', msg)
@@ -801,7 +928,10 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
 
     setPropertySelectionError(null)
 
-    const isDoctorSubmission = (values.selectedRoleCode || '').toUpperCase() === 'DOCTOR'
+    const submitRoleUpper = (values.selectedRoleCode || '').toUpperCase()
+    const extrasToSave = extraRoleChoicesFor(submitRoleUpper).length > 0 ? extraRoles : []
+    const extraDoctorToSave = extrasToSave.find((r) => r.roleCode === 'DOCTOR')
+    const isDoctorSubmission = submitRoleUpper === 'DOCTOR' || !!extraDoctorToSave
     if (isDoctorSubmission && selectedSpecializationIds.length === 0) {
       const msg = 'Select at least one specialization for a Doctor.'
       setSpecializationError(msg)
@@ -813,55 +943,34 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
 
     const submitJobCat = availableJobCategories.find((jc) => jc.id === values.selectedJobCategoryId)
     const submitCrmJobCatOption = isCrmRole
-      ? crmOptions?.jobCategories?.find((jc) => jc.id === values.selectedJobCategoryId)
+      ? crmOptions?.jobCategories?.find((jc) => jc.code === values.selectedJobCategoryId)
       : undefined
-    const submitCrmRole = isCrmRole
-      ? submitCrmJobCatOption?.crmRole ||
-        crmRoleByJobCatCode[(submitJobCat?.code || '').toUpperCase()] ||
-        ((submitJobCat?.code || '').toUpperCase().startsWith('CRM_') ? submitJobCat!.code.slice(4).toLowerCase() : null)
-      : null
-    const submitRequiresCrmReporting = isCrmRole
-      ? submitCrmJobCatOption
-        ? Boolean(submitCrmJobCatOption.requiresReportingTo)
-        : submitCrmRole === 'presales' || submitCrmRole === 'salesmanager'
-      : false
-    const matchedCrmManager = submitRequiresCrmReporting
-      ? crmReportingManagers.find((m) => m.crmUserId === values.crmReportingToId)
-      : undefined
-    if (
-      submitRequiresCrmReporting &&
-      crmReportingManagers.length > 0 &&
-      (!values.crmReportingToId?.trim() || !matchedCrmManager)
-    ) {
-      const msg = 'Reporting To manager is required for the selected CRM job category.'
-      setError('crmReportingToId', { type: 'manual', message: msg })
+    if (isCrmRole && !submitCrmJobCatOption) {
+      const msg = isCrmOptionsError
+        ? 'Rely CRM is not reachable, so CRM job categories cannot be loaded. Please try again.'
+        : 'Select a CRM job category.'
+      setError('selectedJobCategoryId', { type: 'manual', message: msg })
       setErrorMsg(msg)
       notifyError('Validation Error', msg)
       return
     }
-    const switchedFromCrm = initialUserRoleCode.toUpperCase() === 'CRM_USER' && !isCrmRole
-    const switchedDepartment =
-      Boolean(initialUserDepartmentId) &&
-      Boolean(values.selectedDepartmentId) &&
-      values.selectedDepartmentId !== initialUserDepartmentId
-    const resolvedManagerIdPayload = isSuperAdminSubmission
-      ? undefined
-      : isCrmRole
-        ? submitRequiresCrmReporting
-          ? matchedCrmManager?.activeUserId || (isEditSubmission ? null : undefined)
-          : isEditSubmission
-            ? null
-            : undefined
-        : switchedFromCrm || switchedDepartment
-          ? isEditSubmission
-            ? null
-            : undefined
-          : values.selectedManagerId || undefined
-    const isVisitingSubmission =
-      isDoctorSubmission &&
-      !!submitJobCat &&
-      ((submitJobCat.code || '').toUpperCase() === 'MED_VISITING' ||
-        submitJobCat.name.toLowerCase().includes('visiting'))
+    const submitRequiresCrmReporting = Boolean(submitCrmJobCatOption?.requiresReportingTo)
+    const matchedCrmManager = submitRequiresCrmReporting
+      ? crmReportingManagers.find((m) => m.email === values.crmReportingToEmail)
+      : undefined
+    if (submitRequiresCrmReporting && !matchedCrmManager) {
+      const msg = 'Reporting To manager is required for the selected CRM job category.'
+      setError('crmReportingToEmail', { type: 'manual', message: msg })
+      setErrorMsg(msg)
+      notifyError('Validation Error', msg)
+      return
+    }
+    const isVisitingSubmission = extraDoctorToSave
+      ? isVisitingCategoryId(extraDoctorToSave.jobCategoryId)
+      : submitRoleUpper === 'DOCTOR' &&
+        !!submitJobCat &&
+        ((submitJobCat.code || '').toUpperCase() === 'MED_VISITING' ||
+          submitJobCat.name.toLowerCase().includes('visiting'))
     const parsedConsultantFee =
       values.consultantFee != null && values.consultantFee !== '' ? Number(values.consultantFee) : NaN
     if (isVisitingSubmission && (!Number.isFinite(parsedConsultantFee) || parsedConsultantFee <= 0)) {
@@ -871,6 +980,109 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
       notifyError('Validation Error', msg)
       return
     }
+
+    const isAdminSubmission = ['SUPER_ADMIN', 'ADMIN'].includes(submitRoleUpper)
+    const extraErrors = validateExtraRoles({
+      drafts: extrasToSave,
+      primaryRoleCode: submitRoleUpper,
+      primaryDepartmentId: values.selectedDepartmentId || '',
+      primaryRoleName: values.selectedRoleName || '',
+      requireProperties: !isLocationScoped,
+      otherRoles: keptRoles,
+    })
+    setExtraRoleErrors(extraErrors)
+    const firstExtraError = Object.values(extraErrors)[0]
+    if (firstExtraError) {
+      setErrorMsg(firstExtraError)
+      notifyError('Validation Error', firstExtraError)
+      return
+    }
+
+    /**
+     * Location screens: add back the roles not shown here. A role removed here stays at its other
+     * properties; a role added here that the person holds elsewhere gets this property added.
+     */
+    type RolePayload = {
+      roleCode: string
+      roleName: string | null
+      departmentId: string | null
+      originalDepartmentId?: string | null
+      jobCategoryId: string | null
+      locIds: string[]
+    }
+    const mergeKeptRoles = (list: RolePayload[]) => {
+      const scopeLoc = isLocationScoped ? selectedLocationId : null
+      if (!scopeLoc) return
+      const kept: RolePayload[] = keptRoles.map((r) => ({
+        roleCode: (r.roleCode || '').toUpperCase(),
+        roleName: r.roleName,
+        departmentId: r.departmentId,
+        originalDepartmentId: r.departmentId ?? null,
+        jobCategoryId: r.jobCategoryId,
+        locIds: [...r.locIds],
+      }))
+      const stillHere = new Set(extrasToSave.map((d) => d.key))
+      for (const d of loadedExtras) {
+        if (stillHere.has(d.key)) continue
+        const rest = d.locIds.filter((id) => id !== scopeLoc)
+        if (rest.length === 0) continue
+        kept.push({
+          roleCode: d.roleCode,
+          roleName: d.roleCode === 'OTHER' ? d.roleName.trim() : null,
+          departmentId: d.roleCode === 'ADMIN' ? null : d.departmentId || null,
+          originalDepartmentId: d.originalDepartmentId ?? null,
+          jobCategoryId: d.roleCode === 'ADMIN' ? null : d.jobCategoryId || null,
+          locIds: rest,
+        })
+      }
+      const sameRole = (a: RolePayload, b: RolePayload) =>
+        a.roleCode === b.roleCode &&
+        (a.departmentId || '') === (b.departmentId || '') &&
+        (a.roleName || '').trim().toLowerCase() === (b.roleName || '').trim().toLowerCase()
+      for (let i = list.length - 1; i >= 0; i--) {
+        const r = list[i]!
+        if (r.originalDepartmentId !== undefined) continue
+        const match = kept.find((k) => sameRole(k, r))
+        if (match) {
+          match.locIds = Array.from(new Set([...match.locIds, ...r.locIds]))
+          list.splice(i, 1)
+        }
+      }
+      list.push(...kept)
+    }
+
+    // Every role with its own properties: the role above first, then the additional ones.
+    // Super admins and CRM users are sent as a single role (roleCode): neither has per-role properties.
+    const rolesPayload: RolePayload[] | undefined =
+      isSuperAdminSubmission || isCrmRole
+        ? undefined
+        : [
+            {
+              roleCode: submitRoleUpper,
+              roleName: submitRoleUpper === 'OTHER' ? values.selectedRoleName?.trim() || null : null,
+              departmentId: isAdminSubmission ? null : values.selectedDepartmentId || null,
+              ...(primaryOriginalDeptId !== undefined ? { originalDepartmentId: primaryOriginalDeptId } : {}),
+              jobCategoryId: isAdminSubmission ? null : values.selectedJobCategoryId || null,
+              locIds: propertyIdsToSave,
+            },
+            ...extrasToSave.map((r) => ({
+              roleCode: r.roleCode,
+              roleName: r.roleCode === 'OTHER' ? r.roleName.trim() : null,
+              // Property Admin has no department or job category.
+              departmentId: r.roleCode === 'ADMIN' ? null : r.departmentId || null,
+              ...(r.originalDepartmentId !== undefined ? { originalDepartmentId: r.originalDepartmentId } : {}),
+              jobCategoryId: r.roleCode === 'ADMIN' ? null : r.jobCategoryId || null,
+              // On a property's screen a role added here is held at this property only.
+              locIds:
+                isLocationScoped && r.originalDepartmentId === undefined
+                  ? selectedLocationId
+                    ? [selectedLocationId]
+                    : []
+                  : r.locIds,
+            })),
+          ]
+    if (rolesPayload) mergeKeptRoles(rolesPayload)
+    const allLocIds = Array.from(new Set((rolesPayload || []).flatMap((r) => r.locIds)))
 
     try {
       const payload = {
@@ -890,21 +1102,21 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
         experience: values.experience || undefined,
         address: values.address || undefined,
         weekOffDays: values.weekOffDays?.length ? values.weekOffDays : null,
-        roleCode: values.selectedRoleCode,
-        departmentId: !['SUPER_ADMIN', 'ADMIN'].includes((values.selectedRoleCode || '').toUpperCase())
-          ? values.selectedDepartmentId || undefined
-          : undefined,
-        jobCategoryId: !['SUPER_ADMIN', 'ADMIN'].includes((values.selectedRoleCode || '').toUpperCase())
-          ? values.selectedJobCategoryId || undefined
-          : undefined,
-        managerId: resolvedManagerIdPayload,
+        // Super admins are sent as a single role; the server gives them every property. CRM users get none.
+        roleCode: isSuperAdminSubmission || isCrmRole ? values.selectedRoleCode : undefined,
+        roles: rolesPayload,
+        // Reports to stays per property (new properties start as "Not reporting").
+        propertyManagers:
+          isSuperAdminSubmission || isCrmRole
+            ? undefined
+            : Object.fromEntries(allLocIds.map((id) => [id, existingReporting[id] ?? null])),
+        // CRM users: Rely CRM job category code + Reporting To (the manager's email).
         ...(isCrmRole
           ? {
-              crmReportingToId: submitRequiresCrmReporting ? values.crmReportingToId || null : null,
+              crmJobCategoryCode: submitCrmJobCatOption?.code ?? null,
+              crmReportingToEmail: submitRequiresCrmReporting ? matchedCrmManager?.email || null : null,
             }
           : {}),
-        // Super admins always get every property (the server assigns them).
-        propertyIds: isSuperAdminSubmission ? undefined : propertyIdsToSave,
         consultantFee: isVisitingSubmission ? parsedConsultantFee : null,
         // Doctors carry their specializations in the same request.
         ...(isDoctorSubmission
@@ -931,9 +1143,32 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
       resetForm()
       navigate(isLocationScoped ? '/admin/employees' : '/global-settings/users')
     } catch (err: unknown) {
-      const apiErr = err as { response?: { data?: { message?: string } } }
+      const apiErr = err as {
+        response?: {
+          data?: {
+            message?: string
+            details?: {
+              blockingShifts?: Array<{
+                roleLabel: string
+                locationName: string
+                shiftName: string
+                startDate: string
+                endDate: string
+              }>
+            }
+          }
+        }
+      }
       const apiMsg = apiErr?.response?.data?.message
-      const message = apiMsg || (err instanceof Error ? err.message : 'Failed to save user.')
+      // Removing a role or property that still has shifts for that role: list them.
+      const blocking = apiErr?.response?.data?.details?.blockingShifts || []
+      const blockingText = blocking.length
+        ? ` ${blocking
+            .slice(0, 5)
+            .map((b) => `${b.roleLabel} at ${b.locationName}: ${b.shiftName} (${b.startDate} to ${b.endDate})`)
+            .join('; ')}${blocking.length > 5 ? `; and ${blocking.length - 5} more` : ''}.`
+        : ''
+      const message = (apiMsg || (err instanceof Error ? err.message : 'Failed to save user.')) + blockingText
       setErrorMsg(message)
       if (apiMsg && apiMsg.toLowerCase().includes('username')) {
         setError('username', { type: 'manual', message: apiMsg })
@@ -958,6 +1193,123 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
   // If loading user data in edit mode, show PageLoader
   if ((initialMode === 'edit' || paramId) && paramId && isLoadingUser && !fetchedUser) {
     return <PageLoader isVisible={true} message="Loading..." />
+  }
+
+  /** Fields only a Doctor has: consultant fee (Visiting) and specializations. */
+  const renderDoctorDetails = (visiting: boolean) => (
+    <>
+      {visiting && (
+        <div className="max-w-xs">
+          <Input
+            id="consultant-fee-input"
+            label="Consultant Fee *"
+            required
+            type="number"
+            min="0"
+            step="0.01"
+            placeholder="Enter consultant fee"
+            {...register('consultantFee')}
+            error={errors.consultantFee?.message}
+          />
+        </div>
+      )}
+
+      {
+        <div className="mt-5">
+          <span className="block text-xs font-semibold text-gray-700 mb-1.5">
+            Specializations <span className="text-red-500 font-bold">*</span>
+          </span>
+          <p className="text-[11px] text-gray-500 mb-2.5">
+            Used to match this doctor to residents and appointment slots. Manage the list in Global Settings → Doctor
+            Specializations.
+          </p>
+
+          {specializations.length === 0 ? (
+            <p className="text-xs text-gray-500 italic">No active specializations available.</p>
+          ) : (
+            <div className="flex flex-wrap gap-2">
+              {specializations.map((sp) => {
+                const selected = selectedSpecializationIds.includes(sp.id)
+                return (
+                  <Button
+                    variant="ghost"
+                    type="button"
+                    key={sp.id}
+                    onClick={() => toggleSpecialization(sp.id)}
+                    className={`h-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
+                      selected
+                        ? 'bg-[#005390] border-[#005390] text-white hover:bg-[#005390] hover:text-white'
+                        : 'bg-white border-gray-200 text-gray-700 hover:border-[#005390] hover:bg-white'
+                    }`}
+                  >
+                    <Stethoscope className="w-3.5 h-3.5" />
+                    {sp.name}
+                    {selected && <Check className="w-3.5 h-3.5" />}
+                  </Button>
+                )
+              })}
+            </div>
+          )}
+
+          {selectedSpecializationIds.length > 1 && (
+            <div className="mt-3 max-w-xs">
+              <Label
+                htmlFor="primary-specialization-select"
+                className="block text-xs font-semibold text-gray-700 mb-1.5"
+              >
+                Primary Specialization
+              </Label>
+              <Select value={primarySpecializationId} onValueChange={(val) => setPrimarySpecializationId(val)}>
+                <SelectTrigger
+                  id="primary-specialization-select"
+                  className="w-full rounded-xl border border-gray-200 bg-white py-2.5 px-3.5 text-xs text-gray-900 font-medium shadow-2xs h-auto"
+                >
+                  <SelectValue placeholder="Primary Specialization" />
+                </SelectTrigger>
+                <SelectContent>
+                  {selectedSpecializationIds.map((id) => (
+                    <SelectItem key={id} value={id}>
+                      {specializations.find((sp) => sp.id === id)?.name || id}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
+
+          {specializationError && <p className="mt-1.5 text-xs font-semibold text-red-500">{specializationError}</p>}
+        </div>
+      }
+    </>
+  )
+
+  // CRM users are added and edited only from the global settings employee directory.
+  if (isLocationScoped && paramId && fetchedUser?.isCrmUser) {
+    return (
+      <div className="space-y-4 pb-10">
+        <div>
+          <BackButton onClick={() => navigate('/admin/employees')}>Back to Employee Directory</BackButton>
+        </div>
+        <Card className="gap-0 rounded-3xl border border-sky-100 bg-sky-50/60 p-6 shadow-lg space-y-2">
+          <CardTitle className="text-base font-bold text-gray-900">CRM users are managed globally</CardTitle>
+          <CardDescription className="text-xs text-gray-600">
+            CRM users can be added or edited only from Global Settings &gt; Employee Directory.
+          </CardDescription>
+          {isCallerSuperAdmin && (
+            <div className="pt-2">
+              <Button
+                type="button"
+                size="sm"
+                className="rounded-xl text-xs"
+                onClick={() => navigate(`/global-settings/edit-user/${paramId}`)}
+              >
+                Edit in Global Settings
+              </Button>
+            </div>
+          )}
+        </Card>
+      </div>
+    )
   }
 
   // If mode is create or edit, render FULL PAGE form view directly
@@ -1289,7 +1641,19 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
                   render={({ field }) => (
                     <Select
                       value={field.value || undefined}
-                      onValueChange={(val) => field.onChange(val || '')}
+                      onValueChange={(val) => {
+                        const next = (val || '').toUpperCase()
+                        // The additional roles must suit the new role (see extraRoleChoicesFor).
+                        if (extraRoles.length > 0 && !extrasFitRole(extraRoles, next)) {
+                          const ok = window.confirm(
+                            `This role can't keep the additional role(s) added below. Remove the ${extraRoles.length} additional role(s)?`,
+                          )
+                          if (!ok) return
+                          setExtraRoles([])
+                          setExtraRoleErrors({})
+                        }
+                        field.onChange(val || '')
+                      }}
                       disabled={isEditingSeededSuperAdmin}
                     >
                       <SelectTrigger
@@ -1303,6 +1667,8 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
                           .filter((r) => {
                             const code = (r.code || '').toUpperCase()
                             if (code === 'RESIDENT') return false
+                            // CRM users are added and edited only from the global settings employee directory.
+                            if (code === 'CRM_USER') return !isLocationScoped
                             // Only super admins, from global settings, can give the Super Admin role.
                             if (code === 'SUPER_ADMIN') return canManageSuperAdmins || field.value === 'SUPER_ADMIN'
                             return true
@@ -1320,6 +1686,21 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
                   <p className="mt-1 text-xs font-semibold text-red-500">{errors.selectedRoleCode.message}</p>
                 )}
               </div>
+
+              {isOtherRole && (
+                <div className="max-w-md">
+                  <Input
+                    id="role-name-input-page"
+                    label="Role Name"
+                    required
+                    maxLength={100}
+                    placeholder="e.g. Driver"
+                    helperText="The name this role goes by. The department below decides the workflow they get in the staff app."
+                    {...register('selectedRoleName')}
+                    error={errors.selectedRoleName?.message}
+                  />
+                </div>
+              )}
 
               {!isAdminRole && (
                 <div className="space-y-4">
@@ -1344,11 +1725,15 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
                               <SelectValue placeholder="Select Department" />
                             </SelectTrigger>
                             <SelectContent>
-                              {availableDepartments.map((d) => (
-                                <SelectItem key={d.id} value={d.id}>
-                                  {d.name} ({d.code})
-                                </SelectItem>
-                              ))}
+                              {availableDepartments.map((d) => {
+                                // A department belongs to one of the person's roles only.
+                                const usedByExtra = canHaveExtraRoles && extraRoles.some((r) => r.departmentId === d.id)
+                                return (
+                                  <SelectItem key={d.id} value={d.id} disabled={usedByExtra}>
+                                    {d.name} ({d.code}){usedByExtra ? ' — used by another role' : ''}
+                                  </SelectItem>
+                                )
+                              })}
                             </SelectContent>
                           </Select>
                         )}
@@ -1360,7 +1745,12 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
 
                     <div>
                       <Label htmlFor="job-cat-select-page" className="block text-xs font-semibold text-gray-700 mb-1.5">
-                        Select Job Category <span className="text-red-500 font-bold">*</span>
+                        Select Job Category{' '}
+                        {isOtherRole ? (
+                          <span className="font-normal text-gray-400">(optional)</span>
+                        ) : (
+                          <span className="text-red-500 font-bold">*</span>
+                        )}
                       </Label>
                       <Controller
                         control={control}
@@ -1369,7 +1759,7 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
                           <Select
                             value={field.value || undefined}
                             onValueChange={(val) => field.onChange(val || '')}
-                            disabled={isNurseOrCaretakerRole || availableJobCategories.length === 0}
+                            disabled={isNurseOrCaregiverRole || availableJobCategories.length === 0}
                           >
                             <SelectTrigger
                               id="job-cat-select-page"
@@ -1379,7 +1769,11 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
                                 placeholder={
                                   availableJobCategories.length > 0
                                     ? 'Select Job Category'
-                                    : 'Select a department first'
+                                    : isCrmRole
+                                      ? isLoadingCrmOptions
+                                        ? 'Loading CRM job categories...'
+                                        : 'No CRM job categories available'
+                                      : 'Select a department first'
                                 }
                               />
                             </SelectTrigger>
@@ -1398,6 +1792,11 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
                           {errors.selectedJobCategoryId.message}
                         </p>
                       )}
+                      {isCrmRole && isCrmOptionsError && (
+                        <p className="mt-1 text-[11px] text-amber-600">
+                          Rely CRM is not reachable, so CRM job categories and managers cannot be loaded right now.
+                        </p>
+                      )}
                     </div>
                   </div>
 
@@ -1411,7 +1810,7 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
                       </Label>
                       <Controller
                         control={control}
-                        name="crmReportingToId"
+                        name="crmReportingToEmail"
                         render={({ field }) => (
                           <Select
                             value={field.value || undefined}
@@ -1420,7 +1819,7 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
                           >
                             <SelectTrigger
                               id="crm-reporting-to-select"
-                              className={`w-full rounded-xl border ${errors.crmReportingToId?.message ? 'border-red-500' : 'border-gray-200'} bg-white py-2.5 px-3.5 text-xs text-gray-900 font-medium shadow-2xs disabled:bg-gray-100 disabled:text-gray-500 h-auto`}
+                              className={`w-full rounded-xl border ${errors.crmReportingToEmail?.message ? 'border-red-500' : 'border-gray-200'} bg-white py-2.5 px-3.5 text-xs text-gray-900 font-medium shadow-2xs disabled:bg-gray-100 disabled:text-gray-500 h-auto`}
                             >
                               <SelectValue
                                 placeholder={
@@ -1434,114 +1833,69 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
                             </SelectTrigger>
                             <SelectContent>
                               {crmReportingManagers.map((mgr) => (
-                                <SelectItem key={mgr.crmUserId} value={mgr.crmUserId}>
-                                  {mgr.fullName} ({mgr.roleName || mgr.role})
+                                <SelectItem key={mgr.email} value={mgr.email}>
+                                  {mgr.fullName} ({mgr.roleName || mgr.role}) · {mgr.email}
                                 </SelectItem>
                               ))}
                             </SelectContent>
                           </Select>
                         )}
                       />
-                      {errors.crmReportingToId?.message && (
-                        <p className="mt-1 text-xs font-semibold text-red-500">{errors.crmReportingToId.message}</p>
+                      {errors.crmReportingToEmail?.message && (
+                        <p className="mt-1 text-xs font-semibold text-red-500">{errors.crmReportingToEmail.message}</p>
                       )}
                       {!isLoadingCrmManagers && crmReportingManagers.length === 0 && (
                         <p className="mt-1 text-[11px] text-amber-600">
-                          No eligible CRM reporting managers found. Create a reporting manager in CRM or Active first
-                          when CRM integration is enabled.
+                          No eligible reporting managers in Rely CRM. Create a Sales Admin or Sales Manager first.
                         </p>
                       )}
                     </div>
                   )}
 
-                  {isDoctorRole && isVisitingJobCategory && (
-                    <div className="max-w-xs">
-                      <Input
-                        id="consultant-fee-input"
-                        label="Consultant Fee *"
-                        required
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        placeholder="Enter consultant fee"
-                        {...register('consultantFee')}
-                        error={errors.consultantFee?.message}
-                      />
-                    </div>
-                  )}
-
-                  {isDoctorRole && (
-                    <div className="mt-5">
-                      <span className="block text-xs font-semibold text-gray-700 mb-1.5">
-                        Specializations <span className="text-red-500 font-bold">*</span>
-                      </span>
-                      <p className="text-[11px] text-gray-500 mb-2.5">
-                        Used to match this doctor to residents and appointment slots. Manage the list in Global Settings
-                        → Doctor Specializations.
-                      </p>
-
-                      {specializations.length === 0 ? (
-                        <p className="text-xs text-gray-500 italic">No active specializations available.</p>
-                      ) : (
-                        <div className="flex flex-wrap gap-2">
-                          {specializations.map((sp) => {
-                            const selected = selectedSpecializationIds.includes(sp.id)
-                            return (
-                              <Button
-                                variant="ghost"
-                                type="button"
-                                key={sp.id}
-                                onClick={() => toggleSpecialization(sp.id)}
-                                className={`h-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
-                                  selected
-                                    ? 'bg-[#005390] border-[#005390] text-white hover:bg-[#005390] hover:text-white'
-                                    : 'bg-white border-gray-200 text-gray-700 hover:border-[#005390] hover:bg-white'
-                                }`}
-                              >
-                                <Stethoscope className="w-3.5 h-3.5" />
-                                {sp.name}
-                                {selected && <Check className="w-3.5 h-3.5" />}
-                              </Button>
-                            )
-                          })}
-                        </div>
-                      )}
-
-                      {selectedSpecializationIds.length > 1 && (
-                        <div className="mt-3 max-w-xs">
-                          <Label
-                            htmlFor="primary-specialization-select"
-                            className="block text-xs font-semibold text-gray-700 mb-1.5"
-                          >
-                            Primary Specialization
-                          </Label>
-                          <Select
-                            value={primarySpecializationId}
-                            onValueChange={(val) => setPrimarySpecializationId(val)}
-                          >
-                            <SelectTrigger
-                              id="primary-specialization-select"
-                              className="w-full rounded-xl border border-gray-200 bg-white py-2.5 px-3.5 text-xs text-gray-900 font-medium shadow-2xs h-auto"
-                            >
-                              <SelectValue placeholder="Primary Specialization" />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {selectedSpecializationIds.map((id) => (
-                                <SelectItem key={id} value={id}>
-                                  {specializations.find((sp) => sp.id === id)?.name || id}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        </div>
-                      )}
-
-                      {specializationError && (
-                        <p className="mt-1.5 text-xs font-semibold text-red-500">{specializationError}</p>
-                      )}
-                    </div>
-                  )}
+                  {isDoctorRole && renderDoctorDetails(isVisitingJobCategory)}
                 </div>
+              )}
+
+              {!isLocationScoped && !isSuperAdminRole && !isCrmRole && (
+                <div className="border-t border-gray-100 pt-4">
+                  <RolePropertyPicker
+                    properties={availableProperties}
+                    selected={Array.from(selectedPropertyIds)}
+                    onChange={setPrimaryProperties}
+                    onApplyToAllRoles={
+                      canHaveExtraRoles && extraRoles.length > 0
+                        ? () => applyPropertiesToAllRoles(Array.from(selectedPropertyIds))
+                        : undefined
+                    }
+                    error={propertySelectionError || undefined}
+                  />
+                  <p className="mt-1.5 text-[11px] text-gray-500">
+                    Shifts of the same person can&apos;t overlap, at any property or in any role.
+                  </p>
+                </div>
+              )}
+              {canHaveExtraRoles && (
+                <AdditionalRolesSection
+                  drafts={extraRoles}
+                  onChange={(next) => {
+                    setExtraRoles(next)
+                    if (Object.keys(extraRoleErrors).length > 0) setExtraRoleErrors({})
+                  }}
+                  departments={departments}
+                  primaryRoleCode={roleUpper}
+                  primaryDepartmentId={selectedDepartmentId || ''}
+                  properties={availableProperties}
+                  showProperties={!isLocationScoped}
+                  // On a property's screen a new role is held at that property only.
+                  defaultLocIds={
+                    isLocationScoped && selectedLocationId ? [selectedLocationId] : Array.from(selectedPropertyIds)
+                  }
+                  errors={extraRoleErrors}
+                  onApplyToAllRoles={applyPropertiesToAllRoles}
+                  doctorDetails={
+                    extraDoctor ? renderDoctorDetails(isVisitingCategoryId(extraDoctor.jobCategoryId)) : undefined
+                  }
+                />
               )}
             </CardContent>
           </Card>
@@ -1604,88 +1958,17 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
               </CardDescription>
             </Card>
           )}
-          {!isLocationScoped && !isSuperAdminRole && (
-            <Card className="gap-0 rounded-3xl border border-white/60 bg-white/80 p-6 shadow-lg backdrop-blur-xl space-y-4">
-              <CardHeader className="p-0">
-                <CardTitle className="text-base font-bold text-gray-900 flex items-center gap-2 border-b border-gray-100 pb-3">
-                  <Building2 className="w-5 h-5 text-[#005390]" />
-                  Assign Property <span className="text-red-500 font-bold">*</span>
-                </CardTitle>
-                <CardDescription className="text-xs text-gray-500 mt-1">
-                  {isMultiPropertyRole
-                    ? 'Select the property locations this user is authorized to access and operate (multiple allowed for Super Admin & Admin).'
-                    : 'Select the single property location this user is assigned to.'}
-                </CardDescription>
-                {propertySelectionError && (
-                  <p className="mt-2 text-xs font-semibold text-red-500 flex items-center gap-1">
-                    <span>⚠️</span> {propertySelectionError}
-                  </p>
-                )}
-              </CardHeader>
-
-              <CardContent className="p-0">
-                {availableProperties.length === 0 ? (
-                  <div className="p-6 text-center text-xs text-gray-400 bg-gray-50/50 rounded-2xl">
-                    No properties created yet.
-                  </div>
-                ) : (
-                  <div className="flex flex-col gap-3 pt-2">
-                    {availableProperties.map((p) => {
-                      const isChecked = selectedPropertyIds.has(p.id)
-
-                      return (
-                        <Button
-                          variant="ghost"
-                          type="button"
-                          key={p.id}
-                          onClick={() => togglePropertySelection(p.id)}
-                          className={`w-full text-left p-4 h-auto whitespace-normal rounded-2xl border transition-all duration-200 cursor-pointer flex items-center justify-between gap-4 font-normal ${
-                            isChecked
-                              ? 'bg-[#005390]/5 border-[#005390] shadow-sm hover:bg-[#005390]/5'
-                              : 'bg-white border-gray-200 hover:border-[#005390]/30 hover:bg-white'
-                          }`}
-                        >
-                          <div className="flex items-center gap-3 flex-1 min-w-0">
-                            <div
-                              className={`w-10 h-10 rounded-xl flex items-center justify-center transition-colors shrink-0 ${
-                                isChecked ? 'bg-[#005390] text-white' : 'bg-gray-100 text-gray-500'
-                              }`}
-                            >
-                              <Building2 className="w-5 h-5" />
-                            </div>
-                            <div className="flex-1 min-w-0">
-                              <h4
-                                className={`text-sm font-bold truncate ${isChecked ? 'text-[#005390]' : 'text-gray-900'}`}
-                              >
-                                {p.property_name}
-                              </h4>
-                              <span className="text-xs text-gray-500 block truncate">
-                                {p.city || 'Facility Property'}
-                              </span>
-                            </div>
-                          </div>
-
-                          <div
-                            className={`w-5 h-5 ${isMultiPropertyRole ? 'rounded-md' : 'rounded-full'} flex items-center justify-center transition-colors shrink-0 ${
-                              isChecked ? 'bg-[#005390] text-white' : 'border border-gray-300 bg-white'
-                            }`}
-                          >
-                            {isChecked &&
-                              (isMultiPropertyRole ? (
-                                <Check className="w-3.5 h-3.5 stroke-[3]" />
-                              ) : (
-                                <div className="w-2 h-2 rounded-full bg-white" />
-                              ))}
-                          </div>
-                        </Button>
-                      )
-                    })}
-                  </div>
-                )}
-              </CardContent>
+          {!isLocationScoped && isCrmRole && (
+            <Card className="gap-0 rounded-3xl border border-sky-100 bg-sky-50/60 p-6 shadow-lg space-y-1">
+              <CardTitle className="text-base font-bold text-gray-900 flex items-center gap-2">
+                <Building2 className="w-5 h-5 text-sky-600" />
+                No Property
+              </CardTitle>
+              <CardDescription className="text-xs text-gray-600">
+                CRM users work only in Rely CRM, so they are not assigned to a property.
+              </CardDescription>
             </Card>
           )}
-
           {/* Full Page Footer Bar */}
           <div className="flex items-center justify-end gap-3 pt-4 border-t border-gray-200/80">
             <Button
@@ -1754,6 +2037,8 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
       const targetRole = selectedRoleFilter.toUpperCase()
       const roleCodes: string[] = []
       const roleNames: string[] = []
+      // A CRM user holds no locations: isCrmUser is their role.
+      if (u.isCrmUser) roleCodes.push('CRM_USER')
       if (uRoleObj?.code) roleCodes.push(uRoleObj.code.toUpperCase())
 
       const uRoleWithName = uRecord.role as { name?: string } | undefined
@@ -1776,6 +2061,16 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
       })
 
       if (!roleCodes.includes(targetRole) && !roleNames.includes(targetRole)) return false
+    }
+
+    // Location filter (global view only). Super admins cover every property.
+    if (!isLocationScoped && selectedLocationFilter !== 'ALL' && !isSa) {
+      const locName = availableProperties.find((p) => p.id === selectedLocationFilter)?.property_name?.toLowerCase()
+      const atLocation =
+        u.assignedProperties?.some(
+          (p) => p.id === selectedLocationFilter || (!!locName && p.property_name?.toLowerCase() === locName),
+        ) || u.userLocations?.some((ul) => ul.locId === selectedLocationFilter)
+      if (!atLocation) return false
     }
 
     if (selectedStatusFilter === 'ACTIVE' && (!u.isActive || u.status !== 'ACTIVE')) return false
@@ -1833,6 +2128,19 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
       cell: ({ row }) => {
         const u = row.original
         const pairs: Array<{ deptName?: string; catName?: string }> = []
+        // Same order as the Role column.
+        if (u.roles && u.roles.length > 1) {
+          // Every role gets a row (even without a department), so rows line up with the roles.
+          for (const r of u.roles) pairs.push({ deptName: r.department?.name || '—', catName: r.jobCategory?.name })
+          return <DepartmentCell pairs={pairs} rows />
+        }
+        if (u.roles && u.roles.length === 1) {
+          const r = u.roles[0]!
+          if (r.department?.name || r.jobCategory?.name) {
+            pairs.push({ deptName: r.department?.name, catName: r.jobCategory?.name })
+          }
+          return <DepartmentCell pairs={pairs} />
+        }
 
         u.userLocations?.forEach((ul) => {
           const ulRec = ul as Record<string, unknown>
@@ -1869,13 +2177,37 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
           }
         })
 
+        // A CRM user's job category is a Rely CRM code, named from the CRM API.
+        if (u.isCrmUser && u.crmJobCategoryCode) {
+          const crmCatName = crmJobCategoryName(u.crmJobCategoryCode)
+          const crmPair = pairs.find((p) => (p.deptName || '').toUpperCase() === 'CRM')
+          if (crmPair) crmPair.catName = crmCatName
+          else pairs.push({ deptName: 'CRM', catName: crmCatName })
+        }
+
         return <DepartmentCell pairs={pairs} />
       },
     },
     {
       id: 'roles',
       header: 'Role',
-      cell: ({ row }) => <RoleBadges user={row.original} />,
+      cell: ({ row }) => {
+        const u = row.original
+        const reportsTo = u.isCrmUser ? crmReportingManagerName(u.crmReportingToEmail) : undefined
+        return (
+          <div className="flex flex-col items-start gap-1">
+            <RoleDepartmentList user={u} />
+            {reportsTo && (
+              <span
+                className="inline-flex max-w-[180px] items-center rounded-full border border-sky-200 bg-sky-50 px-1.5 py-px text-[9px] font-medium text-sky-700"
+                title={u.crmReportingToEmail || undefined}
+              >
+                <span className="truncate">Reports to {reportsTo}</span>
+              </span>
+            )}
+          </div>
+        )
+      },
     },
     {
       id: 'properties',
@@ -1886,6 +2218,9 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
           u.isSuperAdmin ||
           u.userRoles?.some((ur) => ur.role?.code === 'SUPER_ADMIN') ||
           u.userLocations?.some((ul) => ul.role?.code === 'SUPER_ADMIN')
+        if (!isSa && u.isCrmUser && !u.userLocations?.length) {
+          return <span className="text-gray-400 text-[10px]">Rely CRM only</span>
+        }
         const propNames = u.assignedProperties?.map((p) => p.property_name) || []
         const userLocNames =
           u.userLocations
@@ -1905,6 +2240,37 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
           displayedProps = matched.length > 0 ? matched : [locName]
         }
 
+        // Several roles: each role's own properties, under its name.
+        // Every role keeps its row (lined up with the Department and Role columns).
+        const roleGroups = (u.roles || []).map((r) => ({
+          key: r.departmentId || r.label,
+          label: r.label,
+          names: r.locIds
+            .map(
+              (id) =>
+                r.locations?.find((l) => l.locId === id)?.name ||
+                availableProperties.find((p) => p.id === id)?.property_name ||
+                '',
+            )
+            .filter(Boolean),
+        }))
+
+        if (!isSa && !isLocationScoped && roleGroups.length > 1) {
+          return (
+            <div className={ROLE_ROWS_CLASS}>
+              {roleGroups.map((g) => (
+                <div key={g.key} className={`${ROLE_ROW_CLASS} flex-nowrap gap-1 whitespace-nowrap`}>
+                  {g.names.length > 0 ? (
+                    <PropertyChipList names={g.names} title={`${g.label} locations`} max={2} />
+                  ) : (
+                    <span className="text-[10px] text-gray-400">—</span>
+                  )}
+                </div>
+              ))}
+            </div>
+          )
+        }
+
         return (
           <div className="flex flex-wrap gap-1">
             {isSa ? (
@@ -1913,15 +2279,7 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
                 All Properties (Super Admin)
               </span>
             ) : displayedProps.length > 0 ? (
-              displayedProps.map((pName, i) => (
-                <span
-                  key={i}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200"
-                >
-                  <Building2 className="w-3 h-3" />
-                  {pName}
-                </span>
-              ))
+              <PropertyChipList names={displayedProps} title="All locations" />
             ) : (
               <span className="text-gray-400 text-[10px]">All / Unassigned</span>
             )}
@@ -2005,6 +2363,15 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
                   <Pencil className="h-3.5 w-3.5 text-[#005390]" />
                   Edit Employee Details
                 </DropdownMenuItem>
+                {!isLocationScoped && !isSuperAdminUser(u) && !u.isCrmUser && (
+                  <DropdownMenuItem
+                    onClick={() => setManageLocationsUser(u)}
+                    className="flex items-center gap-2 px-3 py-2 text-xs font-semibold text-gray-700 hover:bg-[#005390]/10 hover:text-[#005390] rounded-xl cursor-pointer"
+                  >
+                    <MapPin className="h-3.5 w-3.5 text-[#005390]" />
+                    Manage Locations
+                  </DropdownMenuItem>
+                )}
                 {isPropertyAdmin && (
                   <DropdownMenuItem
                     onClick={() => navigate(`/global-settings/permissions/${u.id}`)}
@@ -2084,6 +2451,27 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
         }
         filterActions={
           <div className="flex items-center gap-2 flex-wrap">
+            {!isLocationScoped && (
+              <Select value={selectedLocationFilter} onValueChange={(val) => setSelectedLocationFilter(val ?? 'ALL')}>
+                <SelectTrigger className="h-9 rounded-xl border border-gray-200 bg-white px-3 py-1 text-xs text-gray-700 dark:border-gray-800 dark:bg-slate-900 dark:text-gray-200 shadow-2xs w-auto min-w-[140px]">
+                  <SelectValue placeholder="All locations">
+                    {(val: string) =>
+                      val === 'ALL'
+                        ? 'All locations'
+                        : availableProperties.find((p) => p.id === val)?.property_name || 'All locations'
+                    }
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="ALL">All locations</SelectItem>
+                  {availableProperties.map((p) => (
+                    <SelectItem key={p.id} value={p.id}>
+                      {p.property_name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
             <Select
               value={selectedDepartmentFilter}
               onValueChange={(val) => {
@@ -2145,6 +2533,17 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
           </div>
         }
       />
+
+      {manageLocationsUser && (
+        <ManageLocationsDialog
+          key={manageLocationsUser.id}
+          user={manageLocationsUser}
+          properties={availableProperties}
+          onOpenChange={(open) => {
+            if (!open) setManageLocationsUser(null)
+          }}
+        />
+      )}
     </div>
   )
 }

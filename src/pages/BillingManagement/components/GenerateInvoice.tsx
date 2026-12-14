@@ -138,17 +138,26 @@ export function GenerateInvoice({ unitId, editingInvoice, onCancelEdit, onSaved 
   const carriedTotal = round(carriedInvoices.reduce((sum, p) => sum + p.balance, 0))
   const subtotal = round(selectedServices.reduce((sum, s) => sum + lineTotal(s), 0) + miscTotal)
   const discountNum = Number(discountValue) || 0
+  // Pause refunds and earlier credit are already net amounts: the discount doesn't apply to them.
+  const netAmounts = round(
+    selectedServices
+      .filter((s) => s.adjustmentReason === 'PAUSE_REFUND' || s.serviceType === 'CREDIT_FORWARD')
+      .reduce((sum, s) => sum + lineTotal(s), 0),
+  )
+  const discountBase = round(subtotal - netAmounts)
   const discount =
     discountType === 'percentage'
-      ? round((Math.abs(subtotal) * Math.min(100, Math.max(0, discountNum))) / 100)
+      ? round((Math.abs(discountBase) * Math.min(100, Math.max(0, discountNum))) / 100)
       : discountType === 'amount'
-        ? round(subtotal >= 0 ? Math.min(discountNum, subtotal) : discountNum)
+        ? round(discountBase >= 0 ? Math.min(discountNum, discountBase) : discountNum)
         : 0
   const taxable = Math.max(0, round(subtotal - discount))
+  // Refunds larger than the charges leave nothing due; the rest is credit for the next bill.
+  const creditCarried = Math.max(0, round(discount - subtotal))
   const gst = preview?.tax.gstEnabled ? preview.tax : null
   const cgst = gst ? round((taxable * gst.cgstRate) / 100) : 0
   const sgst = gst ? round((taxable * gst.sgstRate) / 100) : 0
-  const total = round(subtotal - discount + cgst + sgst + carriedTotal)
+  const total = round(taxable + cgst + sgst + carriedTotal)
   // Split for the summary: charges vs credits (refund adjustments).
   const lineAmounts = [
     ...selectedServices.map(lineTotal),
@@ -640,6 +649,12 @@ export function GenerateInvoice({ unitId, editingInvoice, onCancelEdit, onSaved 
                   </div>
                 </>
               )}
+              {creditCarried > 0 && (
+                <div className="flex justify-between text-emerald-700">
+                  <span>Credit carried to next bill</span>
+                  <span>{formatInr(creditCarried)}</span>
+                </div>
+              )}
               {carriedTotal !== 0 && (
                 <div className="flex justify-between border-t border-gray-200 pt-2 text-purple-800">
                   <span>Previous balance carried forward</span>
@@ -722,6 +737,11 @@ function GroupRows({
                   <ConsumerTag type={s.consumerType} name={s.consumerName} />
                 </div>
               )}
+              {s.serviceType === 'CREDIT_FORWARD' && (
+                <span className="mt-0.5 inline-block rounded-full border border-emerald-200 bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-emerald-700">
+                  Credit
+                </span>
+              )}
               {s.isAdjustment && (
                 <span
                   className={cn(
@@ -731,7 +751,13 @@ function GroupRows({
                       : 'border-amber-200 bg-amber-100 text-amber-700',
                   )}
                 >
-                  {total < 0 ? 'Refund' : s.description.includes('[Previous month]') ? 'Previous month' : 'Adjustment'}
+                  {s.adjustmentReason === 'PAUSE_REFUND'
+                    ? 'Pause refund'
+                    : total < 0
+                      ? 'Refund'
+                      : s.description.includes('[Previous month]')
+                        ? 'Previous month'
+                        : 'Adjustment'}
                 </span>
               )}
             </TableCell>

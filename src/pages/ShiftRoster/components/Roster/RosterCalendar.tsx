@@ -7,6 +7,7 @@ import { useUsersQuery } from '@/hooks/react-query/user'
 import type { EmployeeShiftAssignment, ShiftEmployeeDate } from '@/lib/services/rosterService'
 import { useLocationStore } from '@/lib/stores/locationStore'
 import {
+  atLocation,
   WEEKDAY_BY_INDEX,
   buildLocationLabel,
   formatExtraTimeLabel,
@@ -81,11 +82,11 @@ const RosterCalendar = () => {
   const roleByUserId = useMemo(() => {
     const map = new Map<string, string>()
     for (const user of users || []) {
-      const codes = getUserRoleCodes(user)
+      const codes = getUserRoleCodes(atLocation(user, locationId))
       map.set(user.id, codes[0] || '')
     }
     return map
-  }, [users])
+  }, [users, locationId])
 
   const nameByUserId = useMemo(() => {
     const map = new Map<string, string>()

@@ -1,5 +1,6 @@
 import React from 'react'
-import { ExternalLink, FileText } from 'lucide-react'
+import { Download, ExternalLink, FileText } from 'lucide-react'
+import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { getFileUrl, isImageFile } from '@/lib/utils'
 
@@ -8,6 +9,9 @@ interface FilePreviewModalProps {
   onOpenChange: (open: boolean) => void
   url: string | null
   title?: string
+  /** Force the PDF viewer (for blob URLs, which have no extension). */
+  isPdf?: boolean
+  downloadName?: string
 }
 
 const isPdfFile = (path?: string | null): boolean => {
@@ -22,16 +26,42 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
   onOpenChange,
   url,
   title = 'File Preview',
+  isPdf = false,
+  downloadName,
 }) => {
   const fileUrl = url ? getFileUrl(url) : ''
   const showImage = !!fileUrl && isImageFile(url)
-  const showPdf = !!fileUrl && !showImage && isPdfFile(url)
+  const showPdf = !!fileUrl && !showImage && (isPdf || isPdfFile(url))
+
+  const handleDownload = async () => {
+    const filename =
+      downloadName ?? (title.includes('.') ? title : (url?.split('?')[0]?.split('/').pop() ?? 'download'))
+    try {
+      const res = await fetch(fileUrl)
+      if (!res.ok) throw new Error('fetch failed')
+      const objectUrl = URL.createObjectURL(await res.blob())
+      const a = document.createElement('a')
+      a.href = objectUrl
+      a.download = filename
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 1000)
+    } catch {
+      window.open(fileUrl, '_blank', 'noopener,noreferrer')
+    }
+  }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="flex max-h-[90vh] w-full flex-col gap-3 sm:max-w-4xl">
         <DialogHeader className="pr-8">
           <DialogTitle>{title}</DialogTitle>
+          {fileUrl && (
+            <Button type="button" size="sm" variant="outline" className="mt-2 w-fit gap-1.5" onClick={handleDownload}>
+              <Download className="size-4" /> Download
+            </Button>
+          )}
         </DialogHeader>
 
         <div className="min-h-0 flex-1 overflow-hidden rounded-xl border border-gray-200 bg-slate-50 dark:border-slate-700 dark:bg-slate-900/60">

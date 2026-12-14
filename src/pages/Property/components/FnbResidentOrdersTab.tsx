@@ -782,7 +782,10 @@ export function FnbResidentOrdersTab({ locId }: FnbResidentOrdersTabProps) {
         const startIndex = (currentPage - 1) * pageSize
         const paginatedOrders = orders.slice(startIndex, startIndex + pageSize)
 
+        /** Who placed the order: the family member for family orders, else the resident. */
         const residentNameOf = (order: ResidentOrder) => {
+          const fam = order.familyMember
+          if (order.familyMemberId && fam?.firstName) return `${fam.firstName} ${fam.lastName || ''}`.trim()
           const resObj = order.resident || order.familyMember?.resident
           return resObj ? `${resObj.firstName} ${resObj.lastName || ''}`.trim() : order.guestName || 'Resident'
         }
@@ -863,10 +866,7 @@ export function FnbResidentOrdersTab({ locId }: FnbResidentOrdersTabProps) {
                       <TableBody className="divide-y divide-gray-100 text-xs">
                         {paginatedOrders.map((order, orderIndex) => {
                           const resObj = order.resident || order.familyMember?.resident
-                          const resName = resObj
-                            ? `${resObj.firstName} ${resObj.lastName || ''}`.trim()
-                            : order.guestName || 'Resident'
-                          const isFam = Boolean(order.familyMemberId)
+                          const resName = residentNameOf(order)
 
                           return (
                             <TableRow
@@ -890,11 +890,6 @@ export function FnbResidentOrdersTab({ locId }: FnbResidentOrdersTabProps) {
                                 <div className="font-extrabold text-gray-900 flex items-center gap-1.5">
                                   <User className="w-3.5 h-3.5 text-gray-400 shrink-0" />
                                   {resName}
-                                  {isFam && (
-                                    <span className="text-[9px] bg-purple-100 text-purple-800 font-bold px-1.5 py-0.5 rounded">
-                                      Family ({order.familyMember?.relation || 'Member'})
-                                    </span>
-                                  )}
                                 </div>
                                 <div className="text-[11px] text-gray-600 font-semibold flex items-center gap-1 mt-0.5">
                                   <Building2 className="w-3.5 h-3.5 text-[#005390] shrink-0" />
@@ -1457,9 +1452,11 @@ export function FnbResidentOrdersTab({ locId }: FnbResidentOrdersTabProps) {
               <div className="bg-gray-50 p-3 rounded-xl border border-gray-100 space-y-1">
                 <span className="text-gray-400 font-semibold text-[10px] uppercase">Resident Info</span>
                 <div className="font-bold text-gray-900">
-                  {selectedOrder.resident
-                    ? `${selectedOrder.resident.firstName} ${selectedOrder.resident.lastName || ''}`
-                    : selectedOrder.guestName || 'N/A'}
+                  {selectedOrder.familyMemberId && selectedOrder.familyMember?.firstName
+                    ? `${selectedOrder.familyMember.firstName} ${selectedOrder.familyMember.lastName || ''}`
+                    : selectedOrder.resident
+                      ? `${selectedOrder.resident.firstName} ${selectedOrder.resident.lastName || ''}`
+                      : selectedOrder.guestName || 'N/A'}
                 </div>
                 <div className="text-gray-600 font-semibold text-[11px]">
                   {getFullLocationString(selectedOrder.resident?.unit || selectedOrder.familyMember?.resident?.unit)}

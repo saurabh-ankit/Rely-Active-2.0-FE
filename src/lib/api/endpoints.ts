@@ -38,6 +38,8 @@ export const API_ENDPOINTS = {
     create: `${BASE_URL}/property`,
     update: (id: string) => `${BASE_URL}/property/${id}`,
     delete: (id: string) => `${BASE_URL}/property/${id}`,
+    /** Active admins employees can report to. */
+    admins: (id: string) => `${BASE_URL}/property/${id}/admins`,
   },
 
   resident: {
@@ -81,6 +83,34 @@ export const API_ENDPOINTS = {
       clinicalResidentUrl(BASE_URL, residentId, `/incidents/${incidentId}/sop/${stepId}`),
     documents: (residentId: string) => clinicalResidentUrl(BASE_URL, residentId, `/documents`),
     timeline: (residentId: string) => clinicalResidentUrl(BASE_URL, residentId, `/timeline`),
+    hospitalizationRequests: (residentId: string) =>
+      clinicalResidentUrl(BASE_URL, residentId, `/hospitalization/requests`),
+    hospitalizationActive: (residentId: string) =>
+      clinicalResidentUrl(BASE_URL, residentId, `/hospitalization/requests/active`),
+    hospitalizationRequest: (residentId: string, requestId: string) =>
+      clinicalResidentUrl(BASE_URL, residentId, `/hospitalization/requests/${requestId}`),
+    hospitalizationNote: (residentId: string, requestId: string) =>
+      clinicalResidentUrl(BASE_URL, residentId, `/hospitalization/requests/${requestId}/note`),
+    hospitalizationSubmit: (residentId: string, requestId: string) =>
+      clinicalResidentUrl(BASE_URL, residentId, `/hospitalization/requests/${requestId}/submit`),
+    hospitalizationDetailsPdf: (residentId: string, requestId: string) =>
+      clinicalResidentUrl(BASE_URL, residentId, `/hospitalization/requests/${requestId}/details-pdf`),
+    hospitalizationReturn: (residentId: string) => clinicalResidentUrl(BASE_URL, residentId, `/hospitalization/return`),
+    hospitalizationReturnDraft: (residentId: string) =>
+      clinicalResidentUrl(BASE_URL, residentId, `/hospitalization/return-draft`),
+    hospitalizationHistory: (residentId: string) =>
+      clinicalResidentUrl(BASE_URL, residentId, `/hospitalization/history`),
+    servicePausesAvailable: (residentId: string) =>
+      clinicalResidentUrl(BASE_URL, residentId, `/service-pauses/available`),
+    servicePauses: (residentId: string) => clinicalResidentUrl(BASE_URL, residentId, `/service-pauses`),
+    servicePausesResume: (residentId: string) => clinicalResidentUrl(BASE_URL, residentId, `/service-pauses/resume`),
+    lifeRecord: (residentId: string) => clinicalResidentUrl(BASE_URL, residentId, `/life-record`),
+    lifeRecordDocument: (residentId: string) => clinicalResidentUrl(BASE_URL, residentId, `/life-record/document`),
+    lifeRecordHospitalDeath: (residentId: string) =>
+      clinicalResidentUrl(BASE_URL, residentId, `/life-record/hospital-death`),
+    inOut: (residentId: string) => clinicalResidentUrl(BASE_URL, residentId, `/in-out`),
+    markOut: (residentId: string) => clinicalResidentUrl(BASE_URL, residentId, `/in-out/out`),
+    markIn: (residentId: string) => clinicalResidentUrl(BASE_URL, residentId, `/in-out/in`),
     guardians: (residentId: string) => `${BASE_URL}/residents/${residentId}/guardians`,
     guardian: (residentId: string, id: string) => `${BASE_URL}/residents/${residentId}/guardians/${id}`,
   },
@@ -132,7 +162,6 @@ export const API_ENDPOINTS = {
     updateProperties: (id: string) => `${BASE_URL}/users/${id}/properties`,
     updatePermissions: (id: string) => `${BASE_URL}/users/${id}/permissions`,
     getAccessibleProperties: `${BASE_URL}/users/accessible-properties`,
-    crmReportingManagers: `${BASE_URL}/users/crm/reporting-managers`,
     crmOptions: `${BASE_URL}/users/crm/options`,
     activitySummary: (id: string) => `${BASE_URL}/users/${id}/activity/summary`,
     activityRecords: (id: string) => `${BASE_URL}/users/${id}/activity/records`,
@@ -432,6 +461,8 @@ export const API_ENDPOINTS = {
     slotConfig: `${BASE_URL}/location/:locationId/amenities/:amenityId/slot-config`,
     slots: `${BASE_URL}/location/:locationId/amenities/:amenityId/slots`,
     bookings: `${BASE_URL}/location/:locationId/amenities/:amenityId/bookings`,
+    /** Booking history across all amenities at the property. */
+    allBookings: `${BASE_URL}/location/:locationId/amenities/bookings`,
     bookablePeople: `${BASE_URL}/location/:locationId/amenities/:amenityId/bookable-people`,
     booking: `${BASE_URL}/location/:locationId/amenities/:amenityId/bookings/:bookingId`,
     blocks: `${BASE_URL}/location/:locationId/amenities/:amenityId/blocks`,
@@ -534,6 +565,7 @@ export const API_ENDPOINTS = {
 
     listResidentPools: `${BASE_URL}/location/:locationId/shift-resident-pools`,
     employeeCareTeam: `${BASE_URL}/location/:locationId/shift-roster/employees/:employeeId/care-team`,
+    employeeBusyElsewhere: `${BASE_URL}/location/:locationId/shift-roster/employees/:employeeId/busy-elsewhere`,
     createResidentPool: `${BASE_URL}/location/:locationId/shift-resident-pools`,
     deleteResidentPool: `${BASE_URL}/location/:locationId/shift-resident-pools/:poolId`,
 

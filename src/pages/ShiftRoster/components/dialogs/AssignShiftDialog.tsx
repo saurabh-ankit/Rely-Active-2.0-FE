@@ -39,12 +39,13 @@ import {
   type AssignShiftFormValues,
 } from '@/utils/roster.utils'
 import {
+  atLocation,
+  departmentRoleAt,
   doTimeWindowsOverlap,
   generateShiftSlots,
   generateSlotsByCount,
   getUserDisplayName,
   getUserJobCategoryLabel,
-  getUserRoleLabel,
   getUserSpecializationLabel,
   hasWindowStartPassedOnDate,
   isMedicalDepartment,
@@ -147,6 +148,16 @@ const assignmentTouchesWorkingDays = (
   const aEnd = assignment.endDate
   if (!aStart || !aEnd || endDate < aStart || startDate > aEnd) return false
 
+  // Use the days that still exist, so a deleted day no longer blocks a new roster.
+  if (assignment.dates && assignment.dates.length > 0) {
+    return assignment.dates.some((d) => {
+      if (d.status === 'day_off' || d.status === 'covered') return false
+      if (d.date < startDate || d.date > endDate) return false
+      const dayName = WEEKDAY_BY_INDEX[parseLocalYmd(d.date).getDay()]
+      return !!dayName && (workingDays.length === 0 || workingDays.includes(dayName))
+    })
+  }
+
   const rangeStart = startDate > aStart ? startDate : aStart
   const rangeEnd = endDate < aEnd ? endDate : aEnd
   const start = parseLocalYmd(rangeStart)
@@ -173,6 +184,8 @@ const AssignShiftDialog = ({ open, onOpenChange, shift = null }: AssignShiftDial
   const { data: areasData } = useListAreas({ page: 1, limit: 100 }, open)
   const { data: assignmentsData } = useListEmployeeShifts(undefined, open)
   const createBulk = useBulkCreateEmployeeShifts()
+  const { reset: resetCreate, isSuccess: isCreated } = createBulk
+  const isCreating = createBulk.isPending || isCreated
   const employeeChipsAnchor = useComboboxAnchor()
   const areaChipsAnchor = useComboboxAnchor()
   const amenityChipsAnchor = useComboboxAnchor()
@@ -332,19 +345,21 @@ const AssignShiftDialog = ({ open, onOpenChange, shift = null }: AssignShiftDial
     const list = Array.isArray(users) ? users : []
     if (!departmentId) return []
     if (isMedicalDept && !roleCode) return []
+    // Only people with a role in this department at this property; roles elsewhere don't count.
     return list.filter((user) => {
       if (user.isActive === false || user.status === 'INACTIVE') return false
-      const inDepartment = (user.userLocations || []).some((ul) => {
-        const deptId = ul.departmentId || (ul as { department_id?: string }).department_id
-        return deptId === departmentId
-      })
-      if (!inDepartment) return false
+      if (!departmentRoleAt(user, locationId, departmentId)) return false
       if (isMedicalDept && roleCode) {
-        return userMatchesMedicalRosterRole(user, roleCode, departmentId, medicalJobCategoryCatalog)
+        return userMatchesMedicalRosterRole(
+          atLocation(user, locationId),
+          roleCode,
+          departmentId,
+          medicalJobCategoryCatalog,
+        )
       }
       return true
     })
-  }, [users, departmentId, isMedicalDept, roleCode, medicalJobCategoryCatalog])
+  }, [users, departmentId, locationId, isMedicalDept, roleCode, medicalJobCategoryCatalog])
 
   /** Days where every selected employee is on weekoff — only those are blocked. */
   const blockedWeekOffDays = useMemo(() => {
@@ -377,8 +392,15 @@ const AssignShiftDialog = ({ open, onOpenChange, shift = null }: AssignShiftDial
 
   const [availabilityOpen, setAvailabilityOpen] = useState(false)
 
+  /** The one role each selected employee is rostered for: their role in the chosen department here. */
+  const rosterRoles = useMemo(
+    () => selectedEmployees.map((emp) => ({ emp, role: departmentRoleAt(emp, locationId, departmentId) })),
+    [selectedEmployees, locationId, departmentId],
+  )
+
   useEffect(() => {
     if (open) {
+      resetCreate()
       reset({
         ...assignShiftFormDefaultValues,
         shiftId: shift?.id || '',
@@ -388,7 +410,7 @@ const AssignShiftDialog = ({ open, onOpenChange, shift = null }: AssignShiftDial
         workingDays: weekdaysInDateRange(today, today),
       })
     }
-  }, [open, shift, today, reset])
+  }, [open, shift, today, reset, resetCreate])
 
   useEffect(() => {
     setValue('roleCode', '', { shouldValidate: true })
@@ -488,6 +510,8 @@ const AssignShiftDialog = ({ open, onOpenChange, shift = null }: AssignShiftDial
   }, [selectedShift, startDate, endDate, selectedSlotRange, today, workingDays, effectiveWindow, blockedWeekOffDays])
 
   const overlapValidationError = useMemo(() => {
+    // Once submitted, the reloaded list contains the roster just made, which would "overlap" itself.
+    if (isCreating) return null
     if (employeeIds.length === 0 || !effectiveWindow || !startDate || !endDate || workingDays.length === 0) {
       return null
     }
@@ -518,7 +542,16 @@ const AssignShiftDialog = ({ open, onOpenChange, shift = null }: AssignShiftDial
     }
 
     return null
-  }, [employeeIds, effectiveWindow, startDate, endDate, workingDays, existingAssignments, employeesInDepartment])
+  }, [
+    isCreating,
+    employeeIds,
+    effectiveWindow,
+    startDate,
+    endDate,
+    workingDays,
+    existingAssignments,
+    employeesInDepartment,
+  ])
 
   const onSubmit = async (values: AssignShiftFormValues) => {
     const selectedDept = activeDepartments.find((d) => d.id === values.departmentId) || null
@@ -543,9 +576,15 @@ const AssignShiftDialog = ({ open, onOpenChange, shift = null }: AssignShiftDial
     const forceUnit = isMedicalDepartment(selectedDept) && isMedicalUnitOnlyRosterRole(values.roleCode || '')
     const effectiveTargetType = skipLocation ? null : forceUnit ? 'unit' : values.targetType
 
+    // One role per roster: each person's role in the chosen department, at this property.
+    const employeeRoles: Record<string, string> = {}
+    for (const { emp, role } of rosterRoles) if (role) employeeRoles[emp.id] = role.userLocationId
+
     try {
       await createBulk.mutateAsync({
         employeeIds: values.employeeIds,
+        departmentId: values.departmentId,
+        employeeRoles,
         shiftId: effectiveShiftId,
         startDate: values.startDate,
         endDate: values.endDate,
@@ -708,10 +747,15 @@ const AssignShiftDialog = ({ open, onOpenChange, shift = null }: AssignShiftDial
                                     ? getUserSpecializationLabel(emp)
                                     : ''
                                   const jobCatLabel = isMedicalRosterDoctorRole(roleCode || '')
-                                    ? getUserJobCategoryLabel(emp, departmentId, medicalJobCategoryCatalog)
+                                    ? getUserJobCategoryLabel(
+                                        atLocation(emp, locationId),
+                                        departmentId,
+                                        medicalJobCategoryCatalog,
+                                      )
                                     : ''
+                                  // Their role in this department here: the role the roster will be for.
                                   const roleLabel = !isMedicalRosterDoctorRole(roleCode || '')
-                                    ? getUserRoleLabel(emp)
+                                    ? departmentRoleAt(emp, locationId, departmentId)?.label || ''
                                     : ''
                                   const subLabel = [jobCatLabel, specialization || roleLabel]
                                     .filter(Boolean)
@@ -741,6 +785,27 @@ const AssignShiftDialog = ({ open, onOpenChange, shift = null }: AssignShiftDial
                     }}
                   />
                   {errors.employeeIds && <p className="text-sm text-red-600">{errors.employeeIds.message}</p>}
+                  {rosterRoles.length > 0 && (
+                    <div className="space-y-1 rounded-lg border border-[#2a517c]/15 bg-[#2a517c]/[0.03] p-3">
+                      <p className="text-xs font-semibold text-gray-800">Rostered as</p>
+                      <ul className="space-y-0.5">
+                        {rosterRoles.map(({ emp, role }) => (
+                          <li key={emp.id} className="flex flex-wrap justify-between gap-x-3 text-xs">
+                            <span className="min-w-0 truncate font-medium text-gray-900">
+                              {getUserDisplayName(emp)}
+                            </span>
+                            <span className="text-gray-600">
+                              {role?.label || 'Role'}
+                              {selectedDepartment ? ` · ${selectedDepartment.name}` : ''}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                      <p className="text-xs text-gray-500">
+                        A roster is for one role. Their roles in other departments stay free for other rosters.
+                      </p>
+                    </div>
+                  )}
                   {canSelectEmployees && employeesInDepartment.length === 0 && (
                     <p className="text-xs text-gray-500">
                       {isMedicalDept
@@ -1340,6 +1405,7 @@ const AssignShiftDialog = ({ open, onOpenChange, shift = null }: AssignShiftDial
                   saved={saved}
                   savedLabel="Created"
                   disabled={
+                    isCreated ||
                     !selectedShiftId ||
                     !departmentId ||
                     (isMedicalDept && !roleCode) ||

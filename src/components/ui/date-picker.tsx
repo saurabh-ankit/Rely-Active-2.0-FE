@@ -203,6 +203,7 @@ export function DatePicker({
             size="xs"
             className="text-xs text-[#005390] hover:text-[#005390]"
             onClick={handleSelectToday}
+            disabled={disabledMatcher?.(new Date()) ?? false}
           >
             Today
           </Button>

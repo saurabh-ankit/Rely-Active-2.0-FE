@@ -30,6 +30,7 @@ import {
 } from '@/utils/roster.utils'
 import { RosterPermission } from '../RosterPermission'
 import {
+  atLocation,
   getUserDisplayName,
   getUserRoleCodes,
   isEmployeeAvailableForDateSlot,
@@ -175,8 +176,8 @@ const DailyShiftManagement = () => {
     return medicalEmployees.filter((e) => {
       if (e.id === employeeId) return false
       if (sourceUser && !usersShareDepartment(sourceUser, e, locationId)) return false
-      const sourceRole = sourceUser ? getUserRoleCodes(sourceUser)[0] : undefined
-      const peerRole = getUserRoleCodes(e)[0]
+      const sourceRole = sourceUser ? getUserRoleCodes(atLocation(sourceUser, locationId))[0] : undefined
+      const peerRole = getUserRoleCodes(atLocation(e, locationId))[0]
       if (!isSameRoleGroup(sourceRole, peerRole)) return false
       return isEmployeeAvailableForDateSlot(e.id, coverTarget.date, window, busyCheckDates, [coverTarget.id])
     })

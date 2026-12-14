@@ -54,7 +54,6 @@ export function OverviewTab({
   const statusRows = [
     { label: 'Open', value: tickets.byStatus.open },
     { label: 'In progress', value: tickets.byStatus.inProgress },
-    { label: 'On hold', value: tickets.byStatus.onHold },
     { label: 'Resolved', value: tickets.byStatus.resolved },
     { label: 'Closed', value: tickets.byStatus.closed },
     { label: 'Cancelled', value: tickets.byStatus.cancelled },
@@ -289,7 +288,7 @@ export function OverviewTab({
         <Panel
           icon={Stethoscope}
           title="Medical"
-          subtitle={`${medical.doctors} doctor${medical.doctors === 1 ? '' : 's'} · ${medical.nurses} nurse${medical.nurses === 1 ? '' : 's'} & caretakers`}
+          subtitle={`${medical.doctors} doctor${medical.doctors === 1 ? '' : 's'} · ${medical.nurses} nurse${medical.nurses === 1 ? '' : 's'} & caregivers`}
           action={
             <Button
               type="button"

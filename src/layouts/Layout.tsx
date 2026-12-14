@@ -1,5 +1,5 @@
-import { useState, Suspense } from 'react'
-import { Outlet } from 'react-router-dom'
+import { useLayoutEffect, useRef, useState, Suspense } from 'react'
+import { Outlet, useLocation } from 'react-router-dom'
 import { ShieldAlert } from 'lucide-react'
 import SetupStatusGuard from '@/components/common/SetupStatusGuard'
 import PageLoader from '@/components/shared/PageLoader'
@@ -13,6 +13,14 @@ import { Sidebar } from './Sidebar'
 
 export default function Layout() {
   const [sidebarOpen, setSidebarOpen] = useState(false)
+  const { pathname } = useLocation()
+  const mainRef = useRef<HTMLElement>(null)
+
+  // Every page opens at the top. Only a new path counts: a query change (tab, filter, view) keeps the scroll.
+  useLayoutEffect(() => {
+    mainRef.current?.scrollTo({ top: 0, left: 0, behavior: 'instant' })
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' })
+  }, [pathname])
   const { isSuperAdmin, logout } = useAuth()
   const { selectedLocationId, locationPermissions, isLoadingLocations, isLoadingPermissions, setShowLocationModal } =
     useLocationContext()
@@ -82,6 +90,7 @@ export default function Layout() {
         <Sidebar isOpen={sidebarOpen} onClose={closeSidebar} />
 
         <main
+          ref={mainRef}
           data-scroll-container
           className="min-h-0 min-w-0 flex-1 bg-white/30 rounded-lg shadow-[2px_3px_6px_0px_rgba(0,0,0,0.06),inset_1px_1px_2px_0px_#FFFFFF] backdrop-blur-[10px] overflow-x-hidden overflow-y-auto m-1 md:m-2 lg:m-3 scroll-smooth"
         >

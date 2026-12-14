@@ -37,9 +37,11 @@ import { ImagePreviewLightbox } from '@/pages/Resident/components/medical/ImageP
 import { RosterPermission } from '../RosterPermission'
 import EditRosterDialog from './EditRosterDialog'
 import {
+  atLocation,
   formatExtraTimeLabel,
   formatShiftDuration,
   getShiftAccent,
+  getUserDepartmentIds,
   getUserDisplayName,
   getUserRoleCodes,
   hasWindowStartPassedOnDate,
@@ -48,6 +50,7 @@ import {
   LEAVE_TYPES,
   resolveAssignmentWindow,
   resolveDisplayTimeRange,
+  shiftRoleLabel,
   statusBadgeClass,
   statusLabelForEvent,
   todayYmdLocal,
@@ -319,11 +322,14 @@ const RosterDetailDialog = ({ open, onOpenChange, event, initialAction = null }:
       if (u.id === event.employeeId) return false
       if (u.isActive === false || u.status === 'INACTIVE') return false
       if (!usersShareDepartment(sourceUser, u, locationId)) return false
-      const sourceRole = getUserRoleCodes(sourceUser)[0]
-      const peerRole = getUserRoleCodes(u)[0]
+      // A shift for one role only (e.g. Driver) can go only to someone in that role's department.
+      const limitedDept = event.assignment?.userLocation?.departmentId
+      if (limitedDept && !getUserDepartmentIds(u, locationId).includes(limitedDept)) return false
+      const sourceRole = getUserRoleCodes(atLocation(sourceUser, locationId))[0]
+      const peerRole = getUserRoleCodes(atLocation(u, locationId))[0]
       return isSameRoleGroup(sourceRole, peerRole)
     })
-  }, [users, event?.employeeId, sourceUser, locationId])
+  }, [users, event?.employeeId, event?.assignment?.userLocation?.departmentId, sourceUser, locationId])
 
   const availableCoverEmployees = useMemo(() => {
     if (!event || !eventWindow) return [] as UserItem[]
@@ -469,6 +475,11 @@ const RosterDetailDialog = ({ open, onOpenChange, event, initialAction = null }:
               <div className="min-w-0 flex-1">
                 <p className="truncate text-[15px] font-semibold text-slate-900">{event.employeeName}</p>
                 <p className="truncate text-sm text-slate-500">{event.departmentName || event.role || 'Staff'}</p>
+                {shiftRoleLabel(event.assignment?.userLocation) ? (
+                  <p className="truncate text-xs font-semibold text-[#2a517c]">
+                    Shift for the {shiftRoleLabel(event.assignment?.userLocation)} role only
+                  </p>
+                ) : null}
               </div>
               <span
                 className={cn(

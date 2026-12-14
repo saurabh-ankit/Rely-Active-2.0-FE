@@ -1,7 +1,7 @@
 import { Label } from '@/components/ui/label'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import React, { useEffect, useMemo, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import PageLoader from '@/components/shared/PageLoader'
 import { type FieldPath, useFieldArray, useForm, useWatch, Controller } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -438,6 +438,10 @@ export const OnboardResidentScreen: React.FC<OnboardResidentScreenProps> = ({
 }) => {
   const navigate = useNavigate()
   const { id: editResidentId } = useParams<{ id: string }>()
+  // "Onboard tenant" on an off-site owner's flat: ?unitId=…&type=TENANT preselects both
+  const [searchParams] = useSearchParams()
+  const presetUnitId = isEditMode ? null : searchParams.get('unitId')
+  const presetTenant = !isEditMode && searchParams.get('type') === 'TENANT'
   const { selectedLocationId, hasResourcePermission } = useLocationContext()
   const canRemoveHousehold = isEditMode && hasResourcePermission('RESIDENT', 'delete')
   const [isRemoveOpen, setIsRemoveOpen] = useState(false)
@@ -1027,6 +1031,20 @@ export const OnboardResidentScreen: React.FC<OnboardResidentScreenProps> = ({
               })),
             })
           }
+        } else if (presetUnitId && allUnits.some((u) => u.id === presetUnitId)) {
+          const presetUnit = allUnits.find((u) => u.id === presetUnitId)!
+          const presetBlock = loadedBlocks.find((b) => b.floors.some((f) => f.id === presetUnit.floorId))
+          if (presetBlock) {
+            setSelectedEntityKey(presetBlock.entityId ?? '')
+            setSelectedBlockId(presetBlock.id)
+            setFloors(toFloorOptions(presetBlock))
+          }
+          setSelectedFloorId(presetUnit.floorId)
+          if (presetTenant) {
+            setValue('residentType', 'TENANT', { shouldValidate: true })
+            setValue('isResiding', true)
+          }
+          setValue('unitId', presetUnit.id, { shouldValidate: true })
         } else if (loadedBlocks.length > 0) {
           const firstBlock = loadedBlocks[0]
           setSelectedEntityKey(firstBlock.entityId ?? '')
@@ -1060,7 +1078,7 @@ export const OnboardResidentScreen: React.FC<OnboardResidentScreenProps> = ({
     return () => {
       isMounted = false
     }
-  }, [selectedLocationId, isEditMode, editResidentId, setValue, resetForm])
+  }, [selectedLocationId, isEditMode, editResidentId, setValue, resetForm, presetUnitId, presetTenant])
 
   /** Picking an entity narrows the blocks to it and skips the levels it doesn't use. */
   const handleEntityChange = (key: string) => {

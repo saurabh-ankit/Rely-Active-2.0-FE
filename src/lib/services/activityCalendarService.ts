@@ -2,17 +2,7 @@ import api from '@/lib/api/axios'
 import { API_ENDPOINTS } from '@/lib/api/endpoints'
 
 /** Mirrors Rely-Active-2.0-BE/src/services/activityCalendar.service.ts */
-export type CalendarCategory =
-  | 'events'
-  | 'appointments'
-  | 'careTasks'
-  | 'shifts'
-  | 'amenities'
-  | 'tickets'
-  | 'assets'
-  | 'visitors'
-  | 'food'
-  | 'feedback'
+export type CalendarCategory = 'events' | 'appointments' | 'amenities' | 'tickets' | 'assets' | 'visitors' | 'food'
 
 export interface CalendarItem {
   id: string

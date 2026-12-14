@@ -452,6 +452,9 @@ function InvoiceDetail({
             <Row label={`SGST @ ${inv.gst.sgstRate}%`} value={formatInr(inv.gst.sgst)} className="text-gray-600" />
           </>
         )}
+        {inv.creditAmount > 0 && (
+          <Row label="Credit carried to next bill" value={formatInr(inv.creditAmount)} className="text-emerald-700" />
+        )}
         {inv.carriedForwardAmount !== 0 && (
           <Row
             label="Previous balance carried forward"

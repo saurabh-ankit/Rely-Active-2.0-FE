@@ -17,6 +17,14 @@ export interface ResidentFamilyMember {
   lastName?: string | null
   relation: string
   isResiding?: boolean
+  /** Set by the server when the member's own hospitalization note is submitted. */
+  isHospitalized?: boolean
+  /** Directory list only: the member is currently marked out. */
+  isOut?: boolean
+  /** Set once a doctor has confirmed the MCCD. */
+  isDeceased?: boolean
+  /** Directory list only: where the MCCD process stands. */
+  lifeRecordStatus?: 'DEATH_INITIATED' | 'DEATH_RECORDED' | 'MCCD_COMPLETED' | null
   gender?: 'MALE' | 'FEMALE' | 'OTHER' | null
   dob?: string | null
   bloodGroup?: string | null
@@ -56,6 +64,14 @@ export interface ResidentItem {
   residentType: ResidentType
   ownershipType?: OwnershipType | null
   isResiding: boolean
+  /** Set when a hospitalization note is submitted; cleared when the resident returns. */
+  isHospitalized?: boolean
+  /** Marked out of the property; sent by the resident list. */
+  isOut?: boolean
+  /** Set once a doctor has confirmed the MCCD. */
+  isDeceased?: boolean
+  /** Directory list only: where the MCCD process stands. */
+  lifeRecordStatus?: 'DEATH_INITIATED' | 'DEATH_RECORDED' | 'MCCD_COMPLETED' | null
   firstName: string
   lastName?: string | null
   gender?: 'MALE' | 'FEMALE' | 'OTHER' | null
@@ -560,6 +576,10 @@ export type ResidentTimelineEventType =
   | 'condition'
   | 'incident'
   | 'fluid_balance'
+  | 'hospitalization'
+  | 'service_pause'
+  | 'in_out'
+  | 'life_record'
 
 export interface ResidentTimelineEvent {
   id: string

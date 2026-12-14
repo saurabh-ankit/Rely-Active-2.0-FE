@@ -17,6 +17,7 @@ import { getPropertyByIdAPI } from '@/lib/services/propertyService'
 import type { EmployeeShiftAssignment, ShiftV2, WeekDay } from '@/lib/services/rosterService'
 import { useLocationStore } from '@/lib/stores/locationStore'
 import {
+  atLocation,
   generateShiftSlots,
   generateSlotsByCount,
   getUserDepartmentIds,
@@ -55,6 +56,7 @@ type BlockOption = {
 /** Derive Medical roster role code used by assign/edit location rules. */
 const resolveMedicalRosterRoleCode = (roleCodes: string[], jobCategoryCodes: string[]): string => {
   if (roleCodes.some((c) => c === 'NURSE' || c.includes('NURSE'))) return 'NURSE'
+  if (roleCodes.some((c) => c === 'CAREGIVER')) return 'CAREGIVER'
   if (roleCodes.some((c) => c === 'DOCTOR' || c.includes('DOCTOR'))) {
     if (jobCategoryCodes.includes('MED_VISITING')) return 'DOCTOR_VISITING'
     if (jobCategoryCodes.includes('MED_INHOUSE')) return 'DOCTOR_INHOUSE'
@@ -161,10 +163,10 @@ const EditRosterDialog = ({
   const medicalRoleCode = useMemo(() => {
     if (!employee || !isMedicalDept) return ''
     return resolveMedicalRosterRoleCode(
-      getUserRoleCodes(employee),
-      getUserJobCategoryCodes(employee, employeeDept?.id, medicalJobCatalog),
+      getUserRoleCodes(atLocation(employee, locationId)),
+      getUserJobCategoryCodes(atLocation(employee, locationId), employeeDept?.id, medicalJobCatalog),
     )
-  }, [employee, isMedicalDept, employeeDept?.id, medicalJobCatalog])
+  }, [employee, isMedicalDept, employeeDept?.id, medicalJobCatalog, locationId])
 
   const isMedicalUnitOnly = isMedicalDept && isMedicalUnitOnlyRosterRole(medicalRoleCode)
   const isMedicalNoAssign = isMedicalDept && isMedicalNoAssignRosterRole(medicalRoleCode)

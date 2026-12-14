@@ -212,3 +212,71 @@ export const unblockAmenitySlotAPI = async (locationId: string, amenityId: strin
   const response = await api.delete(url)
   return response.data
 }
+
+// ── Booking history ───────────────────────────────────────────────────────────
+
+/** Stored status + date: past BOOKED bookings are COMPLETED. */
+export type BookingHistoryStatus = 'UPCOMING' | 'COMPLETED' | 'CANCELLED'
+
+export interface BookingHistoryRow {
+  id: string
+  amenityId: string
+  amenityName: string
+  bookingUnit: 'SLOT' | 'FULL_DAY' | 'NIGHT'
+  date: string
+  /** Last day booked (inclusive). */
+  lastDate: string
+  /** Overnight stays: the morning the guest leaves. */
+  checkOutDate: string | null
+  /** e.g. "10:00 AM – 11:00 AM", "All day", "Check-in 11:00 AM, check-out 10:00 AM". */
+  timeLabel: string
+  unitCount: number
+  unitPrice: number | null
+  chargeAmount: number | null
+  /** Who the booking is for. */
+  personName: string
+  relation: string | null
+  /** The household's resident, when booked for a family member. */
+  householdName: string | null
+  unitNumber: string | null
+  blockName: string | null
+  floorName: string | null
+  /** Staff name, or "Resident app". */
+  bookedBy: string
+  notes: string | null
+  status: BookingHistoryStatus
+  createdAt: string
+  cancelledAt: string | null
+  cancelledBy: string | null
+}
+
+export interface BookingHistoryResult {
+  rows: BookingHistoryRow[]
+  total: number
+  page: number
+  pageSize: number
+  /** For the range, amenity and search (status filter left out). */
+  summary: { total: number; upcoming: number; completed: number; cancelled: number; charges: number }
+}
+
+export interface BookingHistoryParams {
+  from: string
+  to: string
+  status?: BookingHistoryStatus
+  search?: string
+  page?: number
+  pageSize?: number
+}
+
+/** All amenities when amenityId is null, else that amenity only. */
+export const getAmenityBookingHistoryAPI = async (
+  locationId: string,
+  amenityId: string | null,
+  params: BookingHistoryParams,
+): Promise<BookingHistoryResult> => {
+  const url = amenityId
+    ? formatUrl(API_ENDPOINTS.amenitySlots.bookings, locationId, amenityId)
+    : API_ENDPOINTS.amenitySlots.allBookings.replace(':locationId', locationId)
+  const response = await api.get(url, { params })
+  return response.data?.data || response.data
+}

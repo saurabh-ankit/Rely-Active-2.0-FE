@@ -1,11 +1,11 @@
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { TimePicker } from '@/components/ui/time-picker'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ChevronLeft, ChevronRight, IndianRupee, Loader2, Search, UserRound, X } from 'lucide-react'
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Button } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
   blockAmenitySlotAPI,
@@ -75,15 +75,17 @@ interface AmenitySummary {
   availableTo?: string | null
 }
 
-interface SlotManagerDrawerProps {
-  open: boolean
-  onOpenChange: (open: boolean) => void
+interface SlotManagerProps {
   amenity: AmenitySummary | null
   locationId: string
   onConfigUpdated: (amenityId: string, configResponse: AmenitySlotConfigResponse) => void
+  tab: SlotTab
+  onTabChange: (tab: SlotTab) => void
+  /** Content of the Booking history tab. */
+  historyView: ReactNode
 }
 
-type SlotTab = 'bookings' | 'setup'
+export type SlotTab = 'bookings' | 'setup' | 'history'
 
 interface SlotConfigDraft {
   openMinutes: number
@@ -191,14 +193,15 @@ const periodLabel: Record<(typeof groupedPeriodOrder)[number], string> = {
   EVENING: 'Evening',
 }
 
-export function SlotManagerDrawer({
-  open,
-  onOpenChange,
+/** Day-by-day slot bookings, slot setup and booking history of one amenity (on the amenity page). */
+export function SlotManager({
   amenity,
   locationId,
   onConfigUpdated,
-}: SlotManagerDrawerProps) {
-  const [activeTab, setActiveTab] = useState<SlotTab>('bookings')
+  tab: activeTab,
+  onTabChange,
+  historyView,
+}: SlotManagerProps) {
   const [configResponse, setConfigResponse] = useState<AmenitySlotConfigResponse | null>(null)
   const [configLoading, setConfigLoading] = useState(false)
   const [slotsResponse, setSlotsResponse] = useState<AmenitySlotsForDateResponse | null>(null)
@@ -287,10 +290,6 @@ export function SlotManagerDrawer({
   )
 
   useEffect(() => {
-    if (!open) {
-      initialLoadKeyRef.current = null
-      return
-    }
     if (!amenity) return
     const loadKey = `${locationId}:${amenity.id}`
     if (initialLoadKeyRef.current === loadKey) return
@@ -301,10 +300,10 @@ export function SlotManagerDrawer({
       void loadSlots(amenity.id, toYmd(today))
     }, 0)
     return () => window.clearTimeout(handle)
-  }, [open, amenity, locationId, today, loadConfig, loadSlots])
+  }, [amenity, locationId, today, loadConfig, loadSlots])
 
   useEffect(() => {
-    if (!open || !activeSlot) return
+    if (!activeSlot) return
     const shouldSearch =
       !activeSlot.isPast &&
       !activeSlot.isBlocked &&
@@ -326,10 +325,10 @@ export function SlotManagerDrawer({
     }, 280)
 
     return () => window.clearTimeout(handle)
-  }, [residentQuery, activeSlot, open, locationId, amenity?.id])
+  }, [residentQuery, activeSlot, locationId, amenity?.id])
 
   useEffect(() => {
-    if (!open || !activeSlot) return
+    if (!activeSlot) return
     const onEscape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
       event.preventDefault()
@@ -338,7 +337,7 @@ export function SlotManagerDrawer({
     }
     window.addEventListener('keydown', onEscape, true)
     return () => window.removeEventListener('keydown', onEscape, true)
-  }, [open, activeSlot])
+  }, [activeSlot])
 
   const currentConfig: AmenitySlotSetup | null = configResponse?.config || null
   const unit = currentConfig?.bookingUnit ?? 'SLOT'
@@ -1082,35 +1081,37 @@ export function SlotManagerDrawer({
     </div>
   )
 
-  return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="right" className="w-full min-w-3xl p-0">
-        <SheetHeader className="border-b border-gray-200 pb-3">
-          <SheetTitle>{amenity?.name || 'Amenity'}</SheetTitle>
-          <SheetDescription>Manage slots and bookings for this amenity.</SheetDescription>
-          <Tabs
-            value={activeTab}
-            onValueChange={(val) => {
-              const nextTab = val as SlotTab
-              setActiveTab(nextTab)
-              if (nextTab === 'bookings' && amenity) void loadSlots(amenity.id, selectedDateYmd)
-            }}
-            className="mt-2"
-          >
-            <div className="w-full">
-              <TabsList className="flex w-full">
-                <TabsTrigger value="bookings" className="gap-1.5">
-                  Bookings
-                </TabsTrigger>
-                <TabsTrigger value="setup" className="gap-1.5">
-                  Slot setup
-                </TabsTrigger>
-              </TabsList>
-            </div>
-          </Tabs>
-        </SheetHeader>
+  const tabs = (
+    <Tabs
+      value={activeTab}
+      onValueChange={(val) => {
+        const nextTab = val as SlotTab
+        onTabChange(nextTab)
+        if (nextTab === 'bookings' && amenity) void loadSlots(amenity.id, selectedDateYmd)
+      }}
+    >
+      <TabsList className="flex w-full sm:w-auto">
+        <TabsTrigger value="bookings" className="gap-1.5">
+          Bookings
+        </TabsTrigger>
+        <TabsTrigger value="setup" className="gap-1.5">
+          Slot setup
+        </TabsTrigger>
+        <TabsTrigger value="history" className="gap-1.5">
+          Booking history
+        </TabsTrigger>
+      </TabsList>
+    </Tabs>
+  )
 
-        <div className="relative min-h-0 flex-1 overflow-hidden">
+  return (
+    <div className="space-y-4">
+      {tabs}
+      {activeTab === 'history' ? (
+        historyView
+      ) : (
+        // Fixed height: the slot and setup panels pin their actions to the bottom
+        <Card className="relative h-[calc(100dvh-360px)] min-h-[520px] gap-0 overflow-hidden rounded-2xl border-gray-200 bg-white p-0 shadow-sm">
           {configLoading && !configResponse ? (
             <div className="space-y-3 p-4">
               <Skeleton className="h-8 w-44 rounded-lg" />
@@ -1122,10 +1123,10 @@ export function SlotManagerDrawer({
           ) : (
             setupView
           )}
-        </div>
-      </SheetContent>
-    </Sheet>
+        </Card>
+      )}
+    </div>
   )
 }
 
-export default SlotManagerDrawer
+export default SlotManager

@@ -12,7 +12,16 @@ import { BackButton } from '@/components/common/BackButton'
 import { cn, getFileUrl } from '@/lib/utils'
 import { fnbService } from '@/lib/services/fnbService'
 import { useResidentClinicalQuery } from '@/hooks/react-query/resident'
+import {
+  PersonCareBadges,
+  PersonCareCards,
+  PersonCareDialogs,
+  PersonCareMenu,
+  PersonInOutSwitch,
+} from './personCare/PersonCare'
+import { usePersonCare } from './personCare/usePersonCare'
 import { ResidentPersonalDetailsTab, type FnbSubscriptionItem } from './ResidentPersonalDetailsTab'
+import { stoppedOnDay } from './mccd/useMccdStop'
 import { ResidentMedicalTab } from './ResidentMedicalTab'
 import { ResidentConditionMenu } from './medical/ResidentConditionMenu'
 import { FamilyMemberDetailsTab } from './FamilyMemberDetailsTab'
@@ -40,6 +49,19 @@ export const ResidentDetailsScreen: React.FC<ResidentDetailsScreenProps> = ({ is
     : !!resident?.isResiding
   const clinicalQuery = useResidentClinicalQuery(subjectId, subjectResides)
   const currentCondition = clinicalQuery.data?.currentCondition ?? null
+
+  const isGlobal = isGlobalMode || window.location.pathname.includes('/global-settings')
+  const residentDetailsUrl = isGlobal ? `/global-settings/residents/details/${id}` : `/admin/residents/details/${id}`
+  // Hospitalization, pausing and in/out work the same for the resident and for a family member; they are
+  // managed from the admin pages.
+  const care = usePersonCare({
+    subjectId: subjectId ?? '',
+    resident,
+    resides: subjectResides,
+    canView: medicalAccess.canView,
+    canManage: !isGlobal && medicalAccess.canUpdate,
+    residentUrl: residentDetailsUrl,
+  })
 
   const [isLoading, setIsLoading] = useState<boolean>(true)
   const [error, setError] = useState<string | null>(null)
@@ -72,10 +94,9 @@ export const ResidentDetailsScreen: React.FC<ResidentDetailsScreenProps> = ({ is
     return slot
   }
 
-  const isGlobal = isGlobalMode || window.location.pathname.includes('/global-settings')
   const backUrl = isGlobal ? '/global-settings/residents' : '/admin/residents'
   const editUrl = isGlobal ? `/global-settings/residents/edit/${id}` : `/admin/residents/edit/${id}`
-  const residentUrl = isGlobal ? `/global-settings/residents/details/${id}` : `/admin/residents/details/${id}`
+  const residentUrl = residentDetailsUrl
   const memberUrl = (fmId: string) => `${residentUrl}/member/${fmId}`
 
   const fetchFnbSubscriptions = async (resId: string) => {
@@ -132,6 +153,22 @@ export const ResidentDetailsScreen: React.FC<ResidentDetailsScreenProps> = ({ is
       active = false
     }
   }, [id])
+
+  // The doctor's confirmation ends the food packages, so read them again, ended ones included.
+  const [subscriptionsAfterDeath, setSubscriptionsAfterDeath] = useState<FnbSubscriptionItem[]>([])
+  useEffect(() => {
+    if (!id || !care.isDeceased) return
+    fnbService
+      .getResidentPackage(id, true)
+      .then((subs) => setSubscriptionsAfterDeath(Array.isArray(subs) ? (subs as unknown as FnbSubscriptionItem[]) : []))
+      .catch((e) => console.error('Failed to refresh F&B subscriptions:', e))
+  }, [id, care.isDeceased])
+  // Of the cancelled plans, only those the death stopped are shown.
+  const shownSubscriptions = care.isDeceased
+    ? subscriptionsAfterDeath.filter(
+        (sub) => sub.status?.toLowerCase() !== 'cancelled' || stoppedOnDay(care.lifeRecord, sub.endDate),
+      )
+    : fnbSubscriptions
 
   if (isLoading) {
     return <PageLoader isVisible={true} message="Loading..." />
@@ -198,9 +235,12 @@ export const ResidentDetailsScreen: React.FC<ResidentDetailsScreenProps> = ({ is
                 )}
               </div>
               <div className="min-w-0 space-y-1.5">
-                <h1 className="text-xl md:text-2xl font-bold text-gray-900 tracking-tight dark:text-white">
-                  {memberName}
-                </h1>
+                <div className="flex flex-wrap items-center gap-3">
+                  <h1 className="text-xl md:text-2xl font-bold text-gray-900 tracking-tight dark:text-white">
+                    {memberName}
+                  </h1>
+                  <PersonInOutSwitch care={care} />
+                </div>
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span className="rounded-full border border-violet-200 bg-violet-50 px-2.5 py-0.5 text-[11px] font-semibold capitalize text-violet-700">
                     {member.relation || 'Family'}
@@ -218,17 +258,18 @@ export const ResidentDetailsScreen: React.FC<ResidentDetailsScreenProps> = ({ is
                     />
                     {memberResides ? 'Residing' : 'Off-site'}
                   </span>
+                  <PersonCareBadges care={care} />
                 </div>
               </div>
             </div>
 
-            {(canViewMemberCareTeam || clinicalQuery.isSuccess) && (
+            {(canViewMemberCareTeam || clinicalQuery.isSuccess || care.hasMenu) && (
               <div className="flex shrink-0 flex-wrap items-center gap-2">
                 {clinicalQuery.isSuccess && (
                   <ResidentConditionMenu
                     residentId={memberSubjectId}
                     currentCondition={currentCondition}
-                    canUpdate={medicalAccess.canUpdate}
+                    canUpdate={medicalAccess.canUpdate && !care.isDeceased}
                     variant="pill"
                   />
                 )}
@@ -238,6 +279,7 @@ export const ResidentDetailsScreen: React.FC<ResidentDetailsScreenProps> = ({ is
                     <span>View Care Team</span>
                   </button>
                 )}
+                <PersonCareMenu care={care} />
               </div>
             )}
           </div>
@@ -290,24 +332,29 @@ export const ResidentDetailsScreen: React.FC<ResidentDetailsScreenProps> = ({ is
           </div>
         </Card>
 
+        <PersonCareCards care={care} />
+
         {/* Every medical tab reads and writes this member's own records. */}
         <ResidentMedicalTab
           resident={resident}
           familyMember={{ id: member.id as string, isResiding: memberResides }}
           canUpdateResident={medicalAccess.canUpdate}
+          servicesStopped={care.isDeceased}
           canViewMedical={tabAccess.medical && memberResides}
           showOverviewTab={tabAccess.personal}
           overviewContent={
             <FamilyMemberDetailsTab
               resident={resident}
               member={member}
-              fnbSubscriptions={fnbSubscriptions}
+              fnbSubscriptions={shownSubscriptions}
               getSlotDisplayName={getSlotDisplayName}
               onOpenHousehold={() => navigate(residentUrl)}
             />
           }
           onAssignCareTask={() => setIsCareTaskModalOpen(true)}
         />
+
+        <PersonCareDialogs care={care} />
 
         <AssignCareTaskDialog
           open={isCareTaskModalOpen}
@@ -329,7 +376,6 @@ export const ResidentDetailsScreen: React.FC<ResidentDetailsScreenProps> = ({ is
   }
   // Care teams are for residents living here (assigned from Shift & Roster → Manage residents).
   const canViewCareTeam = resident.isResiding && medicalAccess.canView
-
   // Moved in / Admission Date display: e.g. "26 Oct 2026"
   let admissionDateDisplay = 'Not recorded'
   const admissionDateRaw =
@@ -375,7 +421,12 @@ export const ResidentDetailsScreen: React.FC<ResidentDetailsScreenProps> = ({ is
             </div>
 
             <div className="min-w-0 space-y-1.5">
-              <h1 className="text-xl md:text-2xl font-bold text-gray-900 tracking-tight dark:text-white">{fullName}</h1>
+              <div className="flex flex-wrap items-center gap-3">
+                <h1 className="text-xl md:text-2xl font-bold text-gray-900 tracking-tight dark:text-white">
+                  {fullName}
+                </h1>
+                <PersonInOutSwitch care={care} />
+              </div>
               <div className="flex flex-wrap items-center gap-1.5">
                 {/* Owner / Tenant */}
                 <span
@@ -404,7 +455,7 @@ export const ResidentDetailsScreen: React.FC<ResidentDetailsScreenProps> = ({ is
                   {resident.isResiding ? 'Residing' : 'Off-site'}
                 </span>
 
-                {/* Optional Status */}
+                <PersonCareBadges care={care} />
                 {resident.status && resident.status !== 'ACTIVE' && (
                   <span className="rounded-full border border-gray-200 bg-gray-100 px-2.5 py-0.5 text-[11px] font-semibold capitalize text-gray-600">
                     {resident.status.toLowerCase()}
@@ -415,13 +466,13 @@ export const ResidentDetailsScreen: React.FC<ResidentDetailsScreenProps> = ({ is
           </div>
 
           {/* Header Action Buttons (all with pill styling and smooth hover) */}
-          {(clinicalQuery.isSuccess || canViewCareTeam) && (
+          {(clinicalQuery.isSuccess || canViewCareTeam || care.hasMenu) && (
             <div className="flex shrink-0 flex-wrap items-center gap-2">
               {clinicalQuery.isSuccess && (
                 <ResidentConditionMenu
                   residentId={resident.id}
                   currentCondition={currentCondition}
-                  canUpdate={canUpdateResident}
+                  canUpdate={canUpdateResident && !care.isDeceased}
                   variant="pill"
                 />
               )}
@@ -436,6 +487,8 @@ export const ResidentDetailsScreen: React.FC<ResidentDetailsScreenProps> = ({ is
                   <span>View Care Team</span>
                 </button>
               )}
+
+              <PersonCareMenu care={care} />
             </div>
           )}
         </div>
@@ -495,20 +548,24 @@ export const ResidentDetailsScreen: React.FC<ResidentDetailsScreenProps> = ({ is
         </div>
       </Card>
 
+      <PersonCareCards care={care} />
+
       {/* Resident Sidebar Navigation & Content */}
       {tabAccess.personal || tabAccess.medical ? (
         <ResidentMedicalTab
           resident={resident}
           canUpdateResident={medicalAccess.canUpdate}
+          servicesStopped={care.isDeceased}
           canViewMedical={tabAccess.medical && resident.isResiding}
           showOverviewTab={tabAccess.personal}
           overviewContent={
             <ResidentPersonalDetailsTab
               resident={resident}
-              fnbSubscriptions={fnbSubscriptions}
+              fnbSubscriptions={shownSubscriptions}
               getSlotDisplayName={getSlotDisplayName}
               canUpdateResident={canUpdateResident}
               onAssignFoodPackage={() => navigate(editUrl)}
+              servicesStopped={care.isDeceased}
               onOpenFamilyMember={(fmId) => navigate(memberUrl(fmId))}
             />
           }
@@ -519,6 +576,8 @@ export const ResidentDetailsScreen: React.FC<ResidentDetailsScreenProps> = ({ is
           You don&apos;t have access to this resident&apos;s Profile or Medical sections.
         </Card>
       )}
+
+      <PersonCareDialogs care={care} />
 
       {/* Assign Care Task Modal */}
       {resident && (

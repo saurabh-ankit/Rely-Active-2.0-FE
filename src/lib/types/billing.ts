@@ -22,6 +22,7 @@ export type BillingServiceType =
   | 'MISCELLANEOUS_AS_SERVICE'
   | 'MISCELLANEOUS_AT_BILLING'
   | 'CARRY_FORWARD'
+  | 'CREDIT_FORWARD'
 
 export type PaymentMethod = 'CASH' | 'UPI' | 'CHEQUE' | 'CARD' | 'NET_BANKING' | 'OTHER'
 
@@ -57,6 +58,8 @@ export interface PreviewService {
   serviceEndDate: string
   date: string
   isAdjustment: boolean
+  /** PAUSE_REFUND: credit for paused package days; a discount on the bill doesn't apply to it. */
+  adjustmentReason?: 'PAUSE_REFUND' | null
   /** Old flat the charge was used in, when the resident has since moved here. */
   fromUnitId: string | null
   fromUnitNumber: string | null
@@ -202,6 +205,8 @@ export interface Invoice {
   } | null
   /** Older invoices' balances carried into this one (outside discount and GST). */
   carriedForwardAmount: number
+  /** Refunds beyond this bill's charges; taken off the next bill. */
+  creditAmount: number
   total: number
   discountedAmount: number
   /** Still owed; 0 once paid or carried into a newer invoice. */

@@ -1,12 +1,6 @@
 import api from '@/lib/api/axios'
 import { API_ENDPOINTS } from '@/lib/api/endpoints'
-import type {
-  CreateUserPayload,
-  CrmReportingManager,
-  CrmUserOptionsResponse,
-  UpdateUserPayload,
-  UserItem,
-} from '@/lib/types'
+import type { CreateUserPayload, CrmUserOptionsResponse, UpdateUserPayload, UserItem } from '@/lib/types'
 import type {
   EmployeeActivityParams,
   EmployeeActivityRecordsPage,
@@ -74,25 +68,9 @@ export const getUserAccessiblePropertiesAPI = async (): Promise<Array<{ id: stri
   return response.data?.data || response.data
 }
 
-export const getCrmReportingManagersAPI = async (params?: {
-  crmRole?: string | null
-  excludeUserId?: string
-}): Promise<CrmReportingManager[]> => {
+/** CRM job categories and reporting managers, live from Rely CRM (fails when the CRM is unreachable). */
+export const getCrmUserOptionsAPI = async (params?: { excludeUserId?: string }): Promise<CrmUserOptionsResponse> => {
   const query: Record<string, string> = {}
-  if (params?.crmRole) query.crmRole = params.crmRole
-  if (params?.excludeUserId) query.excludeUserId = params.excludeUserId
-  const response = await api.get(API_ENDPOINTS.user.crmReportingManagers, {
-    params: Object.keys(query).length > 0 ? query : undefined,
-  })
-  return response.data?.data || []
-}
-
-export const getCrmUserOptionsAPI = async (params?: {
-  crmRole?: string | null
-  excludeUserId?: string
-}): Promise<CrmUserOptionsResponse> => {
-  const query: Record<string, string> = {}
-  if (params?.crmRole) query.crmRole = params.crmRole
   if (params?.excludeUserId) query.excludeUserId = params.excludeUserId
   const response = await api.get(API_ENDPOINTS.user.crmOptions, {
     params: Object.keys(query).length > 0 ? query : undefined,
