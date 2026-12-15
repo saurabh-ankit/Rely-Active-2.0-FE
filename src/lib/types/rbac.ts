@@ -44,9 +44,25 @@ export interface DepartmentItem {
   id: string
   name: string
   code: string
+  /** The flow (L3 screens, web module) the department works in, e.g. HK or RNM. */
+  flowCode?: string | null
+  /** Created by an admin (not one of the standard departments). */
+  isCustom?: boolean
   description?: string | null
   isActive: boolean
   jobCategories?: JobCategoryItem[]
+}
+
+/** A flow a new department can work in. */
+export interface DepartmentFlowItem {
+  code: string
+  name: string
+}
+
+export interface CreateDepartmentInput {
+  name: string
+  flowCode: string
+  jobCategories?: string[]
 }
 
 export interface ResourceItem {

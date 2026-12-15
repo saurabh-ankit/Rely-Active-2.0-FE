@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { Plus, ShieldCheck, Stethoscope, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { AdminTag } from '@/components/employees/EmployeeCells'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import type { DepartmentItem } from '@/lib/types'
@@ -10,17 +11,15 @@ import {
   type ExtraRoleDraft,
   extraRoleChoicesFor,
   isMedical,
-  isSingleExtraRole,
   newExtraRoleDraft,
 } from './additionalRoles'
 import { RolePropertyPicker } from './RolePropertyPicker'
 
 /**
- * An employee's extra roles, on top of the role chosen above. Operational Staff and named
- * "Other" roles (e.g. Driver) can be combined; each role works in one department (the flow the
- * staff app opens) at its own properties. A Doctor or Nurse can instead add Property Admin, at
- * any properties (the same ones as their medical role too), and a Property Admin can add a
- * Doctor or Nurse role.
+ * An employee's extra roles, on top of the role chosen above. Operational Staff can hold several
+ * roles, one per department (the flow the staff app opens), each at its own properties and with an
+ * optional name (e.g. Driver). A Doctor or Nurse can instead add Admin, at any properties (the same
+ * ones as their medical role too), and an Admin can add a Doctor or Nurse role.
  */
 
 interface AdditionalRolesSectionProps {
@@ -63,16 +62,17 @@ export function AdditionalRolesSection({
   doctorDetails,
 }: AdditionalRolesSectionProps) {
   const operationalDepartments = departments.filter((d) => !isMedical(d) && d.isActive !== false)
-  const hasEmployee = primaryRoleCode === 'EMPLOYEE' || drafts.some((d) => d.roleCode === 'EMPLOYEE')
 
   const update = (key: string, patch: Partial<ExtraRoleDraft>) =>
     onChange(drafts.map((d) => (d.key === key ? { ...d, ...patch } : d)))
 
   const choices = extraRoleChoicesFor(primaryRoleCode)
-  const adminOnly = choices.length === 1 && choices[0] === 'ADMIN'
-  const medicalOnly = choices.includes('DOCTOR')
-  // Doctor/Nurse + Property Admin: one extra role only.
-  const canAdd = choices.length > 0 && !(isSingleExtraRole(primaryRoleCode) && drafts.length > 0)
+  const canAddEmployee = choices.includes('EMPLOYEE')
+  // Admin roles can be added again and again (each at its own properties).
+  const canAddAdmin = choices.includes('ADMIN')
+  // One Doctor or Nurse role at most.
+  const canAddMedical =
+    choices.includes('DOCTOR') && !drafts.some((d) => d.roleCode === 'DOCTOR' || d.roleCode === 'NURSE')
 
   const medDepartment = departments.find((d) => isMedical(d))
   const medCategories = medDepartment?.jobCategories || []
@@ -80,19 +80,19 @@ export function AdditionalRolesSection({
   const categoriesFor = (code: ExtraRoleCode) =>
     medCategories.filter((jc) => isInhouse(jc) || (code === 'DOCTOR' && isVisiting(jc)))
 
-  const addRole = () =>
+  const addRole = (code: ExtraRoleCode) =>
     onChange([
       ...drafts,
-      adminOnly
+      code === 'ADMIN'
         ? newExtraRoleDraft({ roleCode: 'ADMIN', locIds: [] })
-        : medicalOnly
+        : code === 'DOCTOR'
           ? newExtraRoleDraft({
               roleCode: 'DOCTOR',
               departmentId: medDepartment?.id || '',
               jobCategoryId: inhouseId,
               locIds: [],
             })
-          : newExtraRoleDraft({ roleCode: 'OTHER', locIds: [...defaultLocIds] }),
+          : newExtraRoleDraft({ roleCode: 'EMPLOYEE', locIds: [...defaultLocIds] }),
     ])
 
   return (
@@ -207,7 +207,7 @@ export function AdditionalRolesSection({
                 <div className="flex items-center justify-between">
                   <span className="flex items-center gap-1.5 text-xs font-bold text-gray-700">
                     <ShieldCheck className="w-4 h-4 text-[#005390]" />
-                    Property Admin
+                    Role {i + 2} <span className="font-medium text-gray-500">· Admin (ADMIN)</span>
                   </span>
                   <Button
                     type="button"
@@ -220,16 +220,43 @@ export function AdditionalRolesSection({
                     Remove
                   </Button>
                 </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div>
+                    <Label
+                      htmlFor={`${draft.key}-admin-dept`}
+                      className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-gray-700"
+                    >
+                      Department <AdminTag />
+                    </Label>
+                    <Input
+                      id={`${draft.key}-admin-dept`}
+                      maxLength={150}
+                      placeholder="e.g. Finance"
+                      helperText="Optional. Type any department name."
+                      value={draft.departmentLabel}
+                      onChange={(e) => update(draft.key, { departmentLabel: e.target.value })}
+                    />
+                  </div>
+                  <Input
+                    id={`${draft.key}-admin-name`}
+                    label="Role Name"
+                    maxLength={100}
+                    placeholder="Admin"
+                    helperText="Optional, e.g. Accounts Manager. Left empty, the role is shown as Admin."
+                    value={draft.roleName}
+                    onChange={(e) => update(draft.key, { roleName: e.target.value })}
+                  />
+                </div>
                 {showProperties ? (
+                  // A property can be in one Admin role only, so no "use for all roles" here.
                   <RolePropertyPicker
-                    label="Properties they administer"
+                    label="Properties they administer in this role"
                     properties={properties}
                     selected={draft.locIds}
                     onChange={(locIds) => update(draft.key, { locIds })}
-                    onApplyToAllRoles={onApplyToAllRoles ? () => onApplyToAllRoles(draft.locIds) : undefined}
                   />
                 ) : (
-                  <p className="text-xs text-gray-500">Property Admin at this property.</p>
+                  <p className="text-xs text-gray-500">Admin at this property.</p>
                 )}
                 {error && <p className="text-xs font-semibold text-red-500">{error}</p>}
               </div>
@@ -241,7 +268,9 @@ export function AdditionalRolesSection({
               className={`rounded-2xl border p-4 space-y-4 ${error ? 'border-red-300 bg-red-50/30' : 'border-gray-200 bg-white'}`}
             >
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-gray-700">Role {i + 2}</span>
+                <span className="text-xs font-bold text-gray-700">
+                  Role {i + 2} <span className="font-medium text-gray-500">· Operational Staff (EMPLOYEE)</span>
+                </span>
                 <Button
                   type="button"
                   variant="ghost"
@@ -255,46 +284,29 @@ export function AdditionalRolesSection({
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div>
-                  <Label htmlFor={`${draft.key}-role`} className="block text-xs font-semibold text-gray-700 mb-1.5">
-                    System Role <span className="text-red-500 font-bold">*</span>
-                  </Label>
-                  <Select
-                    value={draft.roleCode}
-                    onValueChange={(val) =>
-                      update(draft.key, {
-                        roleCode: (val as ExtraRoleCode) || 'OTHER',
-                        ...(val === 'EMPLOYEE' ? { roleName: '' } : { jobCategoryId: draft.jobCategoryId }),
-                      })
-                    }
-                  >
-                    <SelectTrigger id={`${draft.key}-role`} className={`${triggerClass} border-gray-200`}>
-                      <SelectValue placeholder="Select Role" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {(!hasEmployee || draft.roleCode === 'EMPLOYEE') && (
-                        <SelectItem value="EMPLOYEE">Operational Staff (EMPLOYEE)</SelectItem>
-                      )}
-                      <SelectItem value="OTHER">Other (OTHER)</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
+                <Input
+                  id={`${draft.key}-name`}
+                  label="Role Name"
+                  maxLength={100}
+                  placeholder="Operational Staff"
+                  helperText="Optional, e.g. Driver. Left empty, the role is shown as Operational Staff."
+                  value={draft.roleName}
+                  onChange={(e) => update(draft.key, { roleName: e.target.value })}
+                />
 
-                {draft.roleCode === 'OTHER' && (
-                  <Input
-                    id={`${draft.key}-name`}
-                    label="Role Name"
-                    required
-                    maxLength={100}
-                    placeholder="e.g. Driver"
-                    value={draft.roleName}
-                    onChange={(e) => update(draft.key, { roleName: e.target.value })}
-                  />
-                )}
+                <Input
+                  id={`${draft.key}-dept-name`}
+                  label="Department Name"
+                  maxLength={150}
+                  placeholder={dept?.name || 'e.g. Night Crew'}
+                  helperText="Optional. Left empty, the workflow's department name is shown."
+                  value={draft.departmentLabel}
+                  onChange={(e) => update(draft.key, { departmentLabel: e.target.value })}
+                />
 
                 <div>
                   <Label htmlFor={`${draft.key}-dept`} className="block text-xs font-semibold text-gray-700 mb-1.5">
-                    Department / Workflow <span className="text-red-500 font-bold">*</span>
+                    Workflow <span className="text-red-500 font-bold">*</span>
                   </Label>
                   <Select
                     value={draft.departmentId || undefined}
@@ -315,12 +327,7 @@ export function AdditionalRolesSection({
 
                 <div>
                   <Label htmlFor={`${draft.key}-jc`} className="block text-xs font-semibold text-gray-700 mb-1.5">
-                    Job Category{' '}
-                    {draft.roleCode === 'EMPLOYEE' ? (
-                      <span className="text-red-500 font-bold">*</span>
-                    ) : (
-                      <span className="font-normal text-gray-400">(optional)</span>
-                    )}
+                    Job Category <span className="text-red-500 font-bold">*</span>
                   </Label>
                   <Select
                     value={draft.jobCategoryId || undefined}
@@ -357,16 +364,44 @@ export function AdditionalRolesSection({
           )
         })}
 
-        {canAdd && (
-          <Button
-            type="button"
-            variant="outline"
-            onClick={addRole}
-            className="h-9 rounded-xl text-xs font-semibold text-[#005390]"
-          >
-            <Plus className="w-4 h-4 mr-1" />
-            {adminOnly ? 'Make Property Admin too' : medicalOnly ? 'Add Doctor or Nurse role' : 'Add another role'}
-          </Button>
+        {(canAddEmployee || canAddAdmin || canAddMedical) && (
+          <div className="flex flex-wrap gap-2">
+            {canAddEmployee && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => addRole('EMPLOYEE')}
+                className="h-9 rounded-xl text-xs font-semibold text-[#005390]"
+              >
+                <Plus className="w-4 h-4 mr-1" />
+                Add another role
+              </Button>
+            )}
+            {canAddAdmin && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => addRole('ADMIN')}
+                className="h-9 rounded-xl text-xs font-semibold text-[#005390]"
+              >
+                <Plus className="w-4 h-4 mr-1" />
+                {primaryRoleCode === 'ADMIN' || drafts.some((d) => d.roleCode === 'ADMIN')
+                  ? 'Add another Admin role'
+                  : 'Make Admin too'}
+              </Button>
+            )}
+            {canAddMedical && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => addRole('DOCTOR')}
+                className="h-9 rounded-xl text-xs font-semibold text-[#005390]"
+              >
+                <Plus className="w-4 h-4 mr-1" />
+                Add Doctor or Nurse role
+              </Button>
+            )}
+          </div>
         )}
       </div>
     </section>

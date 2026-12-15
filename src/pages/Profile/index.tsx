@@ -244,7 +244,10 @@ export default function UserProfilePage() {
   const fullName =
     `${watchedFirstName || ''} ${watchedLastName || ''}`.trim() || watchedEmail || user?.email || 'User Profile'
   const userInitial = (watchedFirstName || watchedEmail || user?.email || 'A').charAt(0).toUpperCase()
-  const roleTitle = isSuperAdmin ? 'Super Admin' : user?.roles?.includes('ADMIN') ? 'Property Admin' : 'Admin'
+  // An Admin may have a name of their own (e.g. Facility Head).
+  const roleTitle = isSuperAdmin
+    ? 'Super Admin'
+    : user?.scopes?.find((s) => s.roleCode === 'ADMIN' && s.roleLabel)?.roleLabel || 'Admin'
 
   return (
     <div className="w-full space-y-4 pb-12">

@@ -19,7 +19,6 @@ import {
 } from 'lucide-react'
 import { useAuth } from '@/hooks/useAuth'
 import { useLocationContext } from '@/hooks/useLocation'
-import { REPORT_ROLES } from '@/pages/Reports/roles'
 import { getDepartmentManagerType } from '@/utils/departmentManager'
 
 export interface NavItem {
@@ -88,14 +87,26 @@ export const NAV_ITEMS: NavItem[] = [
     keywords: ['invoices', 'payments'],
   },
   { icon: PartyPopper, label: 'Events', href: '/admin/events', resourceKey: 'EVENTS', keywords: ['venues'] },
-  { icon: Dumbbell, label: 'Amenities', href: '/admin/amenities', keywords: ['slots', 'booking'] },
-  { icon: FileSpreadsheet, label: 'Reports', href: '/admin/reports', keywords: ['export', 'xlsx'] },
+  {
+    icon: Dumbbell,
+    label: 'Amenities',
+    href: '/admin/amenities',
+    resourceKey: 'AMENITIES',
+    keywords: ['slots', 'booking'],
+  },
+  {
+    icon: FileSpreadsheet,
+    label: 'Reports',
+    href: '/admin/reports',
+    resourceKey: 'REPORTS',
+    keywords: ['export', 'xlsx'],
+  },
   { icon: Settings, label: 'Settings', href: '/admin/settings', keywords: ['preferences'] },
 ]
 
 /** The modules this user may open: the single source for the sidebar and the command palette. */
 export function useNavItems(): NavItem[] {
-  const { user, isSuperAdmin, roles } = useAuth()
+  const { user, isSuperAdmin } = useAuth()
   const { hasResourcePermission } = useLocationContext()
   const managerType = getDepartmentManagerType(user)
 
@@ -104,9 +115,6 @@ export function useNavItems(): NavItem[] {
     if (item.href === '/admin/task-calendar') {
       if (managerType) return false
       return isSuperAdmin || hasResourcePermission('ACTIVITY_CALENDAR', 'view')
-    }
-    if (item.href === '/admin/reports') {
-      return isSuperAdmin || roles.some((r) => REPORT_ROLES.includes(r))
     }
     // Department managers see only their department's module (not Amenities).
     if (managerType) {

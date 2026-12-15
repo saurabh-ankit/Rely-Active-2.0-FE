@@ -39,6 +39,9 @@ export const ResidentDetailsScreen: React.FC<ResidentDetailsScreenProps> = ({ is
   const { id, memberId } = useParams<{ id: string; memberId?: string }>()
   const profileAccess = useResourceAccess(RESOURCE.RESIDENT_DIRECTORY)
   const medicalAccess = useResourceAccess(RESOURCE.RESIDENT_MEDICAL)
+  const rosterAccess = useResourceAccess(RESOURCE.ROSTER)
+  // The care team can be changed by anyone who edits the Medical tab or the roster (same rows).
+  const canEditCareTeam = medicalAccess.canUpdate || rosterAccess.canUpdate
   const canUpdateResident = profileAccess.canUpdate
   // On a family member's profile, condition and clinical data are that member's own.
   const subjectId = id ? clinicalSubjectId(id, memberId) : undefined
@@ -370,6 +373,7 @@ export const ResidentDetailsScreen: React.FC<ResidentDetailsScreenProps> = ({ is
           residentId={memberSubjectId}
           residentName={memberName}
           propertyId={resident.locId || (resident as unknown as Record<string, string>).loc_id || null}
+          canEdit={canEditCareTeam}
         />
       </div>
     )
@@ -600,6 +604,7 @@ export const ResidentDetailsScreen: React.FC<ResidentDetailsScreenProps> = ({ is
           residentId={resident.id}
           residentName={fullName}
           propertyId={resident.locId || (resident as unknown as Record<string, string>).loc_id || null}
+          canEdit={canEditCareTeam}
         />
       )}
     </div>

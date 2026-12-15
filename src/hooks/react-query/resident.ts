@@ -1,7 +1,12 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { residentService } from '@/lib/services/residentService'
-import { getCareTeamAPI, assignCareTeamMemberAPI, removeCareTeamMemberAPI } from '@/lib/services/residentService'
+import {
+  getCareTeamAPI,
+  getCareTeamCandidatesAPI,
+  assignCareTeamMemberAPI,
+  removeCareTeamMemberAPI,
+} from '@/lib/services/residentService'
 import type {
   GetResidentsParams,
   LocationMedicineOption,
@@ -36,6 +41,7 @@ export const RESIDENT_KEYS = {
   list: (params?: GetResidentsParams) => ['residents', 'list', params] as const,
   byId: (id?: string) => ['residents', 'detail', id] as const,
   careTeam: (residentId?: string) => ['residents', 'care-team', residentId] as const,
+  careTeamCandidates: (residentId?: string) => ['residents', 'care-team-candidates', residentId] as const,
   clinical: (residentId?: string) => ['residents', 'clinical', residentId] as const,
   incidentSop: (residentId?: string, incidentId?: string | null) =>
     ['residents', 'incident-sop', residentId, incidentId] as const,
@@ -477,12 +483,23 @@ export const useCareTeamQuery = (residentId?: string, enabled = true) => {
   })
 }
 
+/** Staff who can be added to the care team (nurses, caregivers, in-house doctors of the property). */
+export const useCareTeamCandidatesQuery = (residentId?: string, enabled = true) => {
+  return useQuery({
+    queryKey: RESIDENT_KEYS.careTeamCandidates(residentId),
+    queryFn: () => getCareTeamCandidatesAPI(residentId!),
+    enabled: enabled && !!residentId,
+  })
+}
+
 export const useAssignCareTeamMutation = (residentId: string) => {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (payload: AssignCareTeamPayload) => assignCareTeamMemberAPI(residentId, payload),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: RESIDENT_KEYS.careTeam(residentId) })
+      // The roster's "Manage residents" shows the same rows.
+      void queryClient.invalidateQueries({ queryKey: ['employee-care-team'] })
     },
   })
 }
@@ -493,6 +510,7 @@ export const useRemoveCareTeamMemberMutation = (residentId: string) => {
     mutationFn: (memberId: string) => removeCareTeamMemberAPI(residentId, memberId),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: RESIDENT_KEYS.careTeam(residentId) })
+      void queryClient.invalidateQueries({ queryKey: ['employee-care-team'] })
     },
   })
 }

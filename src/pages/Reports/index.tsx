@@ -4,17 +4,16 @@ import { PageHeader } from '@/components/common/PageHeader'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useReportsQuery } from '@/hooks/react-query/reports'
-import { useAuth } from '@/hooks/useAuth'
+import { useResourceAccess } from '@/hooks/useResourceAccess'
+import { RESOURCE } from '@/lib/permissions/resourceKeys'
 import { useLocation } from '@/hooks/useLocation'
 import { cn } from '@/lib/utils'
 import { REPORT_CARD_STYLE } from './reportCards'
-import { REPORT_ROLES } from './roles'
 
 /** Excel reports for the selected property: one card per module, each opening its preview and download page. */
 export default function ReportsPage() {
-  const { roles, isSuperAdmin } = useAuth()
   const { selectedLocationId, selectedLocationName } = useLocation()
-  const canView = isSuperAdmin || roles.some((r) => REPORT_ROLES.includes(r))
+  const canView = useResourceAccess(RESOURCE.REPORTS).canView
   const { data, isLoading, isError, error, refetch } = useReportsQuery(selectedLocationId, canView)
 
   const propertyName = data?.property.name ?? selectedLocationName ?? 'this property'
@@ -24,7 +23,9 @@ export default function ReportsPage() {
       <div className="flex h-[70vh] flex-col items-center justify-center p-6 text-center">
         <ShieldAlert className="mb-4 h-12 w-12 text-rose-500" />
         <h2 className="mb-1 text-xl font-bold text-gray-900">Access Denied</h2>
-        <p className="max-w-md text-sm text-gray-500">Only a Super Admin or Admin can view and download reports.</p>
+        <p className="max-w-md text-sm text-gray-500">
+          You don&apos;t have access to reports for this property. Ask a Super Admin to give you Reports access.
+        </p>
       </div>
     )
   }
