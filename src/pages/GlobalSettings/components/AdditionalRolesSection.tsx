@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { Plus, ShieldCheck, Stethoscope, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -13,7 +13,6 @@ import {
   isMedical,
   newExtraRoleDraft,
 } from './additionalRoles'
-import { NEW_DEPARTMENT_VALUE, NewDepartmentDialog } from './NewDepartmentDialog'
 import { RolePropertyPicker } from './RolePropertyPicker'
 
 /**
@@ -63,8 +62,6 @@ export function AdditionalRolesSection({
   doctorDetails,
 }: AdditionalRolesSectionProps) {
   const operationalDepartments = departments.filter((d) => !isMedical(d) && d.isActive !== false)
-  /** The role whose "New department" dialog is open. */
-  const [newDeptFor, setNewDeptFor] = useState<string | null>(null)
 
   const update = (key: string, patch: Partial<ExtraRoleDraft>) =>
     onChange(drafts.map((d) => (d.key === key ? { ...d, ...patch } : d)))
@@ -313,13 +310,7 @@ export function AdditionalRolesSection({
                   </Label>
                   <Select
                     value={draft.departmentId || undefined}
-                    onValueChange={(val) => {
-                      if (val === NEW_DEPARTMENT_VALUE) {
-                        setNewDeptFor(draft.key)
-                        return
-                      }
-                      update(draft.key, { departmentId: val || '', jobCategoryId: '' })
-                    }}
+                    onValueChange={(val) => update(draft.key, { departmentId: val || '', jobCategoryId: '' })}
                   >
                     <SelectTrigger id={`${draft.key}-dept`} className={`${triggerClass} border-gray-200`}>
                       <SelectValue placeholder="Select Department" />
@@ -330,9 +321,6 @@ export function AdditionalRolesSection({
                           {d.name} ({d.code}){usedElsewhere.has(d.id) ? ' — used by another role' : ''}
                         </SelectItem>
                       ))}
-                      <SelectItem value={NEW_DEPARTMENT_VALUE} className="font-semibold text-[#005390]">
-                        + New department…
-                      </SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
@@ -416,16 +404,6 @@ export function AdditionalRolesSection({
           </div>
         )}
       </div>
-      <NewDepartmentDialog
-        open={newDeptFor !== null}
-        onOpenChange={(open) => {
-          if (!open) setNewDeptFor(null)
-        }}
-        onCreated={(dept) => {
-          if (newDeptFor)
-            update(newDeptFor, { departmentId: dept.id, jobCategoryId: dept.jobCategories?.[0]?.id || '' })
-        }}
-      />
     </section>
   )
 }

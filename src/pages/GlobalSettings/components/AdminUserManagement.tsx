@@ -64,7 +64,6 @@ import { WEEK_DAYS } from '@/pages/ShiftRoster/utils'
 import type { WeekDay } from '@/lib/types/roster'
 import { AdditionalRolesSection } from './AdditionalRolesSection'
 import { RolePropertyPicker } from './RolePropertyPicker'
-import { NEW_DEPARTMENT_VALUE, NewDepartmentDialog } from './NewDepartmentDialog'
 import { ManageLocationsDialog } from './ManageLocationsDialog'
 import {
   extraRoleChoicesFor,
@@ -480,8 +479,6 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
   /** Operational Staff and Admins can be given a name of their own (e.g. Driver, Facility Head). */
   const isEmployeeRole = roleUpper === 'EMPLOYEE'
   const isPropertyAdminRole = roleUpper === 'ADMIN'
-  /** The role whose department dropdown opened "New department" ('' = the role above). */
-  const [newDeptFor, setNewDeptFor] = useState<string | null>(null)
   /**
    * Operational Staff can hold more roles (one per department), and a Doctor or Nurse can also be
    * an Admin; every other role is held on its own.
@@ -1638,13 +1635,7 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
                         render={({ field }) => (
                           <Select
                             value={field.value || undefined}
-                            onValueChange={(val) => {
-                              if (val === NEW_DEPARTMENT_VALUE) {
-                                setNewDeptFor('')
-                                return
-                              }
-                              field.onChange(val || '')
-                            }}
+                            onValueChange={(val) => field.onChange(val || '')}
                             disabled={isMedicalRole}
                           >
                             <SelectTrigger
@@ -1663,11 +1654,6 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
                                   </SelectItem>
                                 )
                               })}
-                              {!isMedicalRole && (
-                                <SelectItem value={NEW_DEPARTMENT_VALUE} className="font-semibold text-[#005390]">
-                                  + New department…
-                                </SelectItem>
-                              )}
                             </SelectContent>
                           </Select>
                         )}
@@ -1723,16 +1709,6 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
                   {isDoctorRole && renderDoctorDetails(isVisitingJobCategory)}
                 </div>
               )}
-              <NewDepartmentDialog
-                open={newDeptFor === ''}
-                onOpenChange={(open) => {
-                  if (!open) setNewDeptFor(null)
-                }}
-                onCreated={(dept) => {
-                  setValue('selectedDepartmentId', dept.id, { shouldValidate: true })
-                  setValue('selectedJobCategoryId', dept.jobCategories?.[0]?.id || '', { shouldValidate: true })
-                }}
-              />
 
               {!isLocationScoped && !isSuperAdminRole && (
                 <div className="border-t border-gray-100 pt-4">
