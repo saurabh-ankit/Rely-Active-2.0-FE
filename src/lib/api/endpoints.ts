@@ -82,6 +82,7 @@ export const API_ENDPOINTS = {
     incidentSopStep: (residentId: string, incidentId: string, stepId: string) =>
       clinicalResidentUrl(BASE_URL, residentId, `/incidents/${incidentId}/sop/${stepId}`),
     documents: (residentId: string) => clinicalResidentUrl(BASE_URL, residentId, `/documents`),
+    assets: (residentId: string) => clinicalResidentUrl(BASE_URL, residentId, `/assets`),
     timeline: (residentId: string) => clinicalResidentUrl(BASE_URL, residentId, `/timeline`),
     hospitalizationRequests: (residentId: string) =>
       clinicalResidentUrl(BASE_URL, residentId, `/hospitalization/requests`),

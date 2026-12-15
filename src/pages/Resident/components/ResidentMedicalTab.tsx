@@ -9,6 +9,7 @@ import {
   HeartPulse,
   History,
   Hospital,
+  Package,
   Pill,
   Stethoscope,
   TriangleAlert,
@@ -18,6 +19,7 @@ import {
 import { Card } from '@/components/ui/card'
 import type { ResidentItem } from '@/lib/types'
 import {
+  useResidentAssetsQuery,
   useResidentClinicalQuery,
   useResidentDocumentsQuery,
   useResidentLabReportsQuery,
@@ -26,6 +28,8 @@ import { useHospitalizationHistoryQuery } from '@/hooks/react-query/hospitalizat
 import { useCareTaskAssignmentsQuery } from '@/hooks/react-query/medical'
 import { cn } from '@/lib/utils'
 import { clinicalSubjectId } from '@/lib/clinicalSubject'
+import { useResourceAccess } from '@/hooks/useResourceAccess'
+import { RESOURCE } from '@/lib/permissions/resourceKeys'
 import { MedicationsTab } from './medical/MedicationsTab'
 import { VitalsTab } from './medical/VitalsTab'
 import { CareTaskTab } from './medical/CareTaskTab'
@@ -37,6 +41,7 @@ import { TimelineTab } from './medical/TimelineTab'
 import { HospitalizationTab } from './medical/HospitalizationTab'
 import { DoctorSuggestionsTab } from './medical/DoctorSuggestionsTab'
 import { DocumentsTab } from './medical/DocumentsTab'
+import { AssignAssetTab } from './medical/AssignAssetTab'
 import { ClinicalErrorBanner } from './medical/ClinicalShared'
 
 export interface ResidentMedicalTabProps {
@@ -68,6 +73,7 @@ export type MedicalSubTab =
   | 'timeline'
   | 'doctor-suggestions'
   | 'documents'
+  | 'assign-asset'
 
 const VALID_SUBTABS: MedicalSubTab[] = [
   'overview',
@@ -82,6 +88,7 @@ const VALID_SUBTABS: MedicalSubTab[] = [
   'timeline',
   'doctor-suggestions',
   'documents',
+  'assign-asset',
 ]
 
 interface SubTabItemConfig {
@@ -143,6 +150,10 @@ export const ResidentMedicalTab: React.FC<ResidentMedicalTabProps> = ({
   const clinicalQuery = useResidentClinicalQuery(subjectId, canViewMedical)
   const labReportsQuery = useResidentLabReportsQuery(subjectId, canViewMedical)
   const documentsQuery = useResidentDocumentsQuery(subjectId, canViewMedical)
+  // Assets are assigned to the resident (not family members) and need the Asset Assignments permission.
+  const assetAccess = useResourceAccess(RESOURCE.ASSET_ASSIGNMENTS)
+  const showAssets = !familyMember && assetAccess.canView
+  const assetsQuery = useResidentAssetsQuery(resident.id, showAssets)
   // Hospitalization belongs to the resident, so family member profiles don't have this tab.
   const showHospitalization = canViewMedical
   const hospitalizationQuery = useHospitalizationHistoryQuery(subjectId, showHospitalization)
@@ -167,6 +178,7 @@ export const ResidentMedicalTab: React.FC<ResidentMedicalTabProps> = ({
   const doctorNotesCount = clinical?.doctorNotes?.length ?? 0
   const labReportsCount = labReportsQuery.data?.length ?? 0
   const documentsCount = documentsQuery.data?.length ?? 0
+  const assetsCount = assetsQuery.data?.length ?? 0
   const hospitalizationCount = hospitalizationQuery.data?.length ?? 0
 
   const careTasksCount = useMemo(() => {
@@ -269,6 +281,17 @@ export const ResidentMedicalTab: React.FC<ResidentMedicalTabProps> = ({
             label: 'Documents',
             icon: FileText,
             count: documentsCount,
+            badgeVariant: 'default' as const,
+          },
+        ]
+      : []),
+    ...(showAssets
+      ? [
+          {
+            value: 'assign-asset' as const,
+            label: 'Assign Asset',
+            icon: Package,
+            count: assetsCount,
             badgeVariant: 'default' as const,
           },
         ]
@@ -390,6 +413,8 @@ export const ResidentMedicalTab: React.FC<ResidentMedicalTabProps> = ({
         )
       case 'documents':
         return <DocumentsTab residentId={subjectId} canUpdateResident={canUpdateResident} />
+      case 'assign-asset':
+        return <AssignAssetTab residentId={resident.id} />
       default:
         return null
     }

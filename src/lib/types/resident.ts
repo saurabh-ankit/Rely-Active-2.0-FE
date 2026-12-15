@@ -241,6 +241,25 @@ export interface ResidentDocumentItem {
   createdAt: string
 }
 
+/** An asset assigned to a resident (active or already returned). */
+export interface ResidentAssetItem {
+  assignmentId: string
+  assetId: string
+  assetName: string
+  categoryName: string | null
+  assetTag: string | null
+  serialNumber: string | null
+  condition: string | null
+  assetStatus: string | null
+  assignedAt: string
+  expectedReturnDate: string | null
+  returnedAt: string | null
+  returnCondition: string | null
+  notes: string | null
+  assignedByName: string | null
+  status: 'active' | 'returned'
+}
+
 /** A non-residing family member who looks after the flat's residents from the resident app. */
 export interface ResidentGuardian {
   id: string
