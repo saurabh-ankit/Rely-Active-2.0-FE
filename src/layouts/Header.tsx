@@ -1,11 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import { Building2, ChevronDown, LogOut, Menu, Settings, Shield, User } from 'lucide-react'
+import { ArrowLeftRight, Building2, ChevronDown, LogOut, Menu, Settings, Shield, User } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useAuth } from '@/hooks/useAuth'
 import { useLocationContext, type PropertyLocationItem } from '@/hooks/useLocation'
 import { NotificationBell } from '@/components/notifications/NotificationBell'
 import { CommandPalette } from '@/components/common/CommandPalette'
+import { switchToCrmAPI } from '@/lib/services/authService'
+import { getApiErrorMessage } from '@/lib/api/axios'
+import { getCrmFrontendUrl } from '@/utils/crmUrl'
+import { notifyError } from '@/utils/toast'
 
 interface HeaderProps {
   onMenuClick?: () => void
@@ -19,6 +23,7 @@ export const Header: React.FC<HeaderProps> = ({ onMenuClick, showMenuButton = tr
 
   const [showLocationDropdown, setShowLocationDropdown] = useState(false)
   const [showProfileDropdown, setShowProfileDropdown] = useState(false)
+  const [isSwitchingPlatform, setIsSwitchingPlatform] = useState(false)
 
   const locationDropdownRef = useRef<HTMLDivElement>(null)
   const profileDropdownRef = useRef<HTMLDivElement>(null)
@@ -52,13 +57,37 @@ export const Header: React.FC<HeaderProps> = ({ onMenuClick, showMenuButton = tr
     }
   }, [])
 
-  const fullName = user?.profile?.first_name
-    ? `${user.profile.first_name} ${user.profile.last_name || ''}`.trim()
-    : user?.email || 'Admin User'
+  const profileFirstName = user?.profile?.firstName || user?.profile?.first_name || ''
+  const profileLastName = user?.profile?.lastName || user?.profile?.last_name || ''
+  const fullName = `${profileFirstName} ${profileLastName}`.trim() || user?.username || user?.email || 'Admin User'
 
   const userInitial = fullName.charAt(0).toUpperCase()
   const userPhoto = user?.profile?.photoUrl || user?.avatar_url || null
   const roleTitle = isSuperAdmin ? 'Super Admin' : user?.roles?.includes('ADMIN') ? 'Property Admin' : 'Admin'
+
+  const isCrmIntegrationEnabled = Boolean(user?.platformAccess?.crmEnabled)
+  const canSwitchPlatform = Boolean(
+    isCrmIntegrationEnabled && (user?.platformAccess?.canSwitchPlatform || user?.platformAccess?.isDualAdmin),
+  )
+
+  const handleSwitchToCrm = async () => {
+    setIsSwitchingPlatform(true)
+    try {
+      const res = await switchToCrmAPI()
+      const redirectUrl = getCrmFrontendUrl(res.redirectUrl)
+      if (!redirectUrl) {
+        notifyError('Rely CRM unavailable', 'CRM URL is not configured.')
+        return
+      }
+      setShowProfileDropdown(false)
+      window.location.href = redirectUrl
+    } catch (err: unknown) {
+      const msg = getApiErrorMessage(err, 'Failed to switch to Rely CRM.')
+      notifyError('Switch Failed', msg)
+    } finally {
+      setIsSwitchingPlatform(false)
+    }
+  }
 
   const handleLogout = () => {
     setShowProfileDropdown(false)
@@ -203,6 +232,19 @@ export const Header: React.FC<HeaderProps> = ({ onMenuClick, showMenuButton = tr
                   <User className="h-4 w-4 text-gray-500" />
                   My Profile
                 </Link>
+
+                {canSwitchPlatform && (
+                  <Button
+                    variant="ghost"
+                    type="button"
+                    disabled={isSwitchingPlatform}
+                    onClick={handleSwitchToCrm}
+                    className="w-full h-auto justify-start flex items-center gap-2 px-3 py-2 text-xs text-emerald-700 hover:bg-emerald-50 hover:text-emerald-800 rounded-xl font-medium cursor-pointer transition-colors"
+                  >
+                    <ArrowLeftRight className="h-4 w-4 text-emerald-600" />
+                    {isSwitchingPlatform ? 'Switching...' : 'Switch to CRM'}
+                  </Button>
+                )}
 
                 {isSuperAdmin && (
                   <Link

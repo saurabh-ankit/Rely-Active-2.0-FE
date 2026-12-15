@@ -37,6 +37,9 @@ const getEmployeeRoles = (user: UserItem): EmployeeRole[] => {
   add((user as unknown as { role?: NamedRole }).role)
   user.userRoles?.forEach((ur) => add(ur.role, ur as unknown as Record<string, unknown>))
   user.userLocations?.forEach((ul) => add((ul as { role?: NamedRole }).role, ul as unknown as Record<string, unknown>))
+  if (user.isCrmUser && !byName.has('crm user')) {
+    byName.set('crm_user_tag', { name: 'CRM User', code: 'CRM_USER' })
+  }
   return Array.from(byName.values())
 }
 
@@ -49,6 +52,7 @@ const ROLE_STYLES: Record<string, string> = {
   NURSE: 'border-pink-200 bg-pink-50 text-pink-700',
   CAREGIVER: 'border-violet-200 bg-violet-50 text-violet-700',
   VENDOR: 'border-orange-200 bg-orange-50 text-orange-700',
+  CRM_USER: 'border-emerald-200 bg-emerald-50 text-emerald-700',
 }
 
 const ROLE_DOTS: Record<string, string> = {
@@ -60,6 +64,7 @@ const ROLE_DOTS: Record<string, string> = {
   NURSE: 'bg-pink-500',
   CAREGIVER: 'bg-violet-500',
   VENDOR: 'bg-orange-500',
+  CRM_USER: 'bg-emerald-500',
 }
 
 /** Custom roles get a stable colour from this palette, picked by their name. */
