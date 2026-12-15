@@ -84,7 +84,9 @@ export const useCrmJobCategoryName = (users: Array<{ isCrmUser?: boolean }> | un
   const { data } = useCrmUserOptionsQuery(undefined, enabled)
   return (code?: string | null): string | undefined => {
     if (!code) return undefined
-    return data?.jobCategories.find((jc) => jc.code === code.toUpperCase())?.name || code
+    const upper = code.toUpperCase()
+    if (upper === 'CRM_SALESADMIN') return 'Sales Admin'
+    return data?.jobCategories.find((jc) => jc.code === upper)?.name || code
   }
 }
 

@@ -391,6 +391,7 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
   const { data: fetchedUser, isLoading: isLoadingUser } = useUserByIdQuery(paramId)
   const isEditingSeededSuperAdmin =
     !!paramId && (fetchedUser?.isSeededSuperAdmin || fetchedUser?.username === 'superadmin')
+  const isEditingSuperAdminRecord = !!paramId && Boolean(fetchedUser && isSuperAdminUser(fetchedUser))
   const { data: rawRoles = [] } = useRolesQuery()
   const { data: departments = [] } = useDepartmentsQuery()
   const { data: availableProperties = [] } = usePropertiesQuery()
@@ -1666,6 +1667,9 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
                         {roles
                           .filter((r) => {
                             const code = (r.code || '').toUpperCase()
+                            if (isEditingSuperAdminRecord) {
+                              return code === 'SUPER_ADMIN' || (code === 'CRM_USER' && !isLocationScoped)
+                            }
                             if (code === 'RESIDENT') return false
                             // CRM users are added and edited only from the global settings employee directory.
                             if (code === 'CRM_USER') return !isLocationScoped
@@ -2138,6 +2142,8 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
           const r = u.roles[0]!
           if (r.department?.name || r.jobCategory?.name) {
             pairs.push({ deptName: r.department?.name, catName: r.jobCategory?.name })
+          } else if (isSuperAdminUser(u) && (u.crmJobCategoryCode || '').toUpperCase() === 'CRM_SALESADMIN') {
+            pairs.push({ deptName: 'CRM', catName: 'Sales Admin' })
           }
           return <DepartmentCell pairs={pairs} />
         }
@@ -2178,7 +2184,10 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
         })
 
         // A CRM user's job category is a Rely CRM code, named from the CRM API.
-        if (u.isCrmUser && u.crmJobCategoryCode) {
+        if (
+          (u.isCrmUser && u.crmJobCategoryCode) ||
+          (isSuperAdminUser(u) && (u.crmJobCategoryCode || '').toUpperCase() === 'CRM_SALESADMIN')
+        ) {
           const crmCatName = crmJobCategoryName(u.crmJobCategoryCode)
           const crmPair = pairs.find((p) => (p.deptName || '').toUpperCase() === 'CRM')
           if (crmPair) crmPair.catName = crmCatName
