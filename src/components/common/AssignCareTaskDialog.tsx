@@ -8,7 +8,7 @@ import { useLocationContext } from '@/hooks/useLocation'
 import { useResidentByIdQuery, useResidentsQuery } from '@/hooks/react-query/resident'
 import { useCareTasksQuery, useCreateCareTaskAssignmentMutation } from '@/hooks/react-query/medical'
 import type { CareTask } from '@/lib/types/medical'
-import type { ResidentFamilyMember, ResidentItem } from '@/lib/types'
+import { residentTypeLabel, type ResidentFamilyMember, type ResidentItem } from '@/lib/types'
 import { notifyError, notifySuccess } from '@/utils/toast'
 import { Button } from '@/components/ui/button'
 import { SaveButton } from '@/components/common/SaveButton'
@@ -179,9 +179,7 @@ const AssignCareTaskDialogContent: React.FC<AssignCareTaskDialogContentProps> = 
     : `${selectedResident?.firstName || ''} ${selectedResident?.lastName || ''}`.trim()
   const lockedRole = lockedMember
     ? lockedMember.relation || 'Family member'
-    : selectedResident?.residentType === 'TENANT'
-      ? 'Tenant'
-      : 'Owner'
+    : residentTypeLabel(selectedResident?.residentType, true)
   const step = (n: number) => (lockSubject ? n - 2 : n)
 
   const [debouncedSearch, setDebouncedSearch] = useState<string>('')

@@ -19,7 +19,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { toast } from 'sonner'
 import { residentService, type ResidentBillingData } from '@/lib/services/residentService'
-import type { ResidentItem } from '@/lib/types/resident'
+import { residentTypeLabel, type ResidentItem } from '@/lib/types/resident'
 
 interface MiscService {
   id: string
@@ -426,7 +426,7 @@ export const ResidentBillingPage: React.FC = () => {
 
               <div className="flex flex-wrap items-center gap-3 text-xs font-semibold text-gray-600">
                 <span className="px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 border border-blue-200">
-                  {resident.residentType === 'OWNER' ? 'Property Owner' : 'Tenant Occupant'}
+                  {residentTypeLabel(resident.residentType)}
                 </span>
                 {resident.moveInDate && (
                   <span className="flex items-center gap-1 text-gray-500">

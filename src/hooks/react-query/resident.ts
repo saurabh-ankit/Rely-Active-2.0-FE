@@ -15,6 +15,7 @@ import type {
   ResidentAllergyPayload,
   ResidentClinicalData,
   ResidentClinicalMutationResponse,
+  ResidentAssetItem,
   ResidentDocumentItem,
   ResidentFluidBalanceHistory,
   ResidentFluidBalancePayload,
@@ -46,6 +47,7 @@ export const RESIDENT_KEYS = {
     ['residents', 'incident-sop', residentId, incidentId] as const,
   labReports: (residentId?: string) => ['residents', 'lab-reports', residentId] as const,
   documents: (residentId?: string) => ['residents', 'documents', residentId] as const,
+  assets: (residentId?: string) => ['residents', 'assets', residentId] as const,
   guardians: (residentId?: string) => ['residents', 'guardians', residentId] as const,
   medicines: (residentId?: string, params?: ResidentMedicinesParams) =>
     ['residents', 'medicines', residentId, params] as const,
@@ -92,6 +94,14 @@ export const useResidentDocumentsQuery = (residentId?: string, enabled = true) =
   return useQuery<ResidentDocumentItem[]>({
     queryKey: RESIDENT_KEYS.documents(residentId),
     queryFn: () => residentService.getResidentDocuments(residentId!),
+    enabled: enabled && !!residentId,
+  })
+}
+
+export const useResidentAssetsQuery = (residentId?: string, enabled = true) => {
+  return useQuery<ResidentAssetItem[]>({
+    queryKey: RESIDENT_KEYS.assets(residentId),
+    queryFn: () => residentService.getResidentAssets(residentId!),
     enabled: enabled && !!residentId,
   })
 }

@@ -11,15 +11,17 @@ declare global {
 }
 
 /**
- * GA4 measurement ID per hostname. A hostname that is not listed sends nothing,
- * so localhost and any unlisted environment stay untracked.
+ * GA4 measurement ID per hostname, from VITE_GA4_IDS in .env:
+ * "host-one:G-XXXXXXXXXX,host-two:G-YYYYYYYYYY".
+ * A hostname that is not listed sends nothing, so localhost stays untracked.
  */
-const GA4_IDS: Record<string, string> = {
-  // Production
-  // 'client.active.rely.works': 'G-XXXXXXXXXX',
-  // UAT
-  'uat-blesshomes-active.rely.works': 'G-K0E3FC18Q6',
-}
+const GA4_IDS = new Map<string, string>(
+  String(import.meta.env.VITE_GA4_IDS ?? '')
+    .split(',')
+    .map((entry) => entry.split(':').map((part) => part.trim()))
+    .filter(([host, id]) => host && id)
+    .map(([host, id]) => [host.toLowerCase(), id]),
+)
 
 /** Maps a route to a short module name, sent with every page view. */
 const getModule = (pathname: string): string | null => {
@@ -171,7 +173,7 @@ export default function Analytics() {
 
   useEffect(() => {
     try {
-      const measurementId = GA4_IDS[window.location.hostname]
+      const measurementId = GA4_IDS.get(window.location.hostname)
       if (!measurementId) return
 
       initGA4(measurementId)

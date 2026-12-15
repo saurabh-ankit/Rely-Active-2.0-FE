@@ -32,6 +32,7 @@ const status = (s: string) => s.toLowerCase().replace(/_/g, ' ')
 /** How each kind of charge is named in the panel (billing service types). */
 const CHARGE_LABEL: Record<string, string> = {
   RENT: 'Rent',
+  SHORT_STAY: 'Short stay',
   CARE_PACKAGE: 'Care package',
   FOOD_PACKAGE: 'Food package',
   FOOD_ORDER: 'Food orders',
