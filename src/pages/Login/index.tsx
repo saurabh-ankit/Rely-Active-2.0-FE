@@ -25,10 +25,11 @@ export default function LoginPage() {
   const [password, setPassword] = useState('')
   const [isLoading, setIsLoading] = useState(false)
   const [tokenFailed, setTokenFailed] = useState(false)
+  const [isSwitching, setIsSwitching] = useState(false)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const queryClient = useQueryClient()
   const navigate = useNavigate()
-  const [searchParams, setSearchParams] = useSearchParams()
+  const [searchParams] = useSearchParams()
   const { login: authLogin, exchangeSwitchToken } = useAuth()
   const [shakeScope, animateShake] = useAnimate<HTMLDivElement>()
   const reduceMotion = useReducedMotion()
@@ -79,6 +80,8 @@ export default function LoginPage() {
     const switchCode = searchParams.get('switchCode')
     const targetPlatform = searchParams.get('platform')
     if (!switchCode || targetPlatform !== 'active') {
+      // Never wipe a session if a switch-code exchange was already initiated in this mount
+      if (processedTokenRef.current) return
       clearAppSession({ redirectToLogin: false })
       clearLocationFetchCache()
       queryClient.clear()
@@ -89,8 +92,11 @@ export default function LoginPage() {
     clearAppSession({ redirectToLogin: false })
     clearLocationFetchCache()
     queryClient.clear()
+    // Strip ?switchCode=... from browser URL without triggering a searchParams re-run
+    window.history.replaceState(null, '', window.location.pathname)
 
     setIsLoading(true)
+    setIsSwitching(true)
     const loginFromSwitchCode = async () => {
       try {
         const loggedInUser = await exchangeSwitchToken(switchCode)
@@ -103,10 +109,11 @@ export default function LoginPage() {
         await navigateIntoActive(loggedInUser)
       } catch (err: unknown) {
         const msg = getApiErrorMessage(err, 'Switch sign-in failed. Please log in.')
+        processedTokenRef.current = null
+        setIsSwitching(false)
         setTokenFailed(true)
         setErrorMsg(msg)
         notifyError('Switch Failed', msg)
-        setSearchParams({}, { replace: true })
       } finally {
         setIsLoading(false)
       }
@@ -170,7 +177,8 @@ export default function LoginPage() {
     }
   }
 
-  const isTokenSwitch = Boolean(searchParams.get('switchCode')) && searchParams.get('platform') === 'active'
+  const isTokenSwitch =
+    (Boolean(searchParams.get('switchCode')) && searchParams.get('platform') === 'active') || isSwitching
 
   if (isTokenSwitch && !tokenFailed) {
     return <FullScreenLoader isVisible={true} message="Switching to Rely Active..." />
