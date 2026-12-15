@@ -24,6 +24,7 @@ import { useInvoicePreview } from '@/hooks/react-query/billing'
 import { useResourceAccess } from '@/hooks/useResourceAccess'
 import { RESOURCE } from '@/lib/permissions/resourceKeys'
 import type { Invoice } from '@/lib/types/billing'
+import { residentTypeLabel } from '@/lib/types/resident'
 import { cn } from '@/lib/utils'
 import { GenerateInvoice } from './components/GenerateInvoice'
 import { InvoicesList } from './components/InvoicesList'
@@ -62,7 +63,9 @@ export default function InvoicePage() {
     .at(-1)
   const movedIn = lastDayElsewhere ? addDayString(lastDayElsewhere, 1) : flat?.movedInDate
 
-  const tenantOccupied = (flat?.residents ?? []).some((r) => r.residentType === 'TENANT' && r.isResiding)
+  const residingTypes = (flat?.residents ?? []).filter((r) => r.isResiding).map((r) => r.residentType)
+  const tenantOccupied = residingTypes.includes('RENTAL')
+  const shortStayOccupied = residingTypes.includes('SHORT_STAY')
 
   const tabs: TabItem[] = [
     ...(invoicesAccess.canCreate || editingInvoice
@@ -158,10 +161,14 @@ export default function InvoicePage() {
                   <span
                     className={cn(
                       'rounded-md px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide',
-                      tenantOccupied ? 'bg-purple-100 text-purple-800' : 'bg-sky-100 text-sky-800',
+                      tenantOccupied
+                        ? 'bg-purple-100 text-purple-800'
+                        : shortStayOccupied
+                          ? 'bg-amber-100 text-amber-800'
+                          : 'bg-sky-100 text-sky-800',
                     )}
                   >
-                    {tenantOccupied ? 'Tenant-occupied' : 'Owner-occupied'}
+                    {tenantOccupied ? 'Rental' : shortStayOccupied ? 'Short stay' : 'RTL'}
                   </span>
                 </div>
                 <div className="space-y-3">
@@ -171,7 +178,12 @@ export default function InvoicePage() {
                     return (
                       <div key={r.id} className="rounded-xl border border-gray-100 bg-white">
                         <div className="flex flex-wrap items-center gap-3 p-3">
-                          <Initials name={r.name} tone={r.residentType === 'TENANT' ? 'purple' : 'sky'} />
+                          <Initials
+                            name={r.name}
+                            tone={
+                              r.residentType === 'RENTAL' ? 'purple' : r.residentType === 'SHORT_STAY' ? 'amber' : 'sky'
+                            }
+                          />
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-2">
                               <span
@@ -182,7 +194,7 @@ export default function InvoicePage() {
                               >
                                 {r.name}
                               </span>
-                              <RolePill tenant={r.residentType === 'TENANT'} />
+                              <RolePill type={r.residentType} />
                               {isPayer && (
                                 <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
                                   Primary payer
@@ -293,15 +305,19 @@ export default function InvoicePage() {
   )
 }
 
-function RolePill({ tenant }: { tenant: boolean }) {
+function RolePill({ type }: { type: string }) {
   return (
     <span
       className={cn(
         'rounded-full border px-2 py-0.5 text-[11px] font-semibold',
-        tenant ? 'border-purple-200 bg-purple-50 text-purple-700' : 'border-sky-200 bg-sky-50 text-sky-700',
+        type === 'RENTAL'
+          ? 'border-purple-200 bg-purple-50 text-purple-700'
+          : type === 'SHORT_STAY'
+            ? 'border-amber-200 bg-amber-50 text-amber-700'
+            : 'border-sky-200 bg-sky-50 text-sky-700',
       )}
     >
-      {tenant ? 'Tenant' : 'Owner'}
+      {residentTypeLabel(type, true)}
     </span>
   )
 }
@@ -333,7 +349,7 @@ function Fact({
   )
 }
 
-function Initials({ name, tone, small }: { name: string; tone: 'sky' | 'purple' | 'gray'; small?: boolean }) {
+function Initials({ name, tone, small }: { name: string; tone: 'sky' | 'purple' | 'amber' | 'gray'; small?: boolean }) {
   const letters = name
     .split(/\s+/)
     .filter(Boolean)
@@ -347,6 +363,7 @@ function Initials({ name, tone, small }: { name: string; tone: 'sky' | 'purple' 
         small ? 'h-6 w-6 text-[10px]' : 'h-10 w-10 text-sm',
         tone === 'sky' && 'bg-sky-100 text-sky-800',
         tone === 'purple' && 'bg-purple-100 text-purple-800',
+        tone === 'amber' && 'bg-amber-100 text-amber-800',
         tone === 'gray' && 'bg-gray-100 text-gray-600',
       )}
     >

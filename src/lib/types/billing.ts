@@ -8,6 +8,7 @@ export type InvoiceStatus =
 
 export type BillingServiceType =
   | 'RENT'
+  | 'SHORT_STAY'
   | 'CARE_PACKAGE'
   | 'FOOD_PACKAGE'
   | 'FOOD_ORDER'

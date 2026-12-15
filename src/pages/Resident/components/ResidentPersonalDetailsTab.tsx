@@ -1,6 +1,7 @@
 import React from 'react'
 import { CreditCard, Home, KeyRound, Mail, Phone, ShieldAlert, User, Users, Utensils } from 'lucide-react'
-import type { ResidentItem } from '@/lib/types'
+import { daysInclusive } from '@/lib/utils/stayPeriod'
+import { isStayType, residentTypeLabel, type ResidentItem } from '@/lib/types'
 import { Button } from '@/components/ui/button'
 import { InfoList, NotAdded, Panel } from '@/components/common/DetailPanel'
 import { cn, getFileUrl } from '@/lib/utils'
@@ -132,7 +133,8 @@ export const ResidentPersonalDetailsTab: React.FC<ResidentPersonalDetailsTabProp
   const propertyName = resident.property?.property_name || resident.property?.name || null
   const familyMembers = resident.familyMembers || []
   const primarySub = fnbSubscriptions.find((s) => !s.familyMemberId && (!s.familyMember || !s.familyMember.id))
-  const isTenant = resident.residentType === 'TENANT'
+  const isTenant = resident.residentType === 'RENTAL'
+  const isStay = isStayType(resident.residentType)
   const flatHistory = resident.flatHistory || []
   const residentRaw = resident as unknown as Record<string, unknown>
   const currentStay =
@@ -157,9 +159,18 @@ export const ResidentPersonalDetailsTab: React.FC<ResidentPersonalDetailsTabProp
               ['Property', propertyName],
               ['Flat', unit?.unit_number ? unitLocationLabel(unit) : null],
               ['Layout', unit?.unit_type || null],
+              ['Resident type', residentTypeLabel(resident.residentType)],
               ['Flat occupancy', humanize(unit?.occupancyStatus)],
               ['Moved in', formatDate(currentFlatMovedIn)],
               ...(hasMoved ? [['First moved in', formatDate(firstMoveInDate)] as [string, string | null]] : []),
+              ...(isStay
+                ? [
+                    [
+                      resident.residentType === 'RENTAL' ? 'Contract ends' : 'Stay ends',
+                      formatDate(resident.moveOutDate),
+                    ] as [string, string | null],
+                  ]
+                : []),
             ]}
           />
           {hasMoved && (
@@ -384,7 +395,34 @@ export const ResidentPersonalDetailsTab: React.FC<ResidentPersonalDetailsTabProp
                   'Monthly rent',
                   resident.rentAmount != null ? `₹${Number(resident.rentAmount).toLocaleString('en-IN')}` : null,
                 ],
-                ['Paid to', resident.payRentToCompany ? 'Company (added to monthly bill)' : 'Owner directly'],
+                ['Paid to', resident.payRentToCompany ? 'Company (added to monthly bill)' : 'RTL resident directly'],
+              ]}
+            />
+          </Panel>
+        )}
+
+        {resident.residentType === 'SHORT_STAY' && (
+          <Panel icon={CreditCard} title="Stay charge">
+            <InfoList
+              rows={[
+                [
+                  'Daily rate',
+                  Number(resident.dailyRate) > 0
+                    ? `₹${Number(resident.dailyRate).toLocaleString('en-IN')} per day`
+                    : 'Complimentary stay',
+                ],
+                ...(Number(resident.dailyRate) > 0 && resident.moveInDate && resident.moveOutDate
+                  ? [
+                      [
+                        'Planned stay',
+                        (() => {
+                          const days = daysInclusive(resident.moveInDate, resident.moveOutDate)
+                          return `${days} day${days === 1 ? '' : 's'} = ₹${(days * Number(resident.dailyRate)).toLocaleString('en-IN')}`
+                        })(),
+                      ] as [string, string],
+                    ]
+                  : []),
+                ['Billed to', 'The flat’s monthly bill'],
               ]}
             />
           </Panel>

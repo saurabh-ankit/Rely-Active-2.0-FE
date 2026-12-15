@@ -20,6 +20,7 @@ import { useBillingUnits } from '@/hooks/react-query/billing'
 import { useResourceAccess } from '@/hooks/useResourceAccess'
 import { RESOURCE } from '@/lib/permissions/resourceKeys'
 import type { BillingUnit, MonthBillingStatus } from '@/lib/types/billing'
+import { residentTypeLabel } from '@/lib/types/resident'
 import { cn } from '@/lib/utils'
 import { MonthStatusBadge } from './components/billingUi'
 import {
@@ -115,16 +116,22 @@ export default function BillingFlatsPage() {
         id: 'residents',
         header: 'Residents',
         cell: ({ row }) => {
-          const tenantOccupied = row.original.residents.some((r) => r.residentType === 'TENANT' && r.isResiding)
+          const residing = row.original.residents.filter((r) => r.isResiding)
+          const tenantOccupied = residing.some((r) => r.residentType === 'RENTAL')
+          const shortStayOccupied = residing.some((r) => r.residentType === 'SHORT_STAY')
           return (
             <div className="space-y-1.5">
               <span
                 className={cn(
                   'inline-block rounded-md px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide',
-                  tenantOccupied ? 'bg-purple-100 text-purple-800' : 'bg-sky-100 text-sky-800',
+                  tenantOccupied
+                    ? 'bg-purple-100 text-purple-800'
+                    : shortStayOccupied
+                      ? 'bg-amber-100 text-amber-800'
+                      : 'bg-sky-100 text-sky-800',
                 )}
               >
-                {tenantOccupied ? 'Tenant-occupied' : 'Owner-occupied'}
+                {tenantOccupied ? 'Rental' : shortStayOccupied ? 'Short stay' : 'RTL'}
               </span>
               {row.original.residents.map((r) => (
                 <div
@@ -136,12 +143,14 @@ export default function BillingFlatsPage() {
                   <span
                     className={cn(
                       'rounded-full border px-2 py-0.5 text-[11px] font-semibold',
-                      r.residentType === 'TENANT'
+                      r.residentType === 'RENTAL'
                         ? 'border-purple-200 bg-purple-50 text-purple-700'
-                        : 'border-sky-200 bg-sky-50 text-sky-700',
+                        : r.residentType === 'SHORT_STAY'
+                          ? 'border-amber-200 bg-amber-50 text-amber-700'
+                          : 'border-sky-200 bg-sky-50 text-sky-700',
                     )}
                   >
-                    {r.residentType === 'TENANT' ? 'Tenant' : 'Owner'}
+                    {residentTypeLabel(r.residentType, true)}
                   </span>
                 </div>
               ))}

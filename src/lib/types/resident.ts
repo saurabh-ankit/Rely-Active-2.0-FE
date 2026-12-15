@@ -1,6 +1,26 @@
 import type { MedicationMealTiming, MedicationRoute } from '@/lib/constants/medication'
 
-export type ResidentType = 'OWNER' | 'TENANT'
+/** RIGHT_TO_LIVE = Right To Live (RTL), RENTAL = Rental, SHORT_STAY = guests, trial stays, post-surgery care. */
+export type ResidentType = 'RIGHT_TO_LIVE' | 'RENTAL' | 'SHORT_STAY'
+
+export const RESIDENT_TYPE_LABEL: Record<ResidentType, string> = {
+  RIGHT_TO_LIVE: 'Right To Live (RTL)',
+  RENTAL: 'Rental',
+  SHORT_STAY: 'Short stay',
+}
+export const RESIDENT_TYPE_SHORT_LABEL: Record<ResidentType, string> = {
+  RIGHT_TO_LIVE: 'RTL',
+  RENTAL: 'Rental',
+  SHORT_STAY: 'Short stay',
+}
+
+/** Display name of a resident type ("Right To Live (RTL)", "Rental", "Short stay"). */
+export const residentTypeLabel = (type: string | null | undefined, short = false): string =>
+  (short ? RESIDENT_TYPE_SHORT_LABEL : RESIDENT_TYPE_LABEL)[(type as ResidentType) ?? 'RIGHT_TO_LIVE'] ??
+  RESIDENT_TYPE_LABEL.RIGHT_TO_LIVE
+
+/** Rentals and short stays live in a flat whose RTL resident is off-site. */
+export const isStayType = (type: string | null | undefined): boolean => type === 'RENTAL' || type === 'SHORT_STAY'
 export type OwnershipType = 'PRIMARY' | 'CO_OWNER' | 'DEPENDENT'
 export type ResidentStatus = 'PENDING' | 'ACTIVE' | 'INACTIVE' | 'MOVED_OUT'
 
@@ -88,6 +108,8 @@ export interface ResidentItem {
   currentFlatMovedIn?: string | null
   /** Flats lived in, oldest first; the last is the current flat. */
   flatHistory?: ResidentFlatStay[]
+  /** Per-day charge of a short stay (the API returns decimals as strings); null = complimentary. */
+  dailyRate?: number | string | null
   rentAmount?: number | null
   payRentToCompany?: boolean
   status: ResidentStatus
@@ -636,6 +658,10 @@ export interface CreateResidentPayload {
   bloodGroup?: string
   photoUrl?: string
   moveInDate?: string
+  /** Planned end of a rental / short stay (YYYY-MM-DD). */
+  moveOutDate?: string | null
+  /** Short stay only: per-day charge; null = complimentary stay. */
+  dailyRate?: number | null
   rentAmount?: number | null
   payRentToCompany?: boolean
   carePackageId?: string | null

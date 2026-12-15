@@ -1,6 +1,6 @@
 import React from 'react'
 import { Home, KeyRound, Mail, Phone, User, Utensils } from 'lucide-react'
-import type { ResidentFamilyMember, ResidentItem } from '@/lib/types'
+import { residentTypeLabel, type ResidentFamilyMember, type ResidentItem } from '@/lib/types'
 import { Button } from '@/components/ui/button'
 import { InfoList, Panel } from '@/components/common/DetailPanel'
 import { unitLocationLabel } from '@/utils/unitLabel'
@@ -46,7 +46,7 @@ export const FamilyMemberDetailsTab: React.FC<FamilyMemberDetailsTabProps> = ({
                   onClick={onOpenHousehold}
                   className="cursor-pointer text-left font-semibold text-[#005390] hover:underline"
                 >
-                  {headName} ({resident.residentType === 'TENANT' ? 'Tenant' : 'Owner'})
+                  {headName} ({residentTypeLabel(resident.residentType, true)})
                 </button>,
               ],
               ['Relation', <span className="capitalize">{member.relation || 'Family'}</span>],
