@@ -17,6 +17,7 @@ export const toDayString = (date: Date) =>
 
 export const SERVICE_TYPE_LABEL: Record<BillingServiceType, string> = {
   RENT: 'Rent',
+  SHORT_STAY: 'Short Stay',
   CARE_PACKAGE: 'Care Package',
   FOOD_PACKAGE: 'Food Package',
   FOOD_ORDER: 'Food Orders',
@@ -34,8 +35,8 @@ export const SERVICE_TYPE_LABEL: Record<BillingServiceType, string> = {
   CREDIT_FORWARD: 'Credit from Earlier Bills',
 }
 
-/** Rent and packages: billed per period, price editable on the invoice screen. */
-export const RECURRING_TYPES: BillingServiceType[] = ['RENT', 'CARE_PACKAGE', 'FOOD_PACKAGE']
+/** Rent, short stays and packages: billed per period, price editable on the invoice screen. */
+export const RECURRING_TYPES: BillingServiceType[] = ['RENT', 'SHORT_STAY', 'CARE_PACKAGE', 'FOOD_PACKAGE']
 
 export const PAYMENT_METHOD_LABEL: Record<PaymentMethod, string> = {
   CASH: 'Cash',

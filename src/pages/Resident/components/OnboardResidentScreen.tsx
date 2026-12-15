@@ -28,6 +28,14 @@ import type {
   UnitChangeChoices,
   UnitChangeImpact,
 } from '@/lib/types'
+import { isStayType, RESIDENT_TYPE_LABEL } from '@/lib/types'
+import {
+  addMonthsYmd,
+  daysInclusive,
+  RENTAL_MONTHS,
+  SHORT_STAY_MAX_MONTHS,
+  stayEndBounds,
+} from '@/lib/utils/stayPeriod'
 import { residentService } from '@/lib/services/residentService'
 import { getPropertyByIdAPI } from '@/lib/services/propertyService'
 import { useCarePackagesQuery } from '@/hooks/react-query/medical'
@@ -303,11 +311,11 @@ const latestAdultDob = (): string => {
   return `${now.getFullYear() - 18}-${m}-${d}`
 }
 
-const residentFormSchema = z.object({
+const residentFormObject = z.object({
   unitId: z.string().min(1, 'Property Flat / Unit is required'),
   locId: z.string().min(1, 'Property Location is required'),
   companyId: z.string().optional(),
-  residentType: z.enum(['OWNER', 'TENANT']),
+  residentType: z.enum(['RIGHT_TO_LIVE', 'RENTAL', 'SHORT_STAY']),
   ownershipType: z.enum(['PRIMARY', 'CO_OWNER', 'DEPENDENT']).optional(),
   isResiding: z.boolean(),
   firstName: z
@@ -361,6 +369,14 @@ const residentFormSchema = z.object({
   bloodGroup: z.string().optional().or(z.literal('')),
   photoUrl: z.string().optional().or(z.literal('')),
   moveInDate: z.string().min(1, 'Move-in date is required'),
+  /** Planned end of a rental / short stay. */
+  moveOutDate: z.string().optional().or(z.literal('')),
+  /** Per-day charge of a short stay; blank = complimentary stay. */
+  dailyRate: z
+    .string()
+    .optional()
+    .or(z.literal(''))
+    .refine((val) => !val || (!isNaN(Number(val)) && Number(val) >= 0), 'Daily rate must be a non-negative number'),
   rentAmount: z
     .string()
     .optional()
@@ -371,6 +387,38 @@ const residentFormSchema = z.object({
   carePackageStartDate: z.string().optional().or(z.literal('')),
   familyMembers: z.array(familyMemberSchema).default([]),
 })
+
+/**
+ * Rental (11 months) and short stay (1 day to 3 months) need an end date. The window is only enforced
+ * when onboarding; when editing, the date can be moved later (renewal) or earlier (early checkout).
+ */
+const withStayRules = (enforceWindow: boolean) =>
+  residentFormObject.superRefine((v, ctx) => {
+    if (!isStayType(v.residentType)) return
+    const type = v.residentType as 'RENTAL' | 'SHORT_STAY'
+    const fail = (message: string) => ctx.addIssue({ code: 'custom', path: ['moveOutDate'], message })
+    if (!v.moveOutDate) {
+      if (type === 'SHORT_STAY' || enforceWindow) fail('End date is required')
+      return
+    }
+    if (!v.moveInDate) return
+    const { min, max } = stayEndBounds(type, v.moveInDate)
+    if (v.moveOutDate < min)
+      fail(
+        type === 'SHORT_STAY'
+          ? 'End date cannot be before the move-in date'
+          : 'End date must be after the move-in date',
+      )
+    else if (enforceWindow && v.moveOutDate > max)
+      fail(
+        type === 'SHORT_STAY'
+          ? `A short stay can last at most ${SHORT_STAY_MAX_MONTHS} months`
+          : `A rental contract is at most ${RENTAL_MONTHS} months`,
+      )
+  })
+
+const residentFormSchema = withStayRules(true)
+const residentEditFormSchema = withStayRules(false)
 
 export type ResidentFormValues = z.infer<typeof residentFormSchema>
 
@@ -438,10 +486,12 @@ export const OnboardResidentScreen: React.FC<OnboardResidentScreenProps> = ({
 }) => {
   const navigate = useNavigate()
   const { id: editResidentId } = useParams<{ id: string }>()
-  // "Onboard tenant" on an off-site owner's flat: ?unitId=…&type=TENANT preselects both
+  // "Onboard rental / short stay" on an off-site RTL resident's flat: ?unitId=…&type=RENTAL|SHORT_STAY preselects both
   const [searchParams] = useSearchParams()
   const presetUnitId = isEditMode ? null : searchParams.get('unitId')
-  const presetTenant = !isEditMode && searchParams.get('type') === 'TENANT'
+  const presetTypeParam = searchParams.get('type')
+  const presetStayType: 'RENTAL' | 'SHORT_STAY' | null =
+    !isEditMode && (presetTypeParam === 'RENTAL' || presetTypeParam === 'SHORT_STAY') ? presetTypeParam : null
   const { selectedLocationId, hasResourcePermission } = useLocationContext()
   const canRemoveHousehold = isEditMode && hasResourcePermission('RESIDENT', 'delete')
   const [isRemoveOpen, setIsRemoveOpen] = useState(false)
@@ -474,13 +524,13 @@ export const OnboardResidentScreen: React.FC<OnboardResidentScreenProps> = ({
     reset: resetForm,
     formState: { errors },
   } = useForm({
-    resolver: zodResolver(residentFormSchema),
+    resolver: zodResolver(isEditMode ? residentEditFormSchema : residentFormSchema),
     mode: 'onChange',
     defaultValues: {
       unitId: '',
       locId: '',
       companyId: '',
-      residentType: 'OWNER' as const,
+      residentType: 'RIGHT_TO_LIVE' as const,
       ownershipType: 'PRIMARY' as const,
       isResiding: true,
       firstName: '',
@@ -495,6 +545,8 @@ export const OnboardResidentScreen: React.FC<OnboardResidentScreenProps> = ({
       bloodGroup: '',
       photoUrl: '',
       moveInDate: new Date().toISOString().split('T')[0],
+      moveOutDate: '',
+      dailyRate: '',
       rentAmount: '',
       payRentToCompany: false,
       carePackageId: '',
@@ -536,6 +588,9 @@ export const OnboardResidentScreen: React.FC<OnboardResidentScreenProps> = ({
   const watchedFamilyMembers = useWatch({ control, name: 'familyMembers' })
   const watchedUnitId = useWatch({ control, name: 'unitId' })
   const watchedPayRentToCompany = useWatch({ control, name: 'payRentToCompany' })
+  const watchedMoveInDate = useWatch({ control, name: 'moveInDate' })
+  const watchedMoveOutDate = useWatch({ control, name: 'moveOutDate' })
+  const watchedDailyRate = useWatch({ control, name: 'dailyRate' })
   const watchedCarePackageId = useWatch({ control, name: 'carePackageId' })
   // Edit mode: the flat the resident lives in now. Picking another one moves them (see UnitChangePanel).
   const [originalUnitId, setOriginalUnitId] = useState<string>('')
@@ -545,10 +600,10 @@ export const OnboardResidentScreen: React.FC<OnboardResidentScreenProps> = ({
   // Edit mode: the care package the resident has now, which keeps its own start date.
   const [originalCare, setOriginalCare] = useState<{ packageId: string; startDate: string } | null>(null)
   const keepsCurrentCare = !!originalCare && watchedCarePackageId === originalCare.packageId
-  // Edit mode: whose household is open, shown in a banner so the owner's and tenant's are never mixed up.
+  // Edit mode: whose household is open, shown in a banner so households in the same flat are never mixed up.
   const [editingHousehold, setEditingHousehold] = useState<{
     name: string
-    residentType: 'OWNER' | 'TENANT'
+    residentType: ResidentType
     unitNumber: string | null
     /** Family members as saved, for the remove-household confirmation. */
     familyNames: string[]
@@ -565,7 +620,28 @@ export const OnboardResidentScreen: React.FC<OnboardResidentScreenProps> = ({
     )
   }
 
-  const isResidingEffective = watchedResidentType === 'TENANT' ? true : Boolean(watchedIsResiding)
+  // Rentals and short stays always live in the flat; only an RTL resident can be off-site.
+  const isStay = isStayType(watchedResidentType)
+  const isResidingEffective = isStay ? true : Boolean(watchedIsResiding)
+
+  // Step numbers after the first three (type, home, personal details) shift with the extra cards.
+  const afterPersonalStep = 4 + (isStay ? 1 : 0) + (watchedResidentType === 'RENTAL' ? 1 : 0)
+
+  // New rentals default to the full 11-month contract; the end date follows the move-in date until edited.
+  const [endDateEdited, setEndDateEdited] = useState(false)
+  useEffect(() => {
+    if (isEditMode) return
+    if (!isStay) {
+      setValue('moveOutDate', '')
+      return
+    }
+    if (endDateEdited) return
+    setValue(
+      'moveOutDate',
+      watchedResidentType === 'RENTAL' && watchedMoveInDate ? addMonthsYmd(watchedMoveInDate, RENTAL_MONTHS) : '',
+      { shouldValidate: true },
+    )
+  }, [isEditMode, isStay, endDateEdited, watchedResidentType, watchedMoveInDate, setValue])
 
   // Food package per person, keyed 'PRIMARY', the family member's id, or (new member) the row's field id.
   const [foodChoices, setFoodChoices] = useState<Record<string, FoodPackageChoice | undefined>>({})
@@ -793,7 +869,7 @@ export const OnboardResidentScreen: React.FC<OnboardResidentScreenProps> = ({
 
   // Check if editing owner residing status change is disabled
   const isEditingOwnerResidingDisabled = useMemo(() => {
-    if (!isEditMode || watchedResidentType !== 'OWNER') {
+    if (!isEditMode || watchedResidentType !== 'RIGHT_TO_LIVE') {
       return false
     }
 
@@ -820,6 +896,8 @@ export const OnboardResidentScreen: React.FC<OnboardResidentScreenProps> = ({
     return (
       u.occupancyStatus === 'OCCUPIED (Owner)' ||
       u.occupancyStatus === 'OCCUPIED (Tenant)' ||
+      u.occupancyStatus === 'OCCUPIED (Short stay)' ||
+      u.occupancyStatus === 'SHORT_STAY_OCCUPIED' ||
       u.occupancyStatus === 'OWNER_OCCUPIED' ||
       u.occupancyStatus === 'TENANT_OCCUPIED' ||
       u.occupancyStatus === 'OCCUPIED'
@@ -848,15 +926,19 @@ export const OnboardResidentScreen: React.FC<OnboardResidentScreenProps> = ({
     if (activeResidents.length === 0) {
       return 'VACANT'
     }
-    const residingTenant = activeResidents.find((r) => r.residentType === 'TENANT' && r.isResiding)
+    const residingTenant = activeResidents.find((r) => r.residentType === 'RENTAL' && r.isResiding)
     if (residingTenant) {
       return 'OCCUPIED (Tenant)'
     }
-    const residingOwner = activeResidents.find((r) => r.residentType === 'OWNER' && r.isResiding)
+    const residingShortStay = activeResidents.find((r) => r.residentType === 'SHORT_STAY' && r.isResiding)
+    if (residingShortStay) {
+      return 'OCCUPIED (Short stay)'
+    }
+    const residingOwner = activeResidents.find((r) => r.residentType === 'RIGHT_TO_LIVE' && r.isResiding)
     if (residingOwner) {
       return 'OCCUPIED (Owner)'
     }
-    const offsiteOwner = activeResidents.find((r) => r.residentType === 'OWNER' && !r.isResiding)
+    const offsiteOwner = activeResidents.find((r) => r.residentType === 'RIGHT_TO_LIVE' && !r.isResiding)
     if (offsiteOwner) {
       return 'VACANT (Off-site Owner)'
     }
@@ -945,7 +1027,7 @@ export const OnboardResidentScreen: React.FC<OnboardResidentScreenProps> = ({
             setOriginalUnitId(targetRes.unitId)
             setEditingHousehold({
               name: `${targetRes.firstName} ${targetRes.lastName || ''}`.trim(),
-              residentType: targetRes.residentType === 'TENANT' ? 'TENANT' : 'OWNER',
+              residentType: targetRes.residentType,
               unitNumber: targetRes.unit?.unit_number ?? null,
               familyNames: (targetRes.familyMembers || []).map((fm) => `${fm.firstName} ${fm.lastName || ''}`.trim()),
             })
@@ -1006,6 +1088,14 @@ export const OnboardResidentScreen: React.FC<OnboardResidentScreenProps> = ({
               bloodGroup: targetRes.bloodGroup || '',
               photoUrl: targetRes.photoUrl || '',
               moveInDate: targetRes.moveInDate || new Date().toISOString().split('T')[0],
+              moveOutDate:
+                isStayType(targetRes.residentType) && targetRes.moveOutDate
+                  ? String(targetRes.moveOutDate).slice(0, 10)
+                  : '',
+              dailyRate:
+                targetRes.residentType === 'SHORT_STAY' && targetRes.dailyRate != null
+                  ? String(Number(targetRes.dailyRate))
+                  : '',
               rentAmount:
                 targetRes.rentAmount !== undefined && targetRes.rentAmount !== null ? String(targetRes.rentAmount) : '',
               payRentToCompany: targetRes.payRentToCompany ?? false,
@@ -1019,7 +1109,8 @@ export const OnboardResidentScreen: React.FC<OnboardResidentScreenProps> = ({
                 firstName: fm.firstName,
                 lastName: fm.lastName || '',
                 relation: fm.relation || 'Spouse',
-                isResiding: targetRes.residentType === 'TENANT' || targetRes.isResiding ? true : Boolean(fm.isResiding),
+                isResiding:
+                  targetRes.residentType !== 'RIGHT_TO_LIVE' || targetRes.isResiding ? true : Boolean(fm.isResiding),
                 gender: fm.gender || 'MALE',
                 dob: fm.dob || '',
                 phone: fm.phone || '',
@@ -1040,8 +1131,8 @@ export const OnboardResidentScreen: React.FC<OnboardResidentScreenProps> = ({
             setFloors(toFloorOptions(presetBlock))
           }
           setSelectedFloorId(presetUnit.floorId)
-          if (presetTenant) {
-            setValue('residentType', 'TENANT', { shouldValidate: true })
+          if (presetStayType) {
+            setValue('residentType', presetStayType, { shouldValidate: true })
             setValue('isResiding', true)
           }
           setValue('unitId', presetUnit.id, { shouldValidate: true })
@@ -1078,7 +1169,7 @@ export const OnboardResidentScreen: React.FC<OnboardResidentScreenProps> = ({
     return () => {
       isMounted = false
     }
-  }, [selectedLocationId, isEditMode, editResidentId, setValue, resetForm, presetUnitId, presetTenant])
+  }, [selectedLocationId, isEditMode, editResidentId, setValue, resetForm, presetUnitId, presetStayType])
 
   /** Picking an entity narrows the blocks to it and skips the levels it doesn't use. */
   const handleEntityChange = (key: string) => {
@@ -1117,7 +1208,7 @@ export const OnboardResidentScreen: React.FC<OnboardResidentScreenProps> = ({
 
   // Family Members helpers
   const handleAddFamilyMember = () => {
-    const effectiveIsResiding = watchedResidentType === 'TENANT' ? true : watchedIsResiding
+    const effectiveIsResiding = watchedResidentType !== 'RIGHT_TO_LIVE' ? true : watchedIsResiding
     appendFamilyMember({
       firstName: '',
       lastName: '',
@@ -1237,7 +1328,7 @@ export const OnboardResidentScreen: React.FC<OnboardResidentScreenProps> = ({
 
     setIsSubmitting(true)
 
-    const effectiveIsResiding = values.residentType === 'TENANT' ? true : Boolean(values.isResiding)
+    const effectiveIsResiding = values.residentType !== 'RIGHT_TO_LIVE' ? true : Boolean(values.isResiding)
     const formattedTaskSchedules = Object.values(packageTaskSchedules).map((sched) => ({
       taskId: sched.taskId,
       taskName: sched.taskName,
@@ -1248,11 +1339,14 @@ export const OnboardResidentScreen: React.FC<OnboardResidentScreenProps> = ({
     const payload: CreateResidentPayload = {
       ...values,
       isResiding: effectiveIsResiding,
+      // Only a rental / short stay has a planned end date; undefined leaves it alone when editing.
+      moveOutDate: isStayType(values.residentType) && values.moveOutDate ? values.moveOutDate : undefined,
+      dailyRate: values.residentType === 'SHORT_STAY' && values.dailyRate ? Number(values.dailyRate) : null,
       rentAmount:
-        values.residentType === 'TENANT' && values.rentAmount !== undefined && values.rentAmount !== ''
+        values.residentType === 'RENTAL' && values.rentAmount !== undefined && values.rentAmount !== ''
           ? Number(values.rentAmount)
           : null,
-      payRentToCompany: values.residentType === 'TENANT' ? Boolean(values.payRentToCompany) : false,
+      payRentToCompany: values.residentType === 'RENTAL' ? Boolean(values.payRentToCompany) : false,
       carePackageId: effectiveIsResiding ? values.carePackageId || null : null,
       carePackageStartDate:
         effectiveIsResiding && values.carePackageId && !keepsCurrentCare ? values.carePackageStartDate || null : null,
@@ -1307,11 +1401,11 @@ export const OnboardResidentScreen: React.FC<OnboardResidentScreenProps> = ({
   }
 
   // Filter available units based on Resident Type
-  // For Tenants: Only show units that have an already registered Off-site Owner (isResiding === false)
+  // For rentals and short stays: only show units that have an already registered off-site RTL resident
   const availableUnits = units.filter((u) => {
-    if (watchedResidentType === 'TENANT') {
+    if (isStayType(watchedResidentType)) {
       const hasOffsiteOwner = existingResidents.some(
-        (r) => r.unitId === u.id && r.residentType === 'OWNER' && !r.isResiding,
+        (r) => r.unitId === u.id && r.residentType === 'RIGHT_TO_LIVE' && !r.isResiding,
       )
       return hasOffsiteOwner
     }
@@ -1338,7 +1432,7 @@ export const OnboardResidentScreen: React.FC<OnboardResidentScreenProps> = ({
   // Filter units for the selected floor
   const filteredFloorUnits = availableUnits.filter((u) => u.floorId === selectedFloorId)
 
-  const isOwnerMissingForTenant = watchedResidentType === 'TENANT' && availableUnits.length === 0
+  const isOwnerMissingForTenant = isStayType(watchedResidentType) && availableUnits.length === 0
 
   const handleFloorChange = (floorId: string) => {
     setSelectedFloorId(floorId)
@@ -1353,13 +1447,14 @@ export const OnboardResidentScreen: React.FC<OnboardResidentScreenProps> = ({
 
   const handleResidentTypeChange = (newType: ResidentType) => {
     setValue('residentType', newType, { shouldValidate: true })
-    if (newType === 'TENANT') {
+    setEndDateEdited(false)
+    if (isStayType(newType)) {
       setValue('isResiding', true)
     }
 
     const newAvailableUnits = units.filter((u) => {
-      if (newType === 'TENANT') {
-        return existingResidents.some((r) => r.unitId === u.id && r.residentType === 'OWNER' && !r.isResiding)
+      if (isStayType(newType)) {
+        return existingResidents.some((r) => r.unitId === u.id && r.residentType === 'RIGHT_TO_LIVE' && !r.isResiding)
       }
       return true
     })
@@ -1414,7 +1509,7 @@ export const OnboardResidentScreen: React.FC<OnboardResidentScreenProps> = ({
         description={
           isEditMode
             ? 'Update the resident’s and each family member’s details and app logins together.'
-            : 'Add an owner or tenant to a flat in a few steps.'
+            : 'Add an RTL resident, rental or short stay to a flat in a few steps.'
         }
         onBack={() => navigate(backUrl)}
         backLabel={isGlobal ? 'Back to Global Resident Directory' : 'Back to Resident Directory'}
@@ -1424,15 +1519,13 @@ export const OnboardResidentScreen: React.FC<OnboardResidentScreenProps> = ({
         <div
           className={cn(
             'flex flex-wrap items-center gap-x-2 gap-y-1 rounded-2xl border px-4 py-3 text-xs shadow-2xs',
-            editingHousehold.residentType === 'TENANT'
+            editingHousehold.residentType === 'RENTAL'
               ? 'border-purple-200 bg-purple-50 text-purple-900'
               : 'border-blue-200 bg-blue-50 text-blue-900',
           )}
         >
           <Users className="h-4 w-4 shrink-0" />
-          <span className="font-bold">
-            Editing: {editingHousehold.residentType === 'TENANT' ? 'Tenant' : 'Owner'} household
-          </span>
+          <span className="font-bold">Editing: {RESIDENT_TYPE_LABEL[editingHousehold.residentType]} household</span>
           {editingHousehold.unitNumber && <span>· Flat {editingHousehold.unitNumber}</span>}
           <span>
             · {editingHousehold.name} + {(watchedFamilyMembers || []).length} family member
@@ -1461,30 +1554,37 @@ export const OnboardResidentScreen: React.FC<OnboardResidentScreenProps> = ({
         <form onSubmit={handleHookSubmit(onSubmit, onInvalid)} className="space-y-6">
           <StepCard
             step={1}
-            title="Owner or tenant?"
+            title="Type of stay"
             hint={
               isEditMode
-                ? 'Owner/tenant can’t be changed after onboarding.'
+                ? 'The type of stay can’t be changed after onboarding.'
                 : 'Tell us how this person is linked to the flat.'
             }
           >
             <div className="space-y-4">
               <div>
                 <p className="mb-2 text-xs font-semibold text-gray-700">Resident type</p>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                   <ChoiceCard
-                    selected={watchedResidentType === 'OWNER'}
+                    selected={watchedResidentType === 'RIGHT_TO_LIVE'}
                     disabled={isEditMode}
-                    title="Owner"
-                    hint="Owns the flat"
-                    onSelect={() => handleResidentTypeChange('OWNER')}
+                    title="Right To Live (RTL)"
+                    hint="Lives in the apartment until cancellation or demise"
+                    onSelect={() => handleResidentTypeChange('RIGHT_TO_LIVE')}
                   />
                   <ChoiceCard
-                    selected={watchedResidentType === 'TENANT'}
+                    selected={watchedResidentType === 'RENTAL'}
                     disabled={isEditMode}
-                    title="Tenant"
-                    hint="Rents the flat from its owner"
-                    onSelect={() => handleResidentTypeChange('TENANT')}
+                    title="Rental"
+                    hint="11-month contract on a vacant RTL apartment, renewable subject to availability"
+                    onSelect={() => handleResidentTypeChange('RENTAL')}
+                  />
+                  <ChoiceCard
+                    selected={watchedResidentType === 'SHORT_STAY'}
+                    disabled={isEditMode}
+                    title="Short stay"
+                    hint="Guest, trial or post-surgery care stay of 1 day to 3 months"
+                    onSelect={() => handleResidentTypeChange('SHORT_STAY')}
                   />
                 </div>
                 {!isEditMode && errors.residentType && (
@@ -1492,9 +1592,9 @@ export const OnboardResidentScreen: React.FC<OnboardResidentScreenProps> = ({
                 )}
               </div>
 
-              {watchedResidentType !== 'TENANT' && (
+              {watchedResidentType === 'RIGHT_TO_LIVE' && (
                 <div>
-                  <p className="mb-2 text-xs font-semibold text-gray-700">Does the owner live in the flat?</p>
+                  <p className="mb-2 text-xs font-semibold text-gray-700">Does the RTL resident live in the flat?</p>
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                     <ChoiceCard
                       selected={Boolean(watchedIsResiding)}
@@ -1513,18 +1613,22 @@ export const OnboardResidentScreen: React.FC<OnboardResidentScreenProps> = ({
                   </div>
                   {isEditingOwnerResidingDisabled && (
                     <p className="mt-1.5 text-[11px] font-semibold text-amber-600">
-                      A tenant lives in this flat, so the owner can’t be marked as residing.
+                      A rental or short-stay resident lives in this flat, so the RTL resident can’t be marked as
+                      residing.
                     </p>
                   )}
                 </div>
               )}
 
-              {watchedResidentType === 'TENANT' && availableUnits.length === 0 && (
+              {isStay && availableUnits.length === 0 && (
                 <div className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-800">
                   <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
                   <p>
-                    <strong>No flat is ready for a tenant yet.</strong> A tenant can only be added to a flat whose owner
-                    is registered as an <strong>Off-site Resident</strong>. Onboard the owner first.
+                    <strong>
+                      No flat is ready for a {watchedResidentType === 'RENTAL' ? 'rental' : 'short stay'} yet.
+                    </strong>{' '}
+                    A rental or short stay can only be added to a flat whose Right To Live (RTL) resident is registered
+                    as an <strong>Off-site Resident</strong>. Onboard the RTL resident first.
                   </p>
                 </div>
               )}
@@ -1874,8 +1978,69 @@ export const OnboardResidentScreen: React.FC<OnboardResidentScreenProps> = ({
             </div>
           </StepCard>
 
-          {watchedResidentType === 'TENANT' && (
-            <StepCard step={4} title="Rent" hint="How much the tenant pays and who collects it.">
+          {isStay && (
+            <StepCard
+              step={4}
+              title="Stay period"
+              hint={
+                watchedResidentType === 'RENTAL'
+                  ? `Rentals run for an ${RENTAL_MONTHS}-month contract, renewable subject to availability.`
+                  : `Short stays last from 1 day up to ${SHORT_STAY_MAX_MONTHS} months. The end day is a stay day too.`
+              }
+            >
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                <Input
+                  label={watchedResidentType === 'RENTAL' ? 'Contract end date' : 'Stay end date'}
+                  required
+                  type="date"
+                  min={
+                    watchedMoveInDate
+                      ? stayEndBounds(watchedResidentType as 'RENTAL' | 'SHORT_STAY', watchedMoveInDate).min
+                      : undefined
+                  }
+                  max={
+                    !isEditMode && watchedMoveInDate
+                      ? stayEndBounds(watchedResidentType as 'RENTAL' | 'SHORT_STAY', watchedMoveInDate).max
+                      : undefined
+                  }
+                  {...register('moveOutDate', {
+                    onChange: () => setEndDateEdited(true),
+                  })}
+                  error={errors.moveOutDate?.message}
+                />
+                <p className="self-end pb-2 text-[11px] font-medium text-gray-500">
+                  {watchedMoveInDate && watchedMoveOutDate
+                    ? `Stays from ${watchedMoveInDate} to ${watchedMoveOutDate}.`
+                    : 'Pick the move-in date in the personal details above.'}
+                </p>
+                {watchedResidentType === 'SHORT_STAY' && (
+                  <>
+                    <Input
+                      label="Daily rate (₹)"
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      placeholder="e.g. 2500. Leave blank for a complimentary stay"
+                      {...register('dailyRate')}
+                      error={errors.dailyRate?.message}
+                      icon={<IndianRupee className="h-4 w-4 text-gray-400" />}
+                    />
+                    <p className="self-end pb-2 text-[11px] font-medium text-gray-500">
+                      {watchedDailyRate && Number(watchedDailyRate) > 0 && watchedMoveInDate && watchedMoveOutDate
+                        ? (() => {
+                            const days = daysInclusive(watchedMoveInDate, watchedMoveOutDate)
+                            return `${days} day${days === 1 ? '' : 's'} × ₹${Number(watchedDailyRate).toLocaleString('en-IN')} = ₹${(days * Number(watchedDailyRate)).toLocaleString('en-IN')} (added to the flat’s bill).`
+                          })()
+                        : 'Charged to the flat’s bill for each day of the stay. Care and food packages are billed separately.'}
+                    </p>
+                  </>
+                )}
+              </div>
+            </StepCard>
+          )}
+
+          {watchedResidentType === 'RENTAL' && (
+            <StepCard step={5} title="Rent" hint="How much the renter pays and who collects it.">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                 <Input
                   label="Monthly rent (₹)"
@@ -1909,7 +2074,7 @@ export const OnboardResidentScreen: React.FC<OnboardResidentScreenProps> = ({
                         onChange={() => {}}
                         className="w-3.5 h-3.5 text-[#005390]"
                       />
-                      <span>Owner directly</span>
+                      <span>RTL resident directly</span>
                     </Button>
 
                     <Button
@@ -1935,8 +2100,8 @@ export const OnboardResidentScreen: React.FC<OnboardResidentScreenProps> = ({
                   </div>
                   <p className="text-[11px] text-gray-500 mt-2 font-medium">
                     {watchedPayRentToCompany
-                      ? 'Rent is added to the tenant’s monthly company bill.'
-                      : 'Tenant pays the owner; it isn’t added to the company bill.'}
+                      ? 'Rent is added to the resident’s monthly company bill.'
+                      : 'Resident pays the RTL resident; it isn’t added to the company bill.'}
                   </p>
                 </div>
               </div>
@@ -1944,7 +2109,7 @@ export const OnboardResidentScreen: React.FC<OnboardResidentScreenProps> = ({
           )}
 
           <StepCard
-            step={watchedResidentType === 'TENANT' ? 5 : 4}
+            step={afterPersonalStep}
             title="Family members"
             hint="Optional. Add people who live in this flat with the resident."
             action={
@@ -2395,7 +2560,7 @@ export const OnboardResidentScreen: React.FC<OnboardResidentScreenProps> = ({
 
           {isResidingEffective && (
             <StepCard
-              step={watchedResidentType === 'TENANT' ? 6 : 5}
+              step={afterPersonalStep + 1}
               title="Care package"
               hint="Optional. Wellness and clinical tasks bundled for the resident, and for each family member below."
             >
@@ -2557,7 +2722,7 @@ export const OnboardResidentScreen: React.FC<OnboardResidentScreenProps> = ({
 
           {isResidingEffective && (
             <StepCard
-              step={(watchedResidentType === 'TENANT' ? 6 : 5) + 1}
+              step={afterPersonalStep + 2}
               title="Food package"
               hint="Optional. A monthly meal plan for the resident and each family member."
             >
@@ -2572,7 +2737,7 @@ export const OnboardResidentScreen: React.FC<OnboardResidentScreenProps> = ({
           )}
 
           <StepCard
-            step={(watchedResidentType === 'TENANT' ? 6 : 5) + (isResidingEffective ? 2 : 0)}
+            step={afterPersonalStep + 1 + (isResidingEffective ? 2 : 0)}
             title="App login"
             hint="Used to sign in to the resident app."
           >
@@ -2612,7 +2777,7 @@ export const OnboardResidentScreen: React.FC<OnboardResidentScreenProps> = ({
               </Button>
             )}
             {isOwnerMissingForTenant && (
-              <p className="mr-auto text-xs font-medium text-amber-700">Onboard the flat’s owner first.</p>
+              <p className="mr-auto text-xs font-medium text-amber-700">Onboard the flat’s RTL resident first.</p>
             )}
             <Button
               type="button"
@@ -2631,7 +2796,7 @@ export const OnboardResidentScreen: React.FC<OnboardResidentScreenProps> = ({
               }
               title={
                 isOwnerMissingForTenant
-                  ? 'Owner must be onboarded first before onboarding a tenant'
+                  ? 'The RTL resident must be onboarded first (and be off-site) before onboarding a rental or short stay'
                   : isMovingFlat && unitChangeImpact?.blockers.length
                     ? unitChangeImpact.blockers.join(' ')
                     : ''
@@ -2658,7 +2823,7 @@ export const OnboardResidentScreen: React.FC<OnboardResidentScreenProps> = ({
       <ConfirmDialog
         open={isRemoveOpen}
         onOpenChange={setIsRemoveOpen}
-        title={`Remove ${editingHousehold?.residentType === 'TENANT' ? 'tenant' : 'owner'} household?`}
+        title={`Remove ${editingHousehold ? RESIDENT_TYPE_LABEL[editingHousehold.residentType] : 'resident'} household?`}
         description={`${editingHousehold?.name || 'This resident'}${
           editingHousehold?.unitNumber ? ` (Flat ${editingHousehold.unitNumber})` : ''
         } will be removed${
