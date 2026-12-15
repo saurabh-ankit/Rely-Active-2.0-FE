@@ -19,6 +19,8 @@ export const API_ENDPOINTS = {
   auth: {
     login: `${BASE_URL}/auth/login`,
     profile: `${BASE_URL}/auth/profile`,
+    exchangeSwitchToken: `${BASE_URL}/crm/exchange-switch-token`,
+    switchToCrm: `${BASE_URL}/crm/switch-to-crm`,
   },
 
   company: {
@@ -162,7 +164,7 @@ export const API_ENDPOINTS = {
     updateProperties: (id: string) => `${BASE_URL}/users/${id}/properties`,
     updatePermissions: (id: string) => `${BASE_URL}/users/${id}/permissions`,
     getAccessibleProperties: `${BASE_URL}/users/accessible-properties`,
-    crmOptions: `${BASE_URL}/users/crm/options`,
+    crmOptions: `${BASE_URL}/crm/options`,
     activitySummary: (id: string) => `${BASE_URL}/users/${id}/activity/summary`,
     activityRecords: (id: string) => `${BASE_URL}/users/${id}/activity/records`,
     activityWorkLog: (id: string) => `${BASE_URL}/users/${id}/activity/work-log`,

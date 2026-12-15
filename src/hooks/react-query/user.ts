@@ -15,6 +15,7 @@ import {
 import type { CreateUserPayload, UpdateUserPayload } from '@/lib/types'
 import type { EmployeeActivityParams } from '@/lib/types/employeeActivity'
 import { useLocationStore } from '@/lib/stores/locationStore'
+import { useUserStore } from '@/lib/stores/userStore'
 
 export const USER_KEYS = {
   all: (locationId?: string | null, search?: string, includeSuperAdmins = false, limit?: number) =>
@@ -78,7 +79,8 @@ export const useCrmUserOptionsQuery = (excludeUserId?: string, enabled = true) =
  * from Rely CRM. Falls back to the code while loading or when the CRM is unreachable.
  */
 export const useCrmJobCategoryName = (users: Array<{ isCrmUser?: boolean }> | undefined) => {
-  const enabled = import.meta.env.VITE_CRM_INTEGRATION_ENABLED === 'true' && Boolean(users?.some((u) => u.isCrmUser))
+  const crmEnabled = useUserStore((state) => Boolean(state.user?.platformAccess?.crmEnabled))
+  const enabled = crmEnabled && Boolean(users?.some((u) => u.isCrmUser))
   const { data } = useCrmUserOptionsQuery(undefined, enabled)
   return (code?: string | null): string | undefined => {
     if (!code) return undefined
@@ -91,7 +93,8 @@ export const useCrmJobCategoryName = (users: Array<{ isCrmUser?: boolean }> | un
  * Falls back to the email while loading or when the CRM is unreachable.
  */
 export const useCrmReportingManagerName = (users: Array<{ isCrmUser?: boolean }> | undefined) => {
-  const enabled = import.meta.env.VITE_CRM_INTEGRATION_ENABLED === 'true' && Boolean(users?.some((u) => u.isCrmUser))
+  const crmEnabled = useUserStore((state) => Boolean(state.user?.platformAccess?.crmEnabled))
+  const enabled = crmEnabled && Boolean(users?.some((u) => u.isCrmUser))
   const { data } = useCrmUserOptionsQuery(undefined, enabled)
   return (email?: string | null): string | undefined => {
     if (!email) return undefined

@@ -3,6 +3,7 @@ import { useAuth } from '@/hooks/useAuth'
 import { getUserLocationPermissionsAPI } from '@/lib/services/rbacService'
 import { getUserAccessiblePropertiesAPI } from '@/lib/services/userService'
 import { type PropertyLocationItem, useLocationStore } from '@/lib/stores/locationStore'
+import { useUserStore } from '@/lib/stores/userStore'
 import { notifySuccess } from '@/utils/toast'
 import { getDepartmentManagerType } from '@/utils/departmentManager'
 import { SUB_MODULES } from '@/lib/permissions/resourceKeys'
@@ -22,6 +23,10 @@ export const clearLocationFetchCache = () => {
 }
 
 export const refreshAccessibleLocations = async (selectPropertyId?: string): Promise<PropertyLocationItem[]> => {
+  if (!useUserStore.getState().token) {
+    inFlightLocationsUserId = null
+    return []
+  }
   try {
     useLocationStore.getState().setIsLoadingLocations(true)
     const locations = await getUserAccessiblePropertiesAPI()
@@ -49,7 +54,7 @@ export const refreshAccessibleLocations = async (selectPropertyId?: string): Pro
 }
 
 export const useLocation = () => {
-  const { user, isAuthenticated } = useAuth()
+  const { user, token, isAuthenticated } = useAuth()
   const {
     selectedLocationId,
     selectedLocationName,
@@ -69,7 +74,8 @@ export const useLocation = () => {
 
   // 1. Fetch accessible properties on authentication
   useEffect(() => {
-    if (!isAuthenticated || !user) {
+    const liveToken = useUserStore.getState().token
+    if (!isAuthenticated || !user || !token || !liveToken) {
       clearLocationFetchCache()
       setAccessibleLocations([])
       setLocationPermissions([])
@@ -88,6 +94,7 @@ export const useLocation = () => {
     refreshAccessibleLocations()
   }, [
     isAuthenticated,
+    token,
     user,
     setAccessibleLocations,
     setLocationPermissions,
@@ -97,7 +104,8 @@ export const useLocation = () => {
 
   // 2. Fetch location permissions whenever selectedLocationId changes
   useEffect(() => {
-    if (!user || !selectedLocationId) {
+    const liveToken = useUserStore.getState().token
+    if (!isAuthenticated || !user || !token || !liveToken || !selectedLocationId) {
       setIsLoadingPermissions(false)
       return
     }
@@ -108,6 +116,10 @@ export const useLocation = () => {
     }
 
     const loadLocationPermissions = async () => {
+      if (!useUserStore.getState().token) {
+        setIsLoadingPermissions(false)
+        return
+      }
       inFlightPermissionsKey = permKey
       setIsLoadingPermissions(true)
       try {
@@ -124,7 +136,7 @@ export const useLocation = () => {
     }
 
     loadLocationPermissions()
-  }, [user, selectedLocationId, setIsLoadingPermissions, setLocationPermissions])
+  }, [isAuthenticated, token, user, selectedLocationId, setIsLoadingPermissions, setLocationPermissions])
 
   const selectLocation = useCallback(
     (location: PropertyLocationItem) => {

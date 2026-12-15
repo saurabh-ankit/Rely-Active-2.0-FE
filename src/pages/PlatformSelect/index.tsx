@@ -6,7 +6,8 @@ import { Button } from '@/components/ui/button'
 import { useAuth } from '@/hooks/useAuth'
 import { COMPANY_KEYS } from '@/hooks/react-query/company'
 import { getCompaniesAPI } from '@/lib/services/companyService'
-import { clearAppSession } from '@/lib/utils/session'
+import { switchToCrmAPI } from '@/lib/services/authService'
+import { getApiErrorMessage } from '@/lib/api/axios'
 import { cn } from '@/lib/utils'
 import { getCrmFrontendUrl } from '@/utils/crmUrl'
 import { getDepartmentManagerDefaultRoute, getDepartmentManagerType } from '@/utils/departmentManager'
@@ -22,7 +23,7 @@ export default function PlatformSelectPage() {
   const [isOpeningCrm, setIsOpeningCrm] = useState(false)
   const [isOpeningActive, setIsOpeningActive] = useState(false)
 
-  const isCrmEnabled = import.meta.env.VITE_CRM_INTEGRATION_ENABLED === 'true'
+  const isCrmEnabled = Boolean(user?.platformAccess?.crmEnabled)
   const isDualAdmin = Boolean(user?.platformAccess?.isDualAdmin || user?.platformAccess?.canSwitchPlatform)
   const isBusy = isOpeningActive || isOpeningCrm
 
@@ -68,16 +69,23 @@ export default function PlatformSelectPage() {
     navigate(managerType ? getDepartmentManagerDefaultRoute(managerType) : '/dashboard')
   }
 
-  const handleOpenCrm = () => {
+  const handleOpenCrm = async () => {
     if (isBusy) return
-    const encryptedToken = localStorage.getItem('rely_crm_token')
-    if (!encryptedToken) {
-      notifyError('Session Refresh Required', 'Please sign in again to open Rely CRM.')
-      clearAppSession({ redirectToLogin: true })
-      return
-    }
     setIsOpeningCrm(true)
-    window.location.href = `${getCrmFrontendUrl()}/login?token=${encryptedToken}`
+    try {
+      const res = await switchToCrmAPI()
+      const redirectUrl = getCrmFrontendUrl(res.redirectUrl)
+      if (!redirectUrl) {
+        notifyError('Rely CRM unavailable', 'CRM URL is not configured.')
+        return
+      }
+      window.location.href = redirectUrl
+    } catch (err: unknown) {
+      const msg = getApiErrorMessage(err, 'Could not open Rely CRM right now.')
+      notifyError('Switch Failed', msg)
+    } finally {
+      setIsOpeningCrm(false)
+    }
   }
 
   return (

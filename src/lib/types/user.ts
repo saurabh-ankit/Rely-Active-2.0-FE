@@ -164,7 +164,7 @@ export interface CreateUserPayload {
   departmentId?: string
   jobCategoryId?: string
   managerId?: string | null
-  /** CRM users: Rely CRM job category code and reporting manager email (both from /users/crm/options). */
+  /** CRM users: Rely CRM job category code and reporting manager email (both from /crm/options). */
   crmJobCategoryCode?: string | null
   crmReportingToEmail?: string | null
   propertyIds?: string[]

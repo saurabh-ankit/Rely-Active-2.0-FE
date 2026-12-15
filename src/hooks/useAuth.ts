@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { getMeAPI, loginAPI } from '@/lib/services/authService'
+import { exchangeSwitchTokenAPI, getMeAPI, loginAPI } from '@/lib/services/authService'
 import { unregisterWebPushTokenSafe } from '@/lib/services/webPushService'
 import { useUserStore } from '@/lib/stores/userStore'
 import { useLocationStore } from '@/lib/stores/locationStore'
@@ -43,33 +43,47 @@ export const useAuth = () => {
     useTicketStore.getState().clearViewedTickets()
   }, [queryClient])
 
-  const login = async (payload: LoginPayload): Promise<UserAuthData> => {
-    setIsLoading(true)
-    try {
-      const res = await loginAPI(payload)
-      const targetPlatform = res.platformAccess?.targetPlatform
-      resetClientCachesForNewSession()
-      // CRM-only users redirect straight to CRM via SSO without persisting an Active session
-      if (targetPlatform === 'CRM') {
-        clearAppSession({ redirectToLogin: false })
-        return {
-          ...res.user,
-          platformAccess: res.platformAccess || res.user.platformAccess,
-        }
-      }
-      if (res.token) {
-        const userWithAccess: UserAuthData = {
-          ...res.user,
-          platformAccess: res.platformAccess || res.user.platformAccess,
-        }
-        setAuth(res.token, userWithAccess)
-        useAuthStore.getState().signIn(res.token)
-        return userWithAccess
-      }
+  const applyAuthResult = (res: Awaited<ReturnType<typeof loginAPI>>): UserAuthData => {
+    const targetPlatform = res.platformAccess?.targetPlatform
+    resetClientCachesForNewSession()
+    // CRM-only users redirect straight to CRM via switchCode without persisting an Active session
+    if (targetPlatform === 'CRM') {
+      clearAppSession({ redirectToLogin: false })
       return {
         ...res.user,
         platformAccess: res.platformAccess || res.user.platformAccess,
       }
+    }
+    if (res.token) {
+      const userWithAccess: UserAuthData = {
+        ...res.user,
+        platformAccess: res.platformAccess || res.user.platformAccess,
+      }
+      setAuth(res.token, userWithAccess)
+      useAuthStore.getState().signIn(res.token)
+      return userWithAccess
+    }
+    return {
+      ...res.user,
+      platformAccess: res.platformAccess || res.user.platformAccess,
+    }
+  }
+
+  const login = async (payload: LoginPayload): Promise<UserAuthData> => {
+    setIsLoading(true)
+    try {
+      const res = await loginAPI(payload)
+      return applyAuthResult(res)
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
+  const exchangeSwitchToken = async (code: string): Promise<UserAuthData> => {
+    setIsLoading(true)
+    try {
+      const res = await exchangeSwitchTokenAPI({ code })
+      return applyAuthResult(res)
     } finally {
       setIsLoading(false)
     }
@@ -118,6 +132,7 @@ export const useAuth = () => {
     roles,
     permissions,
     login,
+    exchangeSwitchToken,
     logout,
     hasPermission,
     hasAnyPermission,

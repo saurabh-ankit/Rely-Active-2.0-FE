@@ -48,12 +48,27 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error?.response?.status === 401) {
+    const url: string = error?.config?.url || ''
+    if (
+      error?.response?.status === 401 &&
+      !url.includes('/auth/login') &&
+      !url.includes('/crm/exchange-switch-token')
+    ) {
       clearAppSession({ redirectToLogin: true })
     }
     return Promise.reject(error)
   },
 )
+
+export function getApiErrorMessage(error: unknown, fallback: string): string {
+  if (axios.isAxiosError(error)) {
+    const serverMsg = (error.response?.data as { message?: unknown } | undefined)?.message
+    if (typeof serverMsg === 'string' && serverMsg.trim()) return serverMsg
+    if (error.message) return error.message
+  }
+  if (error instanceof Error && error.message) return error.message
+  return fallback
+}
 
 export const getAuthHeaders = (): Record<string, string> => {
   const token = useUserStore.getState().token

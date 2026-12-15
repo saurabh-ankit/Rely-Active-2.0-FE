@@ -6,7 +6,8 @@ import { useAuth } from '@/hooks/useAuth'
 import { useLocationContext, type PropertyLocationItem } from '@/hooks/useLocation'
 import { NotificationBell } from '@/components/notifications/NotificationBell'
 import { CommandPalette } from '@/components/common/CommandPalette'
-import { clearAppSession } from '@/lib/utils/session'
+import { switchToCrmAPI } from '@/lib/services/authService'
+import { getApiErrorMessage } from '@/lib/api/axios'
 import { getCrmFrontendUrl } from '@/utils/crmUrl'
 import { notifyError } from '@/utils/toast'
 
@@ -64,22 +65,28 @@ export const Header: React.FC<HeaderProps> = ({ onMenuClick, showMenuButton = tr
   const userPhoto = user?.profile?.photoUrl || user?.avatar_url || null
   const roleTitle = isSuperAdmin ? 'Super Admin' : user?.roles?.includes('ADMIN') ? 'Property Admin' : 'Admin'
 
-  const isCrmIntegrationEnabled = import.meta.env.VITE_CRM_INTEGRATION_ENABLED === 'true'
+  const isCrmIntegrationEnabled = Boolean(user?.platformAccess?.crmEnabled)
   const canSwitchPlatform = Boolean(
     isCrmIntegrationEnabled && (user?.platformAccess?.canSwitchPlatform || user?.platformAccess?.isDualAdmin),
   )
 
-  const handleSwitchToCrm = () => {
-    const encryptedToken = localStorage.getItem('rely_crm_token')
-    if (!encryptedToken) {
-      notifyError('Session Refresh Required', 'Please sign in again to switch to Rely CRM.')
-      setShowProfileDropdown(false)
-      clearAppSession({ redirectToLogin: true })
-      return
-    }
+  const handleSwitchToCrm = async () => {
     setIsSwitchingPlatform(true)
-    setShowProfileDropdown(false)
-    window.location.href = `${getCrmFrontendUrl()}/login?token=${encryptedToken}`
+    try {
+      const res = await switchToCrmAPI()
+      const redirectUrl = getCrmFrontendUrl(res.redirectUrl)
+      if (!redirectUrl) {
+        notifyError('Rely CRM unavailable', 'CRM URL is not configured.')
+        return
+      }
+      setShowProfileDropdown(false)
+      window.location.href = redirectUrl
+    } catch (err: unknown) {
+      const msg = getApiErrorMessage(err, 'Failed to switch to Rely CRM.')
+      notifyError('Switch Failed', msg)
+    } finally {
+      setIsSwitchingPlatform(false)
+    }
   }
 
   const handleLogout = () => {

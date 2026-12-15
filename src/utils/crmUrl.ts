@@ -1,13 +1,11 @@
-export function getCrmFrontendUrl(configuredUrl?: string | null): string {
-  const raw = (configuredUrl || import.meta.env.VITE_CRM_FRONTEND_URL || 'http://localhost:5173').replace(/\/+$/, '')
-  if (typeof window === 'undefined') return raw
+export function getCrmFrontendUrl(configuredUrl?: string | null): string | null {
+  const raw = (configuredUrl || '').trim().replace(/\/+$/, '')
+  if (!raw) return null
   try {
     const url = new URL(raw)
-    if (url.hostname === 'localhost' && window.location.hostname !== 'localhost') {
-      url.hostname = window.location.hostname
-    }
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return null
     return url.toString().replace(/\/+$/, '')
   } catch {
-    return raw
+    return null
   }
 }
