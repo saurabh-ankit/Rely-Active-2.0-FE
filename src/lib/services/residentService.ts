@@ -12,6 +12,7 @@ import type {
   ResidentClinicalMutationResponse,
   ResidentCurrentCondition,
   ResidentDocumentItem,
+  ResidentAssetItem,
   ResidentFluidBalanceHistory,
   ResidentFluidBalanceItem,
   ResidentFluidBalancePayload,
@@ -477,6 +478,11 @@ export const getResidentDocumentsAPI = async (residentId: string): Promise<Resid
   return response.data?.data || response.data
 }
 
+export const getResidentAssetsAPI = async (residentId: string): Promise<ResidentAssetItem[]> => {
+  const response = await api.get(API_ENDPOINTS.resident.assets(residentId))
+  return response.data?.data || response.data
+}
+
 export const createResidentDocumentAPI = async (
   residentId: string,
   data: FormData,
@@ -568,6 +574,7 @@ export const residentService = {
   getResidentIncidentSop: getResidentIncidentSopAPI,
   updateResidentIncidentSopStep: updateResidentIncidentSopStepAPI,
   getResidentDocuments: getResidentDocumentsAPI,
+  getResidentAssets: getResidentAssetsAPI,
   createResidentDocument: createResidentDocumentAPI,
   getResidentGuardians: getResidentGuardiansAPI,
   createResidentGuardian: createResidentGuardianAPI,
