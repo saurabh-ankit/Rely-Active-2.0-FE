@@ -469,6 +469,8 @@ export const API_ENDPOINTS = {
     bookings: `${BASE_URL}/location/:locationId/amenities/:amenityId/bookings`,
     /** Booking history across all amenities at the property. */
     allBookings: `${BASE_URL}/location/:locationId/amenities/bookings`,
+    /** Amenities Staff check-ins and refused attempts at the property. */
+    arrivals: `${BASE_URL}/location/:locationId/amenities/arrivals`,
     bookablePeople: `${BASE_URL}/location/:locationId/amenities/:amenityId/bookable-people`,
     booking: `${BASE_URL}/location/:locationId/amenities/:amenityId/bookings/:bookingId`,
     blocks: `${BASE_URL}/location/:locationId/amenities/:amenityId/blocks`,

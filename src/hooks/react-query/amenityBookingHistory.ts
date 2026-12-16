@@ -1,5 +1,10 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { getAmenityBookingHistoryAPI, type BookingHistoryParams } from '@/lib/services/amenitySlotService'
+import {
+  getAmenityArrivalLogAPI,
+  getAmenityBookingHistoryAPI,
+  type AmenityArrivalLogParams,
+  type BookingHistoryParams,
+} from '@/lib/services/amenitySlotService'
 
 /** One page of amenity booking history (all amenities when amenityId is null). */
 export const useAmenityBookingHistory = (
@@ -17,4 +22,13 @@ export const useAmenityBookingHistory = (
         ? keepPreviousData(prev)
         : undefined,
     staleTime: 30_000,
+  })
+
+/** One page of the property's Amenities Staff arrival log. */
+export const useAmenityArrivalLog = (locationId: string | null | undefined, params: AmenityArrivalLogParams) =>
+  useQuery({
+    queryKey: ['amenity-arrival-log', locationId, params],
+    queryFn: () => getAmenityArrivalLogAPI(locationId!, params),
+    enabled: !!locationId && !!params.from && !!params.to,
+    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === locationId ? keepPreviousData(prev) : undefined),
   })

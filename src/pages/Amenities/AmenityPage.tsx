@@ -7,6 +7,10 @@ import { useLocationContext } from '@/hooks/useLocation'
 import { getPropertyByIdAPI } from '@/lib/services/propertyService'
 import { getAmenitySlotConfigAPI, type AmenitySlotConfigResponse } from '@/lib/services/amenitySlotService'
 import BookingHistoryView from './components/BookingHistoryView'
+import ArrivalLogView from './components/ArrivalLogView'
+import { useResourceAccess } from '@/hooks/useResourceAccess'
+import { RESOURCE } from '@/lib/permissions/resourceKeys'
+import { cn } from '@/lib/utils'
 import SlotManager, { type SlotTab } from './components/SlotManager'
 
 interface PropertyAmenityLite {
@@ -60,6 +64,19 @@ export default function AmenityPage() {
       { replace: true },
     )
   const { selectedLocationId, selectedLocationName } = useLocationContext()
+  // All-bookings page: the booking history, or (with Arrival log access) Amenities Staff check-ins.
+  const canSeeArrivals = useResourceAccess(RESOURCE.AMENITIES_ARRIVALS).canView
+  const showArrivals = !amenityId && canSeeArrivals && searchParams.get('view') === 'arrivals'
+  const setView = (view: 'bookings' | 'arrivals') =>
+    setSearchParams(
+      (prev) => {
+        const params = new URLSearchParams(prev)
+        if (view === 'arrivals') params.set('view', 'arrivals')
+        else params.delete('view')
+        return params
+      },
+      { replace: true },
+    )
   // What was loaded, tagged with the property + amenity it belongs to (older loads are ignored)
   const loadKey = `${selectedLocationId}|${amenityId ?? ''}`
   const [loaded, setLoaded] = useState<{
@@ -199,14 +216,43 @@ export default function AmenityPage() {
       />
     )
   } else {
+    const amenityOptions = bookable.map((a) => ({ id: a.amenityId, name: a.name }))
     body = (
-      <BookingHistoryView
-        // Fresh filters when switching properties
-        key={selectedLocationId}
-        locationId={selectedLocationId}
-        amenityId={null}
-        amenityOptions={bookable.map((a) => ({ id: a.amenityId, name: a.name }))}
-      />
+      <div className="space-y-4">
+        {canSeeArrivals && (
+          <div className="inline-flex rounded-xl border border-gray-200 bg-white p-1 shadow-2xs">
+            {(
+              [
+                ['bookings', 'Bookings'],
+                ['arrivals', 'Arrival log'],
+              ] as const
+            ).map(([view, label]) => (
+              <button
+                key={view}
+                type="button"
+                onClick={() => setView(view)}
+                className={cn(
+                  'cursor-pointer rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors',
+                  (view === 'arrivals') === showArrivals ? 'bg-[#005390] text-white' : 'text-gray-600 hover:bg-gray-50',
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+        {showArrivals ? (
+          <ArrivalLogView key={selectedLocationId} locationId={selectedLocationId} amenityOptions={amenityOptions} />
+        ) : (
+          <BookingHistoryView
+            // Fresh filters when switching properties
+            key={selectedLocationId}
+            locationId={selectedLocationId}
+            amenityId={null}
+            amenityOptions={amenityOptions}
+          />
+        )}
+      </div>
     )
   }
 

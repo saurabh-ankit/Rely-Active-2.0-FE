@@ -31,6 +31,9 @@ export interface UserRoleSummary {
   /** locId → user_locations row id (the role at that property). */
   userLocationIds: Record<string, string>
   locations: Array<{ locId: string; userLocationId: string; name: string | null }>
+  /** Amenities Staff: the property amenities (property_amenities ids) the role looks after. */
+  amenityIds?: string[]
+  amenities?: Array<{ propertyAmenityId: string; locId: string; name: string | null }>
 }
 
 export interface UserItem {

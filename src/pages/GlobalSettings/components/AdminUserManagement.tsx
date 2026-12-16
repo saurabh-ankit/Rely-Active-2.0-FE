@@ -63,6 +63,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { WEEK_DAYS } from '@/pages/ShiftRoster/utils'
 import type { WeekDay } from '@/lib/types/roster'
 import { AdditionalRolesSection } from './AdditionalRolesSection'
+import { AmenityAssignmentPicker, type AmenityOption } from './AmenityAssignmentPicker'
 import { RolePropertyPicker } from './RolePropertyPicker'
 import { ManageLocationsDialog } from './ManageLocationsDialog'
 import { renderDepartmentOptions } from './DepartmentSelectOptions'
@@ -407,6 +408,11 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
   const [keptRoles, setKeptRoles] = useState<UserRoleSummary[]>([])
   /** The extra roles as loaded, to tell which ones were removed on this screen. */
   const [loadedExtras, setLoadedExtras] = useState<ExtraRoleDraft[]>([])
+  /** Amenities Staff: the property amenities their Amenities role looks after (property_amenities ids). */
+  const [amenityIds, setAmenityIds] = useState<string[]>([])
+  /** Property of each amenity id (from the loaded role and the amenity lists). */
+  const [amenityPropertyOf, setAmenityPropertyOf] = useState<Record<string, string>>({})
+  const [amenityError, setAmenityError] = useState<string | null>(null)
   /** Editing: each property's current "reports to" admin, kept as-is on save. */
   const [existingReporting, setExistingReporting] = useState<Record<string, string | null>>({})
   /** Employee whose per-role properties are open in "Manage Locations". */
@@ -488,6 +494,7 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
   const canHaveExtraRoles = extraRoleChoicesFor(roleUpper).length > 0
 
   const selectedDepartmentId = useWatch({ control, name: 'selectedDepartmentId' })
+  const watchedRoleName = useWatch({ control, name: 'selectedRoleName' })
   const selectedJobCategoryId = useWatch({ control, name: 'selectedJobCategoryId' })
   const weekOffDays = useWatch({ control, name: 'weekOffDays' }) || []
   const selectedDepartment = departments.find((d) => d.id === selectedDepartmentId)
@@ -522,6 +529,33 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
   }
 
   const selectedJobCategory = availableJobCategories.find((jc) => jc.id === selectedJobCategoryId)
+
+  /** Departments in the Amenities flow (standard "Amenities" or custom ones using it). */
+  const isAmenitiesDepartment = (id: string | null | undefined) => {
+    const d = id ? departments.find((x) => x.id === id) : undefined
+    return !!d && (d.flowCode || d.code || '').toUpperCase() === 'AMN'
+  }
+  /** The person's Amenities role in this form, if any (a person has at most one per workflow). */
+  const amenitiesRole: { departmentId: string; propertyIds: string[]; label: string } | null = (() => {
+    const scoped = isLocationScoped && selectedLocationId ? [selectedLocationId] : null
+    if (isEmployeeRole && isAmenitiesDepartment(selectedDepartmentId)) {
+      return {
+        departmentId: selectedDepartmentId!,
+        propertyIds: scoped || Array.from(selectedPropertyIds),
+        label: (watchedRoleName || '').trim() || 'Amenities Staff',
+      }
+    }
+    const extra = canHaveExtraRoles
+      ? extraRoles.find((r) => r.roleCode === 'EMPLOYEE' && isAmenitiesDepartment(r.departmentId))
+      : undefined
+    return extra
+      ? {
+          departmentId: extra.departmentId,
+          propertyIds: scoped || extra.locIds,
+          label: extra.roleName?.trim() || 'Amenities Staff',
+        }
+      : null
+  })()
   /** An Admin who is also a Doctor: the Doctor is one of the extra roles. */
   const extraDoctor = extraRoles.find((r) => r.roleCode === 'DOCTOR')
   const isVisitingCategoryId = (id: string | undefined) => {
@@ -743,6 +777,13 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
     )
     setExtraRoles(drafts)
     setLoadedExtras(drafts)
+    // Amenities Staff: the amenities their Amenities role looks after (at every property it covers).
+    const amenitiesSummary = allRoles.find((r) => (r.department?.flowCode || '').toUpperCase() === 'AMN')
+    setAmenityIds(amenitiesSummary?.amenityIds || [])
+    setAmenityPropertyOf(
+      Object.fromEntries((amenitiesSummary?.amenities || []).map((a) => [a.propertyAmenityId, a.locId])),
+    )
+    setAmenityError(null)
     // Roles held only at other properties (or not editable here) are kept as they are.
     setKeptRoles([...allRoles.filter((r) => !userRoles.includes(r)), ...others.filter((r) => !fits(r))])
     setExtraRoleErrors({})
@@ -987,6 +1028,26 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
           })),
         ]
     if (rolesPayload) mergeKeptRoles(rolesPayload)
+
+    // Amenities Staff: send the amenities of the Amenities role, at the properties it keeps.
+    const amenityRolePayload = amenitiesRole
+      ? rolesPayload?.find((r) => r.departmentId === amenitiesRole.departmentId)
+      : undefined
+    if (amenityRolePayload) {
+      const ids = amenityIds.filter((id) => {
+        const pid = amenityPropertyOf[id]
+        return !pid || amenityRolePayload.locIds.includes(pid)
+      })
+      if (ids.length === 0) {
+        const msg = `Choose at least one amenity for ${amenitiesRole!.label}.`
+        setAmenityError(msg)
+        setErrorMsg(msg)
+        notifyError('Validation Error', msg)
+        return
+      }
+      setAmenityError(null)
+      ;(amenityRolePayload as RolePayload & { amenityIds?: string[] }).amenityIds = ids
+    }
     const allLocIds = Array.from(new Set((rolesPayload || []).flatMap((r) => r.locIds)))
 
     try {
@@ -1761,6 +1822,25 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
                   doctorDetails={
                     extraDoctor ? renderDoctorDetails(isVisitingCategoryId(extraDoctor.jobCategoryId)) : undefined
                   }
+                />
+              )}
+              {amenitiesRole && (
+                <AmenityAssignmentPicker
+                  propertyIds={amenitiesRole.propertyIds}
+                  properties={availableProperties}
+                  value={amenityIds}
+                  onChange={(next) => {
+                    setAmenityIds(next)
+                    if (amenityError) setAmenityError(null)
+                  }}
+                  onOptionsLoaded={(options: AmenityOption[]) =>
+                    setAmenityPropertyOf((prev) => ({
+                      ...prev,
+                      ...Object.fromEntries(options.map((o) => [o.id, o.propertyId])),
+                    }))
+                  }
+                  roleLabel={amenitiesRole.label}
+                  error={amenityError || undefined}
                 />
               )}
             </CardContent>
