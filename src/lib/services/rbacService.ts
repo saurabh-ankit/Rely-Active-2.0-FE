@@ -4,10 +4,12 @@ import type {
   CreateDepartmentInput,
   DepartmentFlowItem,
   DepartmentItem,
+  ManagedDepartmentItem,
   ModuleItem,
   PermissionItem,
   ResourceItem,
   RoleItem,
+  UpdateDepartmentInput,
   UserLocationPermissionItem,
 } from '@/lib/types'
 
@@ -65,6 +67,24 @@ export const getDepartmentFlowsAPI = async (): Promise<DepartmentFlowItem[]> => 
 
 export const createDepartmentAPI = async (input: CreateDepartmentInput): Promise<DepartmentItem> => {
   const response = await api.post(API_ENDPOINTS.rbac.createDepartment, input)
+  return response.data?.data || response.data
+}
+
+export const getManagedDepartmentsAPI = async (): Promise<ManagedDepartmentItem[]> => {
+  const response = await api.get(API_ENDPOINTS.rbac.getManagedDepartments)
+  return response.data?.data || response.data
+}
+
+export const updateDepartmentAPI = async ({
+  id,
+  ...input
+}: UpdateDepartmentInput & { id: string }): Promise<DepartmentItem> => {
+  const response = await api.patch(API_ENDPOINTS.rbac.updateDepartment(id), input)
+  return response.data?.data || response.data
+}
+
+export const deactivateDepartmentAPI = async (id: string): Promise<DepartmentItem> => {
+  const response = await api.delete(API_ENDPOINTS.rbac.deactivateDepartment(id))
   return response.data?.data || response.data
 }
 
