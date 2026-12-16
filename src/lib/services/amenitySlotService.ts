@@ -215,8 +215,8 @@ export const unblockAmenitySlotAPI = async (locationId: string, amenityId: strin
 
 // ── Booking history ───────────────────────────────────────────────────────────
 
-/** Stored status + date: past BOOKED bookings are COMPLETED. */
-export type BookingHistoryStatus = 'UPCOMING' | 'COMPLETED' | 'CANCELLED'
+/** Stored status + date + arrival: checked-in bookings are ARRIVED, other past BOOKED ones COMPLETED. */
+export type BookingHistoryStatus = 'UPCOMING' | 'ARRIVED' | 'COMPLETED' | 'CANCELLED'
 
 export interface BookingHistoryRow {
   id: string
@@ -248,6 +248,12 @@ export interface BookingHistoryRow {
   createdAt: string
   cancelledAt: string | null
   cancelledBy: string | null
+  /** Number the resident reads out at the amenity, e.g. AMN-261216-4K7Q. */
+  bookingRef: string | null
+  /** Checked in by Amenities Staff. */
+  arrivedAt: string | null
+  arrivedBy: string | null
+  arrivalMethod: 'QR' | 'MANUAL' | null
 }
 
 export interface BookingHistoryResult {
@@ -256,7 +262,14 @@ export interface BookingHistoryResult {
   page: number
   pageSize: number
   /** For the range, amenity and search (status filter left out). */
-  summary: { total: number; upcoming: number; completed: number; cancelled: number; charges: number }
+  summary: {
+    total: number
+    upcoming: number
+    arrived: number
+    completed: number
+    cancelled: number
+    charges: number
+  }
 }
 
 export interface BookingHistoryParams {
@@ -278,5 +291,48 @@ export const getAmenityBookingHistoryAPI = async (
     ? formatUrl(API_ENDPOINTS.amenitySlots.bookings, locationId, amenityId)
     : API_ENDPOINTS.amenitySlots.allBookings.replace(':locationId', locationId)
   const response = await api.get(url, { params })
+  return response.data?.data || response.data
+}
+
+// ── Arrival log (Amenities Staff check-ins) ──────────────────────────────────
+
+export interface AmenityArrivalLogRow {
+  id: string
+  action: 'ARRIVED' | 'REFUSED'
+  method: 'QR' | 'MANUAL'
+  reason: string | null
+  reasonLabel: string | null
+  /** Booking number (or what was typed / scanned when no booking matched). */
+  code: string | null
+  at: string
+  amenityName: string | null
+  bookingDate: string | null
+  personName: string | null
+  unitNumber: string | null
+  staffName: string
+}
+
+export interface AmenityArrivalLogResult {
+  rows: AmenityArrivalLogRow[]
+  total: number
+  page: number
+  pageSize: number
+  summary: { arrived: number; refused: number }
+}
+
+export interface AmenityArrivalLogParams {
+  from: string
+  to: string
+  action?: 'ARRIVED' | 'REFUSED'
+  amenityId?: string
+  page?: number
+  pageSize?: number
+}
+
+export const getAmenityArrivalLogAPI = async (
+  locationId: string,
+  params: AmenityArrivalLogParams,
+): Promise<AmenityArrivalLogResult> => {
+  const response = await api.get(API_ENDPOINTS.amenitySlots.arrivals.replace(':locationId', locationId), { params })
   return response.data?.data || response.data
 }
