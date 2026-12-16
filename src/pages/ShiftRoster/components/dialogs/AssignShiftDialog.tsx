@@ -651,7 +651,7 @@ const AssignShiftDialog = ({ open, onOpenChange, shift = null }: AssignShiftDial
                           {activeDepartments.map((d) => (
                             <SelectItem key={d.id} value={d.id}>
                               {d.name}
-                              {d.code ? ` (${d.code})` : ''}
+                              {d.code && !d.isCustom ? ` (${d.code})` : ''}
                             </SelectItem>
                           ))}
                         </SelectContent>

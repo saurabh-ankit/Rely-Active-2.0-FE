@@ -9,6 +9,8 @@ type DepartmentOption = {
   id: string
   name: string
   code?: string | null
+  /** Custom departments have a generated code, so it isn't shown. */
+  isCustom?: boolean
 }
 
 interface DepartmentFilterProps {
@@ -59,7 +61,7 @@ const DepartmentFilter = ({
           {departments.map((d) => (
             <SelectItem key={d.id} value={d.id} className="cursor-pointer">
               {d.name}
-              {d.code ? ` (${d.code})` : ''}
+              {d.code && !d.isCustom ? ` (${d.code})` : ''}
             </SelectItem>
           ))}
         </SelectContent>

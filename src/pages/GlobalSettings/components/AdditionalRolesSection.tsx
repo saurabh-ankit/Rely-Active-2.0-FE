@@ -9,15 +9,17 @@ import type { DepartmentItem } from '@/lib/types'
 import {
   type ExtraRoleCode,
   type ExtraRoleDraft,
+  departmentBlockReason,
   extraRoleChoicesFor,
   isMedical,
   newExtraRoleDraft,
 } from './additionalRoles'
+import { renderDepartmentOptions } from './DepartmentSelectOptions'
 import { RolePropertyPicker } from './RolePropertyPicker'
 
 /**
  * An employee's extra roles, on top of the role chosen above. Operational Staff can hold several
- * roles, one per department (the flow the staff app opens), each at its own properties and with an
+ * roles, one per workflow (each in its own department, standard or custom), each at its own properties and with an
  * optional name (e.g. Driver). A Doctor or Nurse can instead add Admin, at any properties (the same
  * ones as their medical role too), and an Admin can add a Doctor or Nurse role.
  */
@@ -38,6 +40,8 @@ interface AdditionalRolesSectionProps {
   onApplyToAllRoles?: (locIds: string[]) => void
   /** Doctor-only fields (specializations, consultant fee), shown in a Doctor role's card. */
   doctorDetails?: ReactNode
+  /** Departments of the person's roles not shown here (held at other properties). */
+  otherDepartmentIds?: string[]
 }
 
 const isInhouse = (jc: { code?: string | null; name: string }) =>
@@ -60,6 +64,7 @@ export function AdditionalRolesSection({
   errors,
   onApplyToAllRoles,
   doctorDetails,
+  otherDepartmentIds = [],
 }: AdditionalRolesSectionProps) {
   const operationalDepartments = departments.filter((d) => !isMedical(d) && d.isActive !== false)
 
@@ -101,11 +106,11 @@ export function AdditionalRolesSection({
       {errors[''] && <p className="text-xs font-semibold text-red-500">{errors['']}</p>}
       <div className="space-y-4">
         {drafts.map((draft, i) => {
-          const usedElsewhere = new Set(
-            [primaryDepartmentId, ...drafts.filter((d) => d.key !== draft.key).map((d) => d.departmentId)].filter(
-              Boolean,
-            ),
-          )
+          const otherDeptIds = [
+            primaryDepartmentId,
+            ...drafts.filter((d) => d.key !== draft.key && d.roleCode !== 'ADMIN').map((d) => d.departmentId),
+            ...otherDepartmentIds,
+          ].filter(Boolean)
           const dept = departments.find((d) => d.id === draft.departmentId)
           const jobCategories = dept?.jobCategories || []
           const error = errors[draft.key]
@@ -294,35 +299,35 @@ export function AdditionalRolesSection({
                   onChange={(e) => update(draft.key, { roleName: e.target.value })}
                 />
 
-                <Input
-                  id={`${draft.key}-dept-name`}
-                  label="Department Name"
-                  maxLength={150}
-                  placeholder={dept?.name || 'e.g. Night Crew'}
-                  helperText="Optional. Left empty, the workflow's department name is shown."
-                  value={draft.departmentLabel}
-                  onChange={(e) => update(draft.key, { departmentLabel: e.target.value })}
-                />
-
                 <div>
                   <Label htmlFor={`${draft.key}-dept`} className="block text-xs font-semibold text-gray-700 mb-1.5">
-                    Workflow <span className="text-red-500 font-bold">*</span>
+                    Department <span className="text-red-500 font-bold">*</span>
                   </Label>
                   <Select
                     value={draft.departmentId || undefined}
-                    onValueChange={(val) => update(draft.key, { departmentId: val || '', jobCategoryId: '' })}
+                    onValueChange={(val) => {
+                      const next = departments.find((d) => d.id === val)
+                      const cats = next?.jobCategories || []
+                      update(draft.key, {
+                        departmentId: val || '',
+                        jobCategoryId: cats.length === 1 ? cats[0]!.id : '',
+                        departmentLabel: '',
+                      })
+                    }}
                   >
                     <SelectTrigger id={`${draft.key}-dept`} className={`${triggerClass} border-gray-200`}>
                       <SelectValue placeholder="Select Department" />
                     </SelectTrigger>
                     <SelectContent>
-                      {operationalDepartments.map((d) => (
-                        <SelectItem key={d.id} value={d.id} disabled={usedElsewhere.has(d.id)}>
-                          {d.name} ({d.code}){usedElsewhere.has(d.id) ? ' — used by another role' : ''}
-                        </SelectItem>
-                      ))}
+                      {renderDepartmentOptions({
+                        departments: operationalDepartments,
+                        blockReason: (d) => departmentBlockReason(d, otherDeptIds, departments),
+                      })}
                     </SelectContent>
                   </Select>
+                  <p className="mt-1 text-[11px] font-medium text-gray-500">
+                    Its workflow decides what they get in the staff app. One role per workflow.
+                  </p>
                 </div>
 
                 <div>

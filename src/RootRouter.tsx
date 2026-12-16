@@ -197,6 +197,14 @@ export default function RootRouter() {
           }
         />
         <Route
+          path="global-settings/departments"
+          element={
+            <ProtectedRoute requireSuperAdmin>
+              <GlobalSettingsPage initialView="departments" />
+            </ProtectedRoute>
+          }
+        />
+        <Route
           path="global-settings/amenities"
           element={
             <ProtectedRoute requireSuperAdmin>

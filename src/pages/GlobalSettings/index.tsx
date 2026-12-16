@@ -11,6 +11,7 @@ import {
   FlaskConical,
   HeartHandshake,
   Home,
+  Network,
   Package,
   Receipt,
   ShieldCheck,
@@ -58,6 +59,7 @@ const GstTaxSettingsTab = lazy(() =>
   import('./components/GstTaxSettingsTab').then((m) => ({ default: m.GstTaxSettingsTab })),
 )
 const AmenitiesTab = lazy(() => import('./components/AmenitiesTab').then((m) => ({ default: m.AmenitiesTab })))
+const DepartmentsTab = lazy(() => import('./components/DepartmentsTab').then((m) => ({ default: m.DepartmentsTab })))
 import { PageHeader } from '@/components/common/PageHeader'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -121,6 +123,13 @@ const SETTING_GROUPS: SettingGroup[] = [
         description: 'Employee profiles, assigned properties, and module access permissions.',
         icon: UserCheck,
         link: '/global-settings/users',
+      },
+      {
+        id: 'departments',
+        name: 'Departments',
+        description: 'Your own departments, each working in a workflow, offered at every property.',
+        icon: Network,
+        link: '/global-settings/departments',
       },
       {
         id: 'resident-directory',
@@ -306,6 +315,7 @@ interface GlobalSettingsPageProps {
     | 'packages'
     | 'gst-tax'
     | 'amenities'
+    | 'departments'
 }
 
 export default function GlobalSettingsPage({ initialView = 'main' }: GlobalSettingsPageProps) {
@@ -460,6 +470,17 @@ export default function GlobalSettingsPage({ initialView = 'main' }: GlobalSetti
             <BackButton onClick={() => navigate('/global-settings')}>Back to Global Settings</BackButton>
           </div>
           <AmenitiesTab />
+        </div>
+      )
+    }
+
+    if (activeView === 'departments') {
+      return (
+        <div className="space-y-4 pb-10">
+          <div>
+            <BackButton onClick={() => navigate('/global-settings')}>Back to Global Settings</BackButton>
+          </div>
+          <DepartmentsTab />
         </div>
       )
     }

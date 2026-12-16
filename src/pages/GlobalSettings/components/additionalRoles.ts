@@ -9,7 +9,7 @@ export interface ExtraRoleDraft {
   roleCode: ExtraRoleCode
   /** Own name of the role (Operational Staff or Admin); empty = the role's name. */
   roleName: string
-  /** Department name of the role (free text); for Operational Staff it renames the workflow's department. */
+  /** Department name of an Admin role (free text). Operational Staff pick a department instead. */
   departmentLabel: string
   departmentId: string
   /** Department the role had when the form was loaded; lets the server keep its rows. */
@@ -57,6 +57,45 @@ export const newExtraRoleDraft = (
 export const isMedical = (d: DepartmentItem) =>
   (d.code || '').toUpperCase() === 'MED' || d.name.toLowerCase() === 'medical'
 
+/** Names of the workflows (flows) a department works in. */
+export const FLOW_NAMES: Record<string, string> = {
+  FNB: 'Food & Beverage',
+  SEC: 'Gate & Security',
+  CON: 'Concierge',
+  RNM: 'Repair & Maintenance',
+  HK: 'Housekeeping',
+  EVT: 'Events',
+  ATT: 'Attendance',
+  MED: 'Medical',
+}
+
+export const flowNameOf = (d: Pick<DepartmentItem, 'flowCode'> | null | undefined) =>
+  FLOW_NAMES[(d?.flowCode || '').toUpperCase()] || ''
+
+/** Standard departments first, then the custom ones, each by name. */
+export const sortDepartmentsForSelect = (list: DepartmentItem[]) =>
+  [...list].sort((a, b) => Number(!!a.isCustom) - Number(!!b.isCustom) || a.name.localeCompare(b.name))
+
+/**
+ * Why a department can't be chosen for a role ('' = it can): a person's roles each need their own
+ * department and their own workflow (two departments of one workflow would give the same screens).
+ * `otherDepartmentIds` are the departments of the person's other roles.
+ */
+export function departmentBlockReason(
+  dept: DepartmentItem,
+  otherDepartmentIds: string[],
+  departments: DepartmentItem[],
+): string {
+  const others = otherDepartmentIds.filter(Boolean)
+  if (others.includes(dept.id)) return 'used by another role'
+  const flow = (dept.flowCode || '').toUpperCase()
+  if (!flow) return ''
+  const sameFlow = others
+    .map((id) => departments.find((d) => d.id === id))
+    .find((d) => d && (d.flowCode || '').toUpperCase() === flow)
+  return sameFlow ? `${flowNameOf(dept) || flow} workflow used by another role` : ''
+}
+
 /** Problems with the extra roles, by draft key ('' = the section as a whole). */
 export function validateExtraRoles(params: {
   drafts: ExtraRoleDraft[]
@@ -71,6 +110,8 @@ export function validateExtraRoles(params: {
    * added here that matches one of them just adds this property to it.
    */
   otherRoles?: Array<{ roleCode: string | null; roleName: string | null; departmentId: string | null }>
+  /** All departments, to find each one's workflow (one role per workflow). */
+  departments?: DepartmentItem[]
 }): Record<string, string> {
   const { drafts, primaryRoleCode, primaryDepartmentId, primaryRoleName, requireProperties } = params
   const otherRoles = params.otherRoles ?? []
@@ -79,6 +120,10 @@ export function validateExtraRoles(params: {
 
   const usedDepts = new Map<string, string>()
   if (primaryDepartmentId) usedDepts.set(primaryDepartmentId, 'the role above')
+  const flowOfId = (id: string) => ((params.departments ?? []).find((d) => d.id === id)?.flowCode || '').toUpperCase()
+  const usedFlows = new Map<string, string>()
+  if (primaryDepartmentId && flowOfId(primaryDepartmentId))
+    usedFlows.set(flowOfId(primaryDepartmentId), 'the role above')
   // Role names (when given) must differ, like on the server.
   const usedNames = new Set<string>()
   if (primaryRoleName.trim()) usedNames.add(primaryRoleName.trim().toLowerCase())
@@ -90,6 +135,8 @@ export function validateExtraRoles(params: {
     )
   for (const o of otherRoles) {
     if (o.departmentId) usedDepts.set(o.departmentId, 'a role at another property')
+    if (o.departmentId && flowOfId(o.departmentId))
+      usedFlows.set(flowOfId(o.departmentId), 'a role at another property')
     if (o.roleName?.trim()) usedNames.add(o.roleName.trim().toLowerCase())
   }
 
@@ -160,6 +207,14 @@ export function validateExtraRoles(params: {
       return
     }
     usedDepts.set(d.departmentId, label)
+    const flow = flowOfId(d.departmentId)
+    const flowClash = flow ? usedFlows.get(flow) : undefined
+    if (flowClash) {
+      errors[d.key] =
+        `${label}: the ${FLOW_NAMES[flow] || flow} workflow is already used by ${flowClash}. A person can have one role per workflow.`
+      return
+    }
+    if (flow) usedFlows.set(flow, label)
     if (d.roleCode === 'EMPLOYEE' && !d.jobCategoryId) {
       errors[d.key] = `${label}: choose a job category.`
       return

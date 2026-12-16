@@ -62,7 +62,36 @@ export interface DepartmentFlowItem {
 export interface CreateDepartmentInput {
   name: string
   flowCode: string
-  jobCategories?: string[]
+}
+
+/** A department as the Departments screen in Global Settings shows it. */
+export interface ManagedDepartmentItem {
+  id: string
+  code: string
+  name: string
+  description?: string | null
+  flowCode: string | null
+  flowName: string | null
+  isCustom: boolean
+  isActive: boolean
+  /** People holding a role in this department. */
+  staffCount: number
+  /** Its job categories; a custom department's are its workflow's (it has none of its own). */
+  jobCategories: Array<{
+    id: string
+    code: string
+    name: string
+    description?: string | null
+    isActive: boolean
+    staffCount: number
+  }>
+}
+
+/** Changes to a custom department (its job categories are its workflow's). */
+export interface UpdateDepartmentInput {
+  name?: string
+  flowCode?: string
+  isActive?: boolean
 }
 
 export interface ResourceItem {

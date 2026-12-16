@@ -65,7 +65,9 @@ import type { WeekDay } from '@/lib/types/roster'
 import { AdditionalRolesSection } from './AdditionalRolesSection'
 import { RolePropertyPicker } from './RolePropertyPicker'
 import { ManageLocationsDialog } from './ManageLocationsDialog'
+import { renderDepartmentOptions } from './DepartmentSelectOptions'
 import {
+  departmentBlockReason,
   extraRoleChoicesFor,
   extrasFitRole,
   newExtraRoleDraft,
@@ -494,6 +496,12 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
     (d) => (d.code || '').toUpperCase() === 'MED' || d.name.toLowerCase() === 'medical',
   )
 
+  /** Departments of the person's other roles: extra roles here and roles held at other properties. */
+  const otherRoleDepartmentIds = [
+    ...extraRoles.filter((r) => r.roleCode !== 'ADMIN').map((r) => r.departmentId),
+    ...keptRoles.map((r) => r.departmentId || ''),
+  ].filter(Boolean)
+
   const availableDepartments = isMedicalRole
     ? medDepartment
       ? [medDepartment]
@@ -876,6 +884,7 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
       primaryLocIds: Array.from(selectedPropertyIds),
       requireProperties: !isLocationScoped,
       otherRoles: keptRoles,
+      departments,
     })
     setExtraRoleErrors(extraErrors)
     const firstExtraError = Object.values(extraErrors)[0]
@@ -901,8 +910,9 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
     /** Operational Staff and Admins keep their own name; other roles have none. */
     const nameOf = (code: string, name?: string | null) =>
       ['EMPLOYEE', 'ADMIN'].includes(code.toUpperCase()) ? name?.trim() || null : null
-    /** Operational Staff and Admins can also give their department a name of its own. */
-    const labelOf = nameOf
+    /** Admins have a free-text department; Operational Staff pick a department (custom ones in Global Settings). */
+    const labelOf = (code: string, label?: string | null) =>
+      code.toUpperCase() === 'ADMIN' ? label?.trim() || null : null
     const mergeKeptRoles = (list: RolePayload[]) => {
       const scopeLoc = isLocationScoped ? selectedLocationId : null
       if (!scopeLoc) return
@@ -1566,15 +1576,6 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
                     {...register('selectedRoleName')}
                     error={errors.selectedRoleName?.message}
                   />
-                  <Input
-                    id="employee-department-name-input-page"
-                    label="Department Name"
-                    maxLength={150}
-                    placeholder={selectedDepartment?.name || 'e.g. Night Crew'}
-                    helperText="Optional. Left empty, the workflow's department name is shown. The workflow below decides what they get in the staff app."
-                    {...register('selectedDepartmentLabel')}
-                    error={errors.selectedDepartmentLabel?.message}
-                  />
                 </div>
               )}
 
@@ -1626,7 +1627,7 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div>
                       <Label htmlFor="dept-select-page" className="block text-xs font-semibold text-gray-700 mb-1.5">
-                        {isEmployeeRole ? 'Workflow' : 'Assign Operational Department'}{' '}
+                        {isEmployeeRole ? 'Department' : 'Assign Operational Department'}{' '}
                         <span className="text-red-500 font-bold">*</span>
                       </Label>
                       <Controller
@@ -1635,7 +1636,11 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
                         render={({ field }) => (
                           <Select
                             value={field.value || undefined}
-                            onValueChange={(val) => field.onChange(val || '')}
+                            onValueChange={(val) => {
+                              field.onChange(val || '')
+                              const cats = departments.find((d) => d.id === val)?.jobCategories || []
+                              setValue('selectedJobCategoryId', cats.length === 1 ? cats[0]!.id : '')
+                            }}
                             disabled={isMedicalRole}
                           >
                             <SelectTrigger
@@ -1645,15 +1650,20 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
                               <SelectValue placeholder="Select Department" />
                             </SelectTrigger>
                             <SelectContent>
-                              {availableDepartments.map((d) => {
-                                // A department belongs to one of the person's roles only.
-                                const usedByExtra = canHaveExtraRoles && extraRoles.some((r) => r.departmentId === d.id)
-                                return (
-                                  <SelectItem key={d.id} value={d.id} disabled={usedByExtra}>
-                                    {d.name} ({d.code}){usedByExtra ? ' — used by another role' : ''}
-                                  </SelectItem>
-                                )
-                              })}
+                              {isMedicalRole
+                                ? availableDepartments.map((d) => (
+                                    <SelectItem key={d.id} value={d.id}>
+                                      {d.name} ({d.code})
+                                    </SelectItem>
+                                  ))
+                                : renderDepartmentOptions({
+                                    departments: availableDepartments,
+                                    // A department, and a workflow, belong to one of the person's roles only.
+                                    blockReason: (d) =>
+                                      canHaveExtraRoles
+                                        ? departmentBlockReason(d, otherRoleDepartmentIds, departments)
+                                        : '',
+                                  })}
                             </SelectContent>
                           </Select>
                         )}
@@ -1746,6 +1756,7 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
                     isLocationScoped && selectedLocationId ? [selectedLocationId] : Array.from(selectedPropertyIds)
                   }
                   errors={extraRoleErrors}
+                  otherDepartmentIds={keptRoles.map((r) => r.departmentId || '').filter(Boolean)}
                   onApplyToAllRoles={applyPropertiesToAllRoles}
                   doctorDetails={
                     extraDoctor ? renderDoctorDetails(isVisitingCategoryId(extraDoctor.jobCategoryId)) : undefined
@@ -1833,7 +1844,8 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
   const availableFilterCategories =
     selectedDepartmentFilter !== 'ALL'
       ? departments.find((d) => d.id === selectedDepartmentFilter)?.jobCategories || []
-      : departments.flatMap((d) => d.jobCategories || [])
+      : // Custom departments use their workflow's job categories: list each once.
+        departments.filter((d) => !d.isCustom).flatMap((d) => d.jobCategories || [])
 
   const displayUsers = users.filter((u) => {
     const uRecord = u as unknown as Record<string, unknown>
