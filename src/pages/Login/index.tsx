@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useEffect, useRef, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { AnimatePresence, motion, useAnimate, useReducedMotion } from 'framer-motion'
 import { Eye, EyeOff, Lock, LogIn, User } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -8,22 +8,119 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '@/hooks/useAuth'
 import { COMPANY_KEYS } from '@/hooks/react-query/company'
 import { getCompaniesAPI } from '@/lib/services/companyService'
+import { clearLocationFetchCache } from '@/hooks/useLocation'
+import { clearAppSession } from '@/lib/utils/session'
+import { getApiErrorMessage } from '@/lib/api/axios'
+import { getCrmFrontendUrl } from '@/utils/crmUrl'
+import type { PlatformAccessData } from '@/lib/types'
 import { notifyError, notifySuccess } from '@/utils/toast'
 
 import { getDepartmentManagerType, getDepartmentManagerDefaultRoute } from '@/utils/departmentManager'
 import { Input } from '@/components/ui/input'
+import { FullScreenLoader } from '@/components/ui/FullScreenLoader'
 
 export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false)
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [isLoading, setIsLoading] = useState(false)
+  const [tokenFailed, setTokenFailed] = useState(false)
+  const [isSwitching, setIsSwitching] = useState(false)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const queryClient = useQueryClient()
   const navigate = useNavigate()
-  const { login: authLogin } = useAuth()
+  const [searchParams] = useSearchParams()
+  const { login: authLogin, exchangeSwitchToken } = useAuth()
   const [shakeScope, animateShake] = useAnimate<HTMLDivElement>()
   const reduceMotion = useReducedMotion()
+  const processedTokenRef = useRef<string | null>(null)
+
+  /**
+   * CRM users never get an Active session: send them to Rely CRM with a single-use switchCode.
+   * Returns false (with an error shown) when CRM can't be opened, so the caller stops.
+   */
+  const redirectToCrm = (access: PlatformAccessData | undefined) => {
+    clearAppSession({ redirectToLogin: false })
+    const crmLoginUrl = getCrmFrontendUrl(access?.crmRedirectUrl)
+    if (!crmLoginUrl) {
+      const msg = 'This account uses Rely CRM, which is not available right now. Please try again later.'
+      setErrorMsg(msg)
+      notifyError('Rely CRM unavailable', msg)
+      return false
+    }
+    notifySuccess('Redirecting to Rely CRM...', 'Signing you into Rely CRM.')
+    window.location.href = crmLoginUrl
+    return true
+  }
+
+  const navigateIntoActive = async (loggedInUser: Parameters<typeof getDepartmentManagerType>[0]) => {
+    try {
+      const companies = await queryClient.query({
+        queryKey: COMPANY_KEYS.all,
+        queryFn: getCompaniesAPI,
+        staleTime: 30_000,
+      })
+      if (Array.isArray(companies) && companies.length === 0) {
+        navigate('/setup', { replace: true })
+        return
+      }
+    } catch (checkErr) {
+      console.warn('Could not verify company setup status on login:', checkErr)
+    }
+
+    const managerType = getDepartmentManagerType(loggedInUser)
+    if (managerType) {
+      navigate(getDepartmentManagerDefaultRoute(managerType), { replace: true })
+    } else {
+      navigate('/dashboard', { replace: true })
+    }
+  }
+
+  useEffect(() => {
+    const switchCode = searchParams.get('switchCode')
+    const targetPlatform = searchParams.get('platform')
+    if (!switchCode || targetPlatform !== 'active') {
+      // Never wipe a session if a switch-code exchange was already initiated in this mount
+      if (processedTokenRef.current) return
+      clearAppSession({ redirectToLogin: false })
+      clearLocationFetchCache()
+      queryClient.clear()
+      return
+    }
+    if (processedTokenRef.current === switchCode) return
+    processedTokenRef.current = switchCode
+    clearAppSession({ redirectToLogin: false })
+    clearLocationFetchCache()
+    queryClient.clear()
+    // Strip ?switchCode=... from browser URL without triggering a searchParams re-run
+    window.history.replaceState(null, '', window.location.pathname)
+
+    setIsLoading(true)
+    setIsSwitching(true)
+    const loginFromSwitchCode = async () => {
+      try {
+        const loggedInUser = await exchangeSwitchToken(switchCode)
+        // A CRM user arriving through a switch link is sent back to Rely CRM, never into Active.
+        if (loggedInUser.platformAccess?.targetPlatform === 'CRM') {
+          if (!redirectToCrm(loggedInUser.platformAccess)) setTokenFailed(true)
+          return
+        }
+        notifySuccess('Switched to Rely Active!', 'Welcome back to Rely Active Operations.')
+        await navigateIntoActive(loggedInUser)
+      } catch (err: unknown) {
+        const msg = getApiErrorMessage(err, 'Switch sign-in failed. Please log in.')
+        processedTokenRef.current = null
+        setIsSwitching(false)
+        setTokenFailed(true)
+        setErrorMsg(msg)
+        notifyError('Switch Failed', msg)
+      } finally {
+        setIsLoading(false)
+      }
+    }
+    void loginFromSwitchCode()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams])
 
   /** Short horizontal shake of the card on a failed sign-in. */
   const shake = () => {
@@ -52,30 +149,25 @@ export default function LoginPage() {
         username: trimmedUsername,
         password: trimmedPassword,
       })
+
+      const access = user.platformAccess
+
+      // The backend decides: a CRM user always goes to Rely CRM, never into Active.
+      if (access?.targetPlatform === 'CRM') {
+        if (!redirectToCrm(access)) shake()
+        return
+      }
+
+      if (access?.crmEnabled && access?.targetPlatform === 'SELECT' && access.isDualAdmin) {
+        notifySuccess('Sign in successful!', 'Choose a platform to continue.')
+        navigate('/select-platform')
+        return
+      }
+
       notifySuccess('Sign in successful!', 'Welcome back to Rely Active Operations.')
-
-      try {
-        const companies = await queryClient.query({
-          queryKey: COMPANY_KEYS.all,
-          queryFn: getCompaniesAPI,
-          staleTime: 30_000,
-        })
-        if (Array.isArray(companies) && companies.length === 0) {
-          navigate('/setup')
-          return
-        }
-      } catch (checkErr) {
-        console.warn('Could not verify company setup status on login:', checkErr)
-      }
-
-      const managerType = getDepartmentManagerType(user)
-      if (managerType) {
-        navigate(getDepartmentManagerDefaultRoute(managerType))
-      } else {
-        navigate('/dashboard')
-      }
+      await navigateIntoActive(user)
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'Login failed. Please check your credentials.'
+      const message = getApiErrorMessage(err, 'Login failed. Please check your credentials.')
       console.warn('Login note:', message)
       setErrorMsg(message)
       notifyError('Sign In Failed', message)
@@ -83,6 +175,13 @@ export default function LoginPage() {
     } finally {
       setIsLoading(false)
     }
+  }
+
+  const isTokenSwitch =
+    (Boolean(searchParams.get('switchCode')) && searchParams.get('platform') === 'active') || isSwitching
+
+  if (isTokenSwitch && !tokenFailed) {
+    return <FullScreenLoader isVisible={true} message="Switching to Rely Active..." />
   }
 
   return (
