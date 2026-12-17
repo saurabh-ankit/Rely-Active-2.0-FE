@@ -11,8 +11,9 @@ import {
   Search,
   UserCheck,
   UserPlus,
+  Plus,
 } from 'lucide-react'
-import type { Property, ResidentItem } from '@/lib/types'
+import { residentTypeLabel, type Property, type ResidentItem } from '@/lib/types'
 import { getPropertiesAPI } from '@/lib/services/propertyService'
 import { residentService } from '@/lib/services/residentService'
 import { useLocationContext } from '@/hooks/useLocation'
@@ -33,6 +34,10 @@ import {
 } from '@/components/ui/pagination'
 import { cn, getFileUrl } from '@/lib/utils'
 import { floorLabel as floorText } from '@/utils/unitLabel'
+import { clinicalSubjectId } from '@/lib/clinicalSubject'
+import { AssignCareTeamDialog } from '@/components/common/AssignCareTeamDialog'
+import { CareTeamAvatars } from '@/components/common/CareTeamAvatars'
+import type { CareTeamSummary } from '@/lib/types'
 
 interface FlatGroup {
   unitId: string
@@ -51,6 +56,7 @@ interface FlatGroup {
 const CHIP = {
   owner: 'border-blue-200 bg-blue-50 text-blue-700',
   tenant: 'border-purple-200 bg-purple-50 text-purple-700',
+  shortStay: 'border-amber-200 bg-amber-50 text-amber-700',
   family: 'border-violet-200 bg-violet-50 text-violet-700',
   muted: 'border-gray-200 bg-white text-gray-500 dark:border-gray-700 dark:bg-transparent dark:text-gray-400',
 } as const
@@ -60,7 +66,18 @@ type FamilyMember = NonNullable<ResidentItem['familyMembers']>[number]
 const personName = (p: { firstName: string; lastName?: string | null }) => `${p.firstName} ${p.lastName || ''}`.trim()
 /** Family members live in the flat unless explicitly marked otherwise. */
 const fmResides = (fm: FamilyMember) => fm.isResiding !== false
-const typeLabel = (r: ResidentItem) => (r.residentType === 'TENANT' ? 'Tenant' : 'Owner')
+const typeLabel = (r: ResidentItem) => residentTypeLabel(r.residentType, true)
+const typeChip = (r: ResidentItem) =>
+  r.residentType === 'RENTAL' ? CHIP.tenant : r.residentType === 'SHORT_STAY' ? CHIP.shortStay : CHIP.owner
+const typeRank = (r: ResidentItem) => (r.residentType === 'RIGHT_TO_LIVE' ? 0 : r.residentType === 'RENTAL' ? 1 : 2)
+const formatEndDate = (d?: string | null) =>
+  d
+    ? new Date(`${String(d).slice(0, 10)}T00:00:00`).toLocaleDateString('en-IN', {
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+      })
+    : null
 
 const ResidingBadge = () => (
   <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700">
@@ -104,6 +121,8 @@ interface PersonRowProps {
   hasBranches?: boolean
   /** Missing when the viewer may not open profiles. */
   onOpen?: () => void
+  /** The care team cell; undefined hides the column, null keeps it empty (off-site people). */
+  careTeam?: React.ReactNode
 }
 
 /** Branch lines sit under the centre of the resident's avatar (px-4 gutter + half of the 40px avatar). */
@@ -126,6 +145,7 @@ const PersonRow = ({
   branch,
   hasBranches,
   onOpen,
+  careTeam,
 }: PersonRowProps) => (
   <div
     className={cn(
@@ -196,20 +216,21 @@ const PersonRow = ({
 
     <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pl-12 text-sm md:pl-0">
       <span className="w-28">{out ? <OutBadge /> : residing && <ResidingBadge />}</span>
+      {careTeam !== undefined && <span className="w-48 min-w-0">{careTeam}</span>}
       <span className={cn('w-32', muted ? 'text-gray-500' : 'text-gray-700 dark:text-gray-300')}>{phone || '—'}</span>
       <span className="w-40">{rent}</span>
     </div>
   </div>
 )
 
-const OnboardTenantButton = ({ onClick }: { onClick: () => void }) => (
+const OnboardStayButton = ({ onClick, label }: { onClick: () => void; label: string }) => (
   <button
     type="button"
     onClick={onClick}
     className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-[#005390]/25 bg-[#005390]/5 px-3 text-xs font-semibold text-[#005390] transition-colors hover:border-[#005390]/50 hover:bg-[#005390]/10 active:scale-[0.98] dark:text-sky-300"
   >
     <UserPlus className="h-3.5 w-3.5" />
-    Onboard tenant
+    {label}
   </button>
 )
 
@@ -225,8 +246,46 @@ interface FlatCardProps {
   onOpenMember: (residentId: string, familyMemberId: string) => void
   onEditHousehold: (residentId: string) => void
   onOpenBilling: (unitId: string) => void
-  /** Present when the user may onboard: opens the form with this flat and Tenant preselected. */
-  onOnboardTenant?: (unitId: string) => void
+  /** Present when the user may onboard: opens the form with this flat and the stay type preselected. */
+  onOnboardStay?: (unitId: string, type: 'RENTAL' | 'SHORT_STAY') => void
+  /** Present when the user may see care teams: opens the Care Team dialog for a residing person. */
+  onOpenCareTeam?: (subjectId: string, name: string) => void
+  canEditCareTeam?: boolean
+}
+
+/** A residing person's care team in the list: avatars, or a prompt to assign one. */
+const CareTeamCell = ({
+  team,
+  canEdit,
+  onOpen,
+}: {
+  team: CareTeamSummary[] | undefined
+  canEdit: boolean
+  onOpen: () => void
+}) => {
+  if (team && team.length > 0) {
+    return (
+      <button
+        type="button"
+        onClick={onOpen}
+        className="-mx-1.5 flex max-w-full cursor-pointer items-center rounded-lg px-1.5 py-1 transition-colors hover:bg-rose-50/70 dark:hover:bg-rose-950/20"
+        aria-label="View care team"
+      >
+        <CareTeamAvatars team={team} />
+      </button>
+    )
+  }
+  if (!canEdit) return <span className="text-xs text-gray-400">No care team</span>
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-dashed border-rose-200 px-2.5 py-1 text-xs font-semibold text-rose-600 transition-colors hover:border-rose-300 hover:bg-rose-50 dark:border-rose-900 dark:text-rose-300 dark:hover:bg-rose-950/30"
+    >
+      <Plus className="h-3.5 w-3.5" />
+      Assign care team
+    </button>
+  )
 }
 
 /**
@@ -245,8 +304,14 @@ const FlatCard = ({
   onOpenMember,
   onEditHousehold,
   onOpenBilling,
-  onOnboardTenant,
+  onOnboardStay,
+  onOpenCareTeam,
+  canEditCareTeam = false,
 }: FlatCardProps) => {
+  const careCell = (subjectId: string, name: string, team: CareTeamSummary[] | undefined) =>
+    onOpenCareTeam ? (
+      <CareTeamCell team={team} canEdit={canEditCareTeam} onOpen={() => onOpenCareTeam(subjectId, name)} />
+    ) : undefined
   const households = flat.allOccupants
   const livingCount = households.reduce(
     (n, h) => n + (h.isResiding ? 1 : 0) + (h.familyMembers || []).filter(fmResides).length,
@@ -296,7 +361,7 @@ const FlatCard = ({
   })
 
   const rentCell = (head: ResidentItem) =>
-    head.residentType === 'TENANT' ? (
+    head.residentType === 'RENTAL' ? (
       <>
         <span className="font-semibold text-gray-900 dark:text-white">
           {head.rentAmount != null ? `₹${Number(head.rentAmount).toLocaleString('en-IN')}/mo` : 'Rent not set'}
@@ -304,6 +369,18 @@ const FlatCard = ({
         <span className="block text-xs text-gray-500">
           {head.payRentToCompany ? 'Paid via company' : 'Paid to owner'}
         </span>
+        {head.moveOutDate && (
+          <span className="block text-xs text-gray-500">Until {formatEndDate(head.moveOutDate)}</span>
+        )}
+      </>
+    ) : head.residentType === 'SHORT_STAY' ? (
+      <>
+        <span className="font-semibold text-gray-900 dark:text-white">
+          {Number(head.dailyRate) > 0 ? `₹${Number(head.dailyRate).toLocaleString('en-IN')}/day` : 'Complimentary'}
+        </span>
+        {head.moveOutDate && (
+          <span className="block text-xs text-gray-500">Until {formatEndDate(head.moveOutDate)}</span>
+        )}
       </>
     ) : null
 
@@ -317,11 +394,11 @@ const FlatCard = ({
     headerButtonClass,
     'border-[#005390]/25 bg-[#005390]/5 text-[#005390] hover:border-[#005390]/50 hover:bg-[#005390]/10 dark:text-sky-300',
   )
-  // A tenant can move in only where the owner lives elsewhere and nobody resides yet.
-  const canTakeTenant =
-    !!onOnboardTenant &&
+  // A rental or short stay can start only where the RTL resident lives elsewhere and nobody resides yet.
+  const canTakeStay =
+    !!onOnboardStay &&
     flat.unitId !== 'UNASSIGNED' &&
-    households.some((h) => h.residentType === 'OWNER' && !h.isResiding) &&
+    households.some((h) => h.residentType === 'RIGHT_TO_LIVE' && !h.isResiding) &&
     !households.some((h) => h.isResiding)
 
   // Billing is per flat; only flats someone lives in have invoices.
@@ -416,7 +493,7 @@ const FlatCard = ({
                   photoUrl={head.photoUrl}
                   chip={{
                     label: typeLabel(head),
-                    className: head.residentType === 'TENANT' ? CHIP.tenant : CHIP.owner,
+                    className: typeChip(head),
                   }}
                   subline={head.email}
                   phone={head.phone}
@@ -426,6 +503,7 @@ const FlatCard = ({
                   mccd={head.lifeRecordStatus}
                   hasBranches={family.length > 0}
                   onOpen={!canView ? undefined : () => onOpenResident(head.id)}
+                  careTeam={careCell(clinicalSubjectId(head.id), personName(head), head.careTeam)}
                 />
               ) : (
                 <p className="px-4 pt-3 pb-1 text-xs text-gray-500">
@@ -447,6 +525,7 @@ const FlatCard = ({
                   branch={head.isResiding ? (i === family.length - 1 ? 'last' : 'mid') : undefined}
                   nested={!head.isResiding}
                   onOpen={!canView ? undefined : () => (fm.id ? onOpenMember(head.id, fm.id) : onOpenResident(head.id))}
+                  careTeam={fm.id ? careCell(clinicalSubjectId(head.id, fm.id), personName(fm), fm.careTeam) : null}
                 />
               ))}
             </li>
@@ -470,7 +549,15 @@ const FlatCard = ({
                 <span className="truncate">· {offsite.map((p) => `${p.name} (${p.chip})`).join(', ')}</span>
               )}
             </button>
-            {canTakeTenant && <OnboardTenantButton onClick={() => onOnboardTenant(flat.unitId)} />}
+            {canTakeStay && (
+              <div className="flex shrink-0 items-center gap-2">
+                <OnboardStayButton label="Onboard rental" onClick={() => onOnboardStay(flat.unitId, 'RENTAL')} />
+                <OnboardStayButton
+                  label="Onboard short stay"
+                  onClick={() => onOnboardStay(flat.unitId, 'SHORT_STAY')}
+                />
+              </div>
+            )}
           </div>
           {offsiteOpen && (
             <ul className="divide-y divide-gray-50 bg-gray-50/40 pb-1 dark:divide-gray-800/60 dark:bg-slate-800/20">
@@ -483,6 +570,7 @@ const FlatCard = ({
                     phone={p.phone}
                     muted
                     nested={!p.isHead}
+                    careTeam={onOpenCareTeam ? null : undefined}
                     onOpen={
                       !canView
                         ? undefined
@@ -510,6 +598,14 @@ export const ResidentListScreen: React.FC<ResidentListScreenProps> = ({ isGlobal
   const canUpdateResident = hasResourcePermission('RESIDENT', 'update')
   const canViewResident = hasResourcePermission('RESIDENT', 'view')
   const canViewBilling = useResourceAccess(RESOURCE.BILLING).canView
+  const medicalAccess = useResourceAccess(RESOURCE.RESIDENT_MEDICAL)
+  const rosterAccess = useResourceAccess(RESOURCE.ROSTER)
+  // Same rules as the resident profile's Care Team.
+  const canViewCareTeam = medicalAccess.canView
+  const canEditCareTeam = medicalAccess.canUpdate || rosterAccess.canUpdate
+  const [careTeamFor, setCareTeamFor] = useState<{ subjectId: string; name: string } | null>(null)
+  /** Bumped after a care team change, to reload the list. */
+  const [reloadKey, setReloadKey] = useState(0)
 
   const [residents, setResidents] = useState<ResidentItem[]>([])
   const [properties, setProperties] = useState<Property[]>([])
@@ -586,7 +682,7 @@ export const ResidentListScreen: React.FC<ResidentListScreenProps> = ({ isGlobal
     return () => {
       isCancelled = true
     }
-  }, [isGlobalMode, selectedPropertyId, selectedLocationId, debouncedSearchTerm, filterType, filterResiding])
+  }, [isGlobalMode, selectedPropertyId, selectedLocationId, debouncedSearchTerm, filterType, filterResiding, reloadKey])
 
   // Group residents by Flat / Unit
   const groupedFlats = useMemo(() => {
@@ -613,9 +709,9 @@ export const ResidentListScreen: React.FC<ResidentListScreenProps> = ({ isGlobal
       const entityType = block?.entity?.entity_type ?? null
       const propertyName = firstOcc?.property?.property_name || firstOcc?.property?.name || 'Property'
 
-      const residingTenant = occupants.find((r) => r.residentType === 'TENANT' && r.isResiding)
-      const residingOwner = occupants.find((r) => r.residentType === 'OWNER' && r.isResiding)
-      const offsiteOwner = occupants.find((r) => r.residentType === 'OWNER' && !r.isResiding)
+      const residingTenant = occupants.find((r) => r.residentType === 'RENTAL' && r.isResiding)
+      const residingOwner = occupants.find((r) => r.residentType === 'RIGHT_TO_LIVE' && r.isResiding)
+      const offsiteOwner = occupants.find((r) => r.residentType === 'RIGHT_TO_LIVE' && !r.isResiding)
 
       groups.push({
         unitId,
@@ -636,7 +732,7 @@ export const ResidentListScreen: React.FC<ResidentListScreenProps> = ({ isGlobal
 
   /**
    * Flats in reading order (property -> floor -> unit) with their occupants
-   * sorted so the OWNER of the flat is always the first line and the other
+   * sorted so the RTL resident of the flat is always the first line and the other
    * members follow underneath.
    */
   const orderedFlats = useMemo(() => {
@@ -651,7 +747,7 @@ export const ResidentListScreen: React.FC<ResidentListScreenProps> = ({ isGlobal
     return sortedFlats.map((flat) => ({
       ...flat,
       allOccupants: [...flat.allOccupants].sort((a, b) => {
-        if (a.residentType !== b.residentType) return a.residentType === 'OWNER' ? -1 : 1
+        if (a.residentType !== b.residentType) return typeRank(a) - typeRank(b)
         if (a.isResiding !== b.isResiding) return a.isResiding ? -1 : 1
         return `${a.firstName} ${a.lastName || ''}`.localeCompare(`${b.firstName} ${b.lastName || ''}`)
       }),
@@ -720,12 +816,13 @@ export const ResidentListScreen: React.FC<ResidentListScreenProps> = ({ isGlobal
           aria-label="Resident Type"
           className="h-9 px-3 bg-white dark:bg-slate-800 border border-gray-200 dark:border-gray-700 rounded-xl text-xs font-semibold text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-[#005390]/20 focus:border-[#005390] shadow-2xs cursor-pointer w-auto"
         >
-          <SelectValue placeholder="Owners & tenants" />
+          <SelectValue placeholder="All resident types" />
         </SelectTrigger>
         <SelectContent>
-          <SelectItem value="ALL">Owners & tenants</SelectItem>
-          <SelectItem value="OWNER">Owners only</SelectItem>
-          <SelectItem value="TENANT">Tenants only</SelectItem>
+          <SelectItem value="ALL">All resident types</SelectItem>
+          <SelectItem value="RIGHT_TO_LIVE">Right To Live (RTL) only</SelectItem>
+          <SelectItem value="RENTAL">Rentals only</SelectItem>
+          <SelectItem value="SHORT_STAY">Short stays only</SelectItem>
         </SelectContent>
       </Select>
 
@@ -765,7 +862,7 @@ export const ResidentListScreen: React.FC<ResidentListScreenProps> = ({ isGlobal
           <p className="text-xs text-gray-500 mt-0.5">
             {isGlobalMode
               ? 'View and manage resident profiles, flat occupancy, and credentials across all properties.'
-              : 'Onboard Owners and Tenants, track flat occupancy status, and manage mobile app credentials.'}
+              : 'Onboard Right To Live (RTL) residents, rentals and short stays, track flat occupancy status, and manage mobile app credentials.'}
           </p>
         </div>
 
@@ -775,7 +872,7 @@ export const ResidentListScreen: React.FC<ResidentListScreenProps> = ({ isGlobal
             icon={<UserPlus className="w-4 h-4" />}
             onClick={() => navigate('/admin/residents/create')}
           >
-            Onboard Resident / Tenant
+            Onboard Resident
           </Button>
         )}
       </Card>
@@ -832,11 +929,13 @@ export const ResidentListScreen: React.FC<ResidentListScreenProps> = ({ isGlobal
                 onOpenMember={(residentId, memberId) => navigate(`${residentPath(residentId)}/member/${memberId}`)}
                 onEditHousehold={goToEditHousehold}
                 onOpenBilling={(unitId) => navigate(`/admin/billing-management/invoice/${unitId}?tab=invoices`)}
-                onOnboardTenant={
+                onOnboardStay={
                   !isGlobalMode && canCreateResident
-                    ? (unitId) => navigate(`/admin/residents/create?unitId=${unitId}&type=TENANT`)
+                    ? (unitId, type) => navigate(`/admin/residents/create?unitId=${unitId}&type=${type}`)
                     : undefined
                 }
+                onOpenCareTeam={canViewCareTeam ? (subjectId, name) => setCareTeamFor({ subjectId, name }) : undefined}
+                canEditCareTeam={canEditCareTeam}
               />
             ))
           )}
@@ -921,6 +1020,17 @@ export const ResidentListScreen: React.FC<ResidentListScreenProps> = ({ isGlobal
             </Card>
           )}
         </div>
+      )}
+
+      {careTeamFor && (
+        <AssignCareTeamDialog
+          open
+          onOpenChange={(open) => !open && setCareTeamFor(null)}
+          residentId={careTeamFor.subjectId}
+          residentName={careTeamFor.name}
+          canEdit={canEditCareTeam}
+          onSuccess={() => setReloadKey((k) => k + 1)}
+        />
       )}
     </div>
   )

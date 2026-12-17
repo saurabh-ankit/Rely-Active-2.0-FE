@@ -213,6 +213,14 @@ export default function RootRouter() {
           }
         />
         <Route
+          path="global-settings/departments"
+          element={
+            <ProtectedRoute requireSuperAdmin>
+              <GlobalSettingsPage initialView="departments" />
+            </ProtectedRoute>
+          }
+        />
+        <Route
           path="global-settings/amenities"
           element={
             <ProtectedRoute requireSuperAdmin>
@@ -378,7 +386,7 @@ export default function RootRouter() {
         <Route
           path="admin/reports"
           element={
-            <ProtectedRoute>
+            <ProtectedRoute resourceKey="REPORTS" action="view">
               <ReportsPage />
             </ProtectedRoute>
           }
@@ -386,7 +394,7 @@ export default function RootRouter() {
         <Route
           path="admin/reports/:reportKey"
           element={
-            <ProtectedRoute>
+            <ProtectedRoute resourceKey="REPORTS" action="view">
               <ReportPreviewPage />
             </ProtectedRoute>
           }
@@ -394,7 +402,7 @@ export default function RootRouter() {
         <Route
           path="admin/amenities"
           element={
-            <ProtectedRoute>
+            <ProtectedRoute resourceKey="AMENITIES" action="view">
               <AmenitiesPage />
             </ProtectedRoute>
           }
@@ -402,7 +410,7 @@ export default function RootRouter() {
         <Route
           path="admin/amenities/bookings"
           element={
-            <ProtectedRoute>
+            <ProtectedRoute resourceKey="AMENITIES" action="view">
               <AmenityPage />
             </ProtectedRoute>
           }
@@ -410,7 +418,7 @@ export default function RootRouter() {
         <Route
           path="admin/amenities/:amenityId"
           element={
-            <ProtectedRoute>
+            <ProtectedRoute resourceKey="AMENITIES" action="view">
               <AmenityPage />
             </ProtectedRoute>
           }

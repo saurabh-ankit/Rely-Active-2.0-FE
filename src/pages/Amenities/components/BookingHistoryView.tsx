@@ -8,6 +8,7 @@ import {
   Loader2,
   ReceiptText,
   Search,
+  UserCheck,
   XCircle,
 } from 'lucide-react'
 import { Card } from '@/components/ui/card'
@@ -53,6 +54,7 @@ const flatLabel = (row: BookingHistoryRow) =>
 
 const STATUS_STYLE: Record<BookingHistoryStatus, { label: string; className: string }> = {
   UPCOMING: { label: 'Upcoming', className: 'border-sky-200 bg-sky-50 text-sky-700' },
+  ARRIVED: { label: 'Arrived', className: 'border-teal-200 bg-teal-50 text-teal-700' },
   COMPLETED: { label: 'Completed', className: 'border-emerald-200 bg-emerald-50 text-emerald-700' },
   CANCELLED: { label: 'Cancelled', className: 'border-rose-200 bg-rose-50 text-rose-700' },
 }
@@ -118,6 +120,7 @@ export default function BookingHistoryView({ locationId, amenityId, amenityOptio
   const tiles = [
     { label: 'Total bookings', value: summary?.total ?? 0, icon: ReceiptText, tone: 'text-gray-900' },
     { label: 'Upcoming', value: summary?.upcoming ?? 0, icon: CalendarClock, tone: 'text-sky-700' },
+    { label: 'Arrived', value: summary?.arrived ?? 0, icon: UserCheck, tone: 'text-teal-700' },
     { label: 'Completed', value: summary?.completed ?? 0, icon: CalendarCheck2, tone: 'text-emerald-700' },
     { label: 'Cancelled', value: summary?.cancelled ?? 0, icon: XCircle, tone: 'text-rose-700' },
     { label: 'Charges', value: rupees(summary?.charges ?? 0), icon: IndianRupee, tone: 'text-[#005390]' },
@@ -126,7 +129,7 @@ export default function BookingHistoryView({ locationId, amenityId, amenityOptio
   return (
     <div className="space-y-4">
       {/* Totals for the range */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
         {tiles.map((t) => (
           <Card key={t.label} className="gap-0 rounded-2xl border-gray-200 bg-white p-4 shadow-sm">
             <p className="flex items-center gap-1.5 text-xs text-gray-500">
@@ -145,7 +148,7 @@ export default function BookingHistoryView({ locationId, amenityId, amenityOptio
           <Input
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
-            placeholder="Search resident, family member or flat"
+            placeholder="Search resident, flat or booking number"
             className="h-9 rounded-xl border-gray-200 pl-9 text-sm"
           />
         </div>
@@ -213,6 +216,7 @@ export default function BookingHistoryView({ locationId, amenityId, amenityOptio
             <SelectContent>
               <SelectItem value="ALL">All statuses</SelectItem>
               <SelectItem value="UPCOMING">Upcoming</SelectItem>
+              <SelectItem value="ARRIVED">Arrived</SelectItem>
               <SelectItem value="COMPLETED">Completed</SelectItem>
               <SelectItem value="CANCELLED">Cancelled</SelectItem>
             </SelectContent>
@@ -252,6 +256,9 @@ export default function BookingHistoryView({ locationId, amenityId, amenityOptio
                   <td className="px-4 py-3">
                     <div className="font-semibold text-gray-900">{dateLabel(row)}</div>
                     <div className="text-xs text-gray-500">{row.timeLabel}</div>
+                    {row.bookingRef && (
+                      <div className="mt-0.5 font-mono text-[11px] text-gray-400">{row.bookingRef}</div>
+                    )}
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex flex-wrap items-center gap-1.5 font-semibold text-gray-900">
@@ -348,6 +355,7 @@ export default function BookingHistoryView({ locationId, amenityId, amenityOptio
               <div className="overflow-y-auto px-5 py-3">
                 <InfoList
                   rows={[
+                    ['Booking number', selected.bookingRef],
                     ['Booked for', selected.personName],
                     ['Relation', selected.relation],
                     ['Household', selected.householdName],
@@ -368,6 +376,13 @@ export default function BookingHistoryView({ locationId, amenityId, amenityOptio
                       ? ([
                           ['Cancelled by', selected.cancelledBy],
                           ['Cancelled on', selected.cancelledAt ? formatDateTime(selected.cancelledAt) : null],
+                        ] as Array<[string, string | null]>)
+                      : []),
+                    ...(selected.arrivedAt
+                      ? ([
+                          ['Arrived', formatDateTime(selected.arrivedAt)],
+                          ['Checked in by', selected.arrivedBy],
+                          ['Checked in with', selected.arrivalMethod === 'QR' ? 'QR code' : 'Booking number'],
                         ] as Array<[string, string | null]>)
                       : []),
                     ['Notes', selected.notes],

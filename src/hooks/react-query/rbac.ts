@@ -1,13 +1,18 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  createDepartmentAPI,
   createRoleAPI,
+  deactivateDepartmentAPI,
+  getDepartmentFlowsAPI,
   getDepartmentsAPI,
+  getManagedDepartmentsAPI,
   getModulesAPI,
   getPermissionsAndModulesAPI,
   getResourcesAPI,
   getRolesAPI,
   getUserLocationPermissionsAPI,
   saveUserLocationPermissionsAPI,
+  updateDepartmentAPI,
   updateRolePermissionsAPI,
 } from '@/lib/services/rbacService'
 
@@ -15,6 +20,8 @@ export const RBAC_KEYS = {
   roles: ['rbac', 'roles'] as const,
   resources: ['rbac', 'resources'] as const,
   departments: ['rbac', 'departments'] as const,
+  departmentFlows: ['rbac', 'departments', 'flows'] as const,
+  managedDepartments: ['rbac', 'departments', 'manage'] as const,
   modules: ['rbac', 'modules'] as const,
   permissions: ['rbac', 'permissions'] as const,
   locationPermissions: (userId?: string, locationId?: string) =>
@@ -88,6 +95,55 @@ export const useDepartmentsQuery = () => {
   return useQuery({
     queryKey: RBAC_KEYS.departments,
     queryFn: getDepartmentsAPI,
+  })
+}
+
+export const useDepartmentFlowsQuery = (enabled = true) => {
+  return useQuery({
+    queryKey: RBAC_KEYS.departmentFlows,
+    queryFn: getDepartmentFlowsAPI,
+    enabled,
+    staleTime: Infinity,
+  })
+}
+
+/** Adds a department in one of the flows; the department lists refresh. */
+export const useCreateDepartmentMutation = () => {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: createDepartmentAPI,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: RBAC_KEYS.departments })
+    },
+  })
+}
+
+/** Every department (active or not) with staff counts, for the Departments screen. */
+export const useManagedDepartmentsQuery = () => {
+  return useQuery({
+    queryKey: RBAC_KEYS.managedDepartments,
+    queryFn: getManagedDepartmentsAPI,
+  })
+}
+
+/** Renames a custom department, changes its flow or job categories, or switches it on or off. */
+export const useUpdateDepartmentMutation = () => {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: updateDepartmentAPI,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: RBAC_KEYS.departments })
+    },
+  })
+}
+
+export const useDeactivateDepartmentMutation = () => {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: deactivateDepartmentAPI,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: RBAC_KEYS.departments })
+    },
   })
 }
 

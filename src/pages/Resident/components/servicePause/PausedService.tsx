@@ -7,7 +7,7 @@ import type { ServiceAvailability } from '@/lib/types/medical'
 import type { ServicePause } from '@/lib/types/servicePause'
 import { cn } from '@/lib/utils'
 
-export const PausedBadge: React.FC<{ className?: string }> = ({ className }) => (
+export const PausedBadge: React.FC<{ className?: string; label?: string }> = ({ className, label = 'Paused' }) => (
   <span
     className={cn(
       'inline-flex items-center gap-1 rounded-full border border-orange-400 bg-orange-100 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-orange-800 dark:border-orange-700 dark:bg-orange-950/60 dark:text-orange-300',
@@ -15,7 +15,7 @@ export const PausedBadge: React.FC<{ className?: string }> = ({ className }) => 
     )}
   >
     <PauseCircle className="h-3 w-3" />
-    Paused
+    {label}
   </span>
 )
 

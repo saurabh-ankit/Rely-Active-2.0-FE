@@ -12,6 +12,7 @@ import type {
   ResidentClinicalMutationResponse,
   ResidentCurrentCondition,
   ResidentDocumentItem,
+  ResidentAssetItem,
   ResidentFluidBalanceHistory,
   ResidentFluidBalanceItem,
   ResidentFluidBalancePayload,
@@ -62,10 +63,20 @@ export interface CareTeamMember {
   }
 }
 
+/** A nurse, caregiver or in-house doctor of the resident's property who can join the care team. */
+export interface CareTeamCandidate {
+  userId: string
+  role: CareTeamRole
+  name: string
+  photoUrl: string | null
+  employeeCode: string | null
+}
+
 export interface AssignCareTeamPayload {
   userId: string
   role: CareTeamRole
-  locId: string
+  /** Ignored by the server: the care team is always at the resident's property. */
+  locId?: string
   note?: string | null
 }
 
@@ -191,6 +202,11 @@ export const assignCareTeamMemberAPI = async (
 ): Promise<CareTeamMember> => {
   const response = await api.post(API_ENDPOINTS.resident.careTeam(residentId), payload)
   return response.data?.data || response.data
+}
+
+export const getCareTeamCandidatesAPI = async (residentId: string): Promise<CareTeamCandidate[]> => {
+  const response = await api.get(API_ENDPOINTS.resident.careTeamCandidates(residentId))
+  return response.data?.data || []
 }
 
 export const removeCareTeamMemberAPI = async (residentId: string, memberId: string): Promise<void> => {
@@ -477,6 +493,11 @@ export const getResidentDocumentsAPI = async (residentId: string): Promise<Resid
   return response.data?.data || response.data
 }
 
+export const getResidentAssetsAPI = async (residentId: string): Promise<ResidentAssetItem[]> => {
+  const response = await api.get(API_ENDPOINTS.resident.assets(residentId))
+  return response.data?.data || response.data
+}
+
 export const createResidentDocumentAPI = async (
   residentId: string,
   data: FormData,
@@ -568,6 +589,7 @@ export const residentService = {
   getResidentIncidentSop: getResidentIncidentSopAPI,
   updateResidentIncidentSopStep: updateResidentIncidentSopStepAPI,
   getResidentDocuments: getResidentDocumentsAPI,
+  getResidentAssets: getResidentAssetsAPI,
   createResidentDocument: createResidentDocumentAPI,
   getResidentGuardians: getResidentGuardiansAPI,
   createResidentGuardian: createResidentGuardianAPI,

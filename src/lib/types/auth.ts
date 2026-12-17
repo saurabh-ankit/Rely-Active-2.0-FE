@@ -27,6 +27,7 @@ export interface UserProfileData {
 export interface UserDepartmentData {
   id?: string
   code?: string
+  flowCode?: string | null
   name?: string
 }
 
@@ -38,6 +39,12 @@ export interface UserScopeData {
   departmentId?: string | null
   departmentCode?: string | null
   departmentName?: string | null
+  /** The department's flow (HK, RNM, ...), also for departments created in a flow. */
+  departmentFlow?: string | null
+  /** Own name of the role (e.g. "Facility Head"), when it has one. */
+  roleLabel?: string | null
+  /** Department name typed for the role (Admin, or an Operational Staff role's workflow). */
+  departmentLabel?: string | null
 }
 
 export interface PlatformAccessData {
@@ -73,7 +80,7 @@ export interface UserAuthData {
   platformAccess?: PlatformAccessData
   userLocations?: Array<{
     role?: { id?: string; code?: string; name?: string }
-    department?: { id?: string; code?: string; name?: string }
+    department?: { id?: string; code?: string; flowCode?: string | null; name?: string }
   }>
 }
 

@@ -38,13 +38,14 @@ interface ViewUnit {
   residents?: UnitResident[]
 }
 
-type UnitStatus = 'available' | 'owner' | 'tenant' | 'offsite' | 'sold'
+type UnitStatus = 'available' | 'owner' | 'tenant' | 'shortStay' | 'offsite' | 'sold'
 
 const STATUS_STYLES: Record<UnitStatus, { label: string; cell: string; dot: string }> = {
   available: { label: 'Available', cell: 'border-emerald-300 bg-emerald-50 text-emerald-800', dot: 'bg-emerald-500' },
-  owner: { label: 'Owner living', cell: 'border-blue-300 bg-blue-100 text-blue-900', dot: 'bg-blue-500' },
-  tenant: { label: 'Tenant living', cell: 'border-purple-300 bg-purple-100 text-purple-900', dot: 'bg-purple-500' },
-  offsite: { label: 'Owner off-site', cell: 'border-amber-300 bg-amber-50 text-amber-900', dot: 'bg-amber-500' },
+  owner: { label: 'RTL living', cell: 'border-blue-300 bg-blue-100 text-blue-900', dot: 'bg-blue-500' },
+  tenant: { label: 'Rental living', cell: 'border-purple-300 bg-purple-100 text-purple-900', dot: 'bg-purple-500' },
+  shortStay: { label: 'Short stay', cell: 'border-yellow-300 bg-yellow-100 text-yellow-900', dot: 'bg-yellow-500' },
+  offsite: { label: 'RTL off-site', cell: 'border-amber-300 bg-amber-50 text-amber-900', dot: 'bg-amber-500' },
   sold: { label: 'Sold / booked', cell: 'border-rose-300 bg-rose-50 text-rose-800', dot: 'bg-rose-500' },
 }
 
@@ -53,9 +54,10 @@ const activeResidents = (unit: ViewUnit) =>
 
 function unitStatus(unit: ViewUnit): UnitStatus {
   const people = activeResidents(unit)
-  if (people.some((r) => r.residentType === 'TENANT' && r.isResiding)) return 'tenant'
-  if (people.some((r) => r.residentType === 'OWNER' && r.isResiding)) return 'owner'
-  if (people.some((r) => r.residentType === 'OWNER' && !r.isResiding)) return 'offsite'
+  if (people.some((r) => r.residentType === 'RENTAL' && r.isResiding)) return 'tenant'
+  if (people.some((r) => r.residentType === 'SHORT_STAY' && r.isResiding)) return 'shortStay'
+  if (people.some((r) => r.residentType === 'RIGHT_TO_LIVE' && r.isResiding)) return 'owner'
+  if (people.some((r) => r.residentType === 'RIGHT_TO_LIVE' && !r.isResiding)) return 'offsite'
   if (unit.status === 'sold' || unit.status === 'booked') return 'sold'
   return 'available'
 }
@@ -135,7 +137,8 @@ function UnitHover({ unit, className, children }: { unit: ViewUnit; className: s
           <ul className="divide-y divide-gray-100">
             {people.map((r, i) => {
               const name = fullName(r)
-              const isTenant = r.residentType === 'TENANT'
+              const isTenant = r.residentType === 'RENTAL'
+              const isShortStay = r.residentType === 'SHORT_STAY'
               const movedIn = formatDate(r.moveInDate)
               return (
                 <li key={r.id ?? i} className="flex gap-3 px-3.5 py-3">
@@ -154,10 +157,12 @@ function UnitHover({ unit, className, children }: { unit: ViewUnit; className: s
                           'rounded-full border px-1.5 py-px text-[10px] font-semibold',
                           isTenant
                             ? 'border-purple-200 bg-purple-50 text-purple-700'
-                            : 'border-blue-200 bg-blue-50 text-blue-700',
+                            : isShortStay
+                              ? 'border-yellow-200 bg-yellow-50 text-yellow-800'
+                              : 'border-blue-200 bg-blue-50 text-blue-700',
                         )}
                       >
-                        {isTenant ? 'Tenant' : 'Owner'}
+                        {isTenant ? 'Rental' : isShortStay ? 'Short stay' : 'RTL'}
                       </span>
                       <span
                         className={cn(
@@ -221,7 +226,7 @@ interface FloorView {
 function Building({ name, floors }: { name: string; floors: FloorView[] }) {
   const sorted = [...floors].sort((a, b) => b.floor_number - a.floor_number)
   const units = floors.flatMap((f) => f.units ?? [])
-  const occupied = units.filter((u) => ['owner', 'tenant'].includes(unitStatus(u))).length
+  const occupied = units.filter((u) => ['owner', 'tenant', 'shortStay'].includes(unitStatus(u))).length
   return (
     <div className="flex shrink-0 flex-col items-center">
       <div className="w-full rounded-t-xl bg-slate-700 px-3 py-1.5 text-center text-xs font-bold tracking-wide text-white">
@@ -367,7 +372,7 @@ export default function PropertyDetailsPage() {
     const count = (s: UnitStatus[]) => units.filter((u) => s.includes(unitStatus(u))).length
     return {
       units: units.length,
-      occupied: count(['owner', 'tenant']),
+      occupied: count(['owner', 'tenant', 'shortStay']),
       available: count(['available']),
       offsite: count(['offsite']),
       sold: count(['sold']),

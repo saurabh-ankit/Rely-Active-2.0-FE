@@ -1,0 +1,197 @@
+import { useMemo, useState } from 'react'
+import type { ColumnDef } from '@tanstack/react-table'
+import { Edit2, Plus } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { DataTable } from '@/components/ui/data-table'
+import { Input } from '@/components/ui/input'
+import { useManagedDepartmentsQuery, useUpdateDepartmentMutation } from '@/hooks/react-query/rbac'
+import type { ManagedDepartmentItem } from '@/lib/types'
+import { notifyError, notifySuccess } from '@/utils/toast'
+import { DepartmentDialog } from './DepartmentDialog'
+
+const readApiError = (error: unknown, fallback: string) =>
+  (error as { response?: { data?: { message?: string } } })?.response?.data?.message || fallback
+
+/**
+ * Departments in Global Settings: the standard ones (one per workflow) and custom ones an admin
+ * made, each working in one workflow. Custom departments can be renamed, given job categories,
+ * and switched off once nobody works in them. All departments apply to every property.
+ */
+export function DepartmentsTab() {
+  const { data: departments = [], isLoading } = useManagedDepartmentsQuery()
+  const updateDepartment = useUpdateDepartmentMutation()
+  const [searchTerm, setSearchTerm] = useState('')
+  const [dialogOpen, setDialogOpen] = useState(false)
+  const [editing, setEditing] = useState<ManagedDepartmentItem | null>(null)
+
+  const rows = useMemo(() => {
+    const term = searchTerm.trim().toLowerCase()
+    return [...departments]
+      .filter(
+        (d) =>
+          !term ||
+          d.name.toLowerCase().includes(term) ||
+          (d.flowName || '').toLowerCase().includes(term) ||
+          d.jobCategories.some((j) => j.name.toLowerCase().includes(term)),
+      )
+      .sort(
+        (a, b) =>
+          Number(b.isActive) - Number(a.isActive) ||
+          Number(a.isCustom) - Number(b.isCustom) ||
+          a.name.localeCompare(b.name),
+      )
+  }, [departments, searchTerm])
+
+  const openCreate = () => {
+    setEditing(null)
+    setDialogOpen(true)
+  }
+  const openEdit = (d: ManagedDepartmentItem) => {
+    setEditing(d)
+    setDialogOpen(true)
+  }
+
+  const reactivate = async (d: ManagedDepartmentItem) => {
+    try {
+      await updateDepartment.mutateAsync({ id: d.id, isActive: true })
+      notifySuccess(`Department "${d.name}" activated`)
+    } catch (error) {
+      notifyError('Could not activate the department', readApiError(error, 'Please try again.'))
+    }
+  }
+
+  const columns = useMemo<ColumnDef<ManagedDepartmentItem>[]>(
+    () => [
+      {
+        accessorKey: 'name',
+        header: 'Department',
+        cell: ({ row }) => (
+          <div className="min-w-[200px]">
+            <div className="flex items-center gap-2">
+              <p className="text-sm font-semibold text-gray-900">{row.original.name}</p>
+              <span
+                className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                  row.original.isCustom ? 'bg-blue-50 text-[#005390]' : 'bg-gray-100 text-gray-600'
+                }`}
+              >
+                {row.original.isCustom ? 'Custom' : 'Standard'}
+              </span>
+            </div>
+            <p className="text-xs text-gray-500 mt-0.5">{row.original.code}</p>
+          </div>
+        ),
+      },
+      {
+        accessorKey: 'flowName',
+        header: 'Workflow',
+        cell: ({ row }) => <span className="text-sm text-gray-700">{row.original.flowName || '—'}</span>,
+      },
+      {
+        id: 'jobCategories',
+        header: 'Job Categories',
+        cell: ({ row }) => (
+          <div className="flex flex-wrap gap-1 max-w-[320px]">
+            {row.original.jobCategories
+              .filter((j) => j.isActive)
+              .map((j) => (
+                <span key={j.id} className="rounded-full bg-gray-50 border border-gray-200 px-2 py-0.5 text-[11px]">
+                  {j.name}
+                </span>
+              ))}
+          </div>
+        ),
+      },
+      {
+        accessorKey: 'staffCount',
+        header: 'Staff',
+        cell: ({ row }) => <span className="text-sm text-gray-700">{row.original.staffCount}</span>,
+      },
+      {
+        accessorKey: 'isActive',
+        header: 'Status',
+        cell: ({ row }) => (
+          <span
+            className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${
+              row.original.isActive ? 'bg-emerald-50 text-emerald-700' : 'bg-gray-100 text-gray-500'
+            }`}
+          >
+            {row.original.isActive ? 'Active' : 'Inactive'}
+          </span>
+        ),
+      },
+      {
+        id: 'actions',
+        header: () => <div className="text-right">Actions</div>,
+        cell: ({ row }) => {
+          const d = row.original
+          if (!d.isCustom) {
+            return <p className="text-right text-[11px] text-gray-400">Built in</p>
+          }
+          return (
+            <div className="flex items-center justify-end gap-2">
+              {d.isActive && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  onClick={() => openEdit(d)}
+                  className="p-2 rounded-lg text-[#005390] hover:bg-blue-50 cursor-pointer"
+                  title="Edit department"
+                  aria-label="Edit department"
+                >
+                  <Edit2 className="w-4 h-4" />
+                </Button>
+              )}
+              {!d.isActive && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => reactivate(d)}
+                  isLoading={updateDepartment.isPending}
+                >
+                  Activate
+                </Button>
+              )}
+            </div>
+          )
+        },
+      },
+    ],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [updateDepartment.isPending],
+  )
+
+  return (
+    <div className="space-y-5">
+      <div>
+        <h2 className="text-lg font-bold text-gray-900">Departments</h2>
+        <p className="text-sm text-gray-500">
+          Make your own departments and pick the workflow each one works in. They use the workflow&apos;s job
+          categories, apply to all properties, and show up when you add an employee and in the department filters of
+          Employees and Shift &amp; Roster.
+        </p>
+      </div>
+
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <Input
+          value={searchTerm}
+          onChange={(e) => setSearchTerm(e.target.value)}
+          placeholder="Search by department, workflow or job category"
+          className="sm:max-w-sm"
+        />
+        <Button
+          type="button"
+          onClick={openCreate}
+          className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#005390] px-4 py-2 h-auto text-xs font-bold text-white shadow-sm hover:bg-[#004274] cursor-pointer"
+        >
+          <Plus className="h-4 w-4" /> Add Department
+        </Button>
+      </div>
+
+      <DataTable columns={columns} data={rows} isLoading={isLoading} pageSize={20} />
+
+      <DepartmentDialog open={dialogOpen} onOpenChange={setDialogOpen} department={editing} />
+    </div>
+  )
+}

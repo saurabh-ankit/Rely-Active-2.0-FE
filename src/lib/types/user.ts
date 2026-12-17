@@ -17,18 +17,23 @@ export interface UserRoleItem {
 export interface UserRoleSummary {
   roleId: string | null
   roleCode: string | null
-  /** Name of an OTHER role, e.g. "Driver". */
+  /** Own name of an Operational Staff or Admin role, e.g. "Driver". */
   roleName: string | null
-  /** What to show: the Other role's name, else the system role's name. */
+  /** What to show: the role's own name, else the system role's name. */
   label: string
+  /** Department name typed for the role (Admin, or an Operational Staff role's workflow). */
+  departmentLabel?: string | null
   departmentId: string | null
-  department: { id: string; code: string; name: string } | null
+  department: { id: string; code: string; name: string; flowCode?: string | null } | null
   jobCategoryId: string | null
   jobCategory: { id: string; code: string | null; name: string } | null
   locIds: string[]
   /** locId → user_locations row id (the role at that property). */
   userLocationIds: Record<string, string>
   locations: Array<{ locId: string; userLocationId: string; name: string | null }>
+  /** Amenities Staff: the property amenities (property_amenities ids) the role looks after. */
+  amenityIds?: string[]
+  amenities?: Array<{ propertyAmenityId: string; locId: string; name: string | null }>
 }
 
 export interface UserItem {
@@ -89,6 +94,7 @@ export interface UserItem {
     locId: string
     roleId?: string | null
     roleName?: string | null
+    departmentLabel?: string | null
     companyId?: string | null
     departmentId?: string | null
     jobCategoryId?: string | null
@@ -96,6 +102,7 @@ export interface UserItem {
       id: string
       name: string
       code: string
+      flowCode?: string | null
       description?: string | null
     }
     departmentName?: string
@@ -182,10 +189,12 @@ export interface CreateUserPayload {
   propertyManagers?: Record<string, string | null>
 }
 
-/** One role sent to the server: Operational Staff, a named Other role, or any single role. */
+/** One role sent to the server: Operational Staff (named or not), Admin, or any single role. */
 export interface UserRoleInput {
   roleCode: string
   roleName?: string | null
+  /** Department name typed for the role (Admin, or an Operational Staff role's workflow). */
+  departmentLabel?: string | null
   departmentId?: string | null
   /** The department the role had when loaded, so its rows are kept (not recreated). */
   originalDepartmentId?: string | null

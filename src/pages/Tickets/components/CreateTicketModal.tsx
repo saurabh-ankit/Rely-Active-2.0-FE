@@ -172,6 +172,7 @@ export function CreateTicketModal({ isOpen, onClose, locationId, onSuccess }: Pr
                           unitStatus === 'BOOKED' ||
                           occStatus === 'OWNER_OCCUPIED' ||
                           occStatus === 'TENANT_OCCUPIED' ||
+                          occStatus === 'SHORT_STAY_OCCUPIED' ||
                           occStatus === 'OCCUPIED'
 
                         extractedFlats.push({

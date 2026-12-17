@@ -39,7 +39,7 @@ type OccupiedFlatOption = {
 
 const isOccupiedStatus = (status?: string | null) => {
   const occ = (status || '').toString().toUpperCase()
-  return occ === 'OWNER_OCCUPIED' || occ === 'TENANT_OCCUPIED'
+  return occ === 'OWNER_OCCUPIED' || occ === 'TENANT_OCCUPIED' || occ === 'SHORT_STAY_OCCUPIED'
 }
 
 const formatPoolUnitLabel = (unit?: {

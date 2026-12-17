@@ -56,6 +56,7 @@ export const API_ENDPOINTS = {
     billing: (id: string) => `${BASE_URL}/residents/billing/${id}`,
     // Clinical routes take a clinical subject id (resident, or `residentId:familyMemberId`); see lib/clinicalSubject.
     careTeam: (residentId: string) => clinicalResidentUrl(BASE_URL, residentId, `/care-team`),
+    careTeamCandidates: (residentId: string) => clinicalResidentUrl(BASE_URL, residentId, `/care-team/candidates`),
     removeCareTeamMember: (residentId: string, memberId: string) =>
       clinicalResidentUrl(BASE_URL, residentId, `/care-team/${memberId}`),
     clinical: (residentId: string) => clinicalResidentUrl(BASE_URL, residentId, '/clinical'),
@@ -84,6 +85,7 @@ export const API_ENDPOINTS = {
     incidentSopStep: (residentId: string, incidentId: string, stepId: string) =>
       clinicalResidentUrl(BASE_URL, residentId, `/incidents/${incidentId}/sop/${stepId}`),
     documents: (residentId: string) => clinicalResidentUrl(BASE_URL, residentId, `/documents`),
+    assets: (residentId: string) => clinicalResidentUrl(BASE_URL, residentId, `/assets`),
     timeline: (residentId: string) => clinicalResidentUrl(BASE_URL, residentId, `/timeline`),
     hospitalizationRequests: (residentId: string) =>
       clinicalResidentUrl(BASE_URL, residentId, `/hospitalization/requests`),
@@ -179,6 +181,11 @@ export const API_ENDPOINTS = {
       `${BASE_URL}/resources/users/${userId}/location-permissions?locationId=${locationId}`,
     saveLocationPermissions: (userId: string) => `${BASE_URL}/resources/users/${userId}/location-permissions`,
     getDepartments: `${BASE_URL}/departments`,
+    createDepartment: `${BASE_URL}/departments`,
+    getDepartmentFlows: `${BASE_URL}/departments/flows`,
+    getManagedDepartments: `${BASE_URL}/departments/manage`,
+    updateDepartment: (id: string) => `${BASE_URL}/departments/${id}`,
+    deactivateDepartment: (id: string) => `${BASE_URL}/departments/${id}`,
     getModules: `${BASE_URL}/permissions/modules`,
     getPermissions: `${BASE_URL}/permissions`,
   },
@@ -465,6 +472,8 @@ export const API_ENDPOINTS = {
     bookings: `${BASE_URL}/location/:locationId/amenities/:amenityId/bookings`,
     /** Booking history across all amenities at the property. */
     allBookings: `${BASE_URL}/location/:locationId/amenities/bookings`,
+    /** Amenities Staff check-ins and refused attempts at the property. */
+    arrivals: `${BASE_URL}/location/:locationId/amenities/arrivals`,
     bookablePeople: `${BASE_URL}/location/:locationId/amenities/:amenityId/bookable-people`,
     booking: `${BASE_URL}/location/:locationId/amenities/:amenityId/bookings/:bookingId`,
     blocks: `${BASE_URL}/location/:locationId/amenities/:amenityId/blocks`,

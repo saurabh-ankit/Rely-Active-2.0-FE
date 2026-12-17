@@ -13,8 +13,8 @@ interface ManageLocationsDialogProps {
   onOpenChange: (open: boolean) => void
 }
 
-/** Stable key of a role in this dialog: its department (one role per department). */
-const roleKey = (r: UserRoleSummary, i: number) => r.departmentId || r.roleId || `role-${i}`
+/** Stable key of a role in this dialog: its department (one role per department); Admin roles by position. */
+const roleKey = (r: UserRoleSummary, i: number) => r.departmentId || `${r.roleId || 'role'}-${i}`
 
 type BlockingShift = { roleLabel: string; locationName: string; shiftName: string; startDate: string; endDate: string }
 
@@ -59,6 +59,7 @@ export function ManageLocationsDialog({ user, properties, onOpenChange }: Manage
           roles: roles.map((r, i) => ({
             roleCode: r.roleCode || '',
             roleName: r.roleName,
+            departmentLabel: r.departmentLabel ?? null,
             departmentId: r.departmentId,
             originalDepartmentId: r.departmentId,
             jobCategoryId: r.jobCategoryId,

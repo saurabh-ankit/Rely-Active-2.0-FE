@@ -315,12 +315,18 @@ export default function EmployeeDirectoryPage({ initialView = 'list' }: Employee
       header: 'Department',
       cell: ({ row }) => {
         // One line per role held at this property.
-        const pairs: Array<{ deptName?: string | undefined; catName?: string | undefined }> = []
+        const pairs: Array<{ deptName?: string | undefined; catName?: string | undefined; isAdmin?: boolean }> = []
         // Same order as the Role column.
         const roles = withRolesHere(row.original).roles || []
         if (roles.length > 0) {
           // Every role gets a row (even without a department), so rows line up with the roles.
-          for (const r of roles) pairs.push({ deptName: r.department?.name || '—', catName: r.jobCategory?.name })
+          for (const r of roles) {
+            pairs.push({
+              deptName: r.departmentLabel || r.department?.name || '—',
+              catName: r.jobCategory?.name,
+              isAdmin: (r.roleCode || '').toUpperCase() === 'ADMIN',
+            })
+          }
           return <DepartmentCell pairs={pairs} rows={roles.length > 1} />
         }
         for (const l of rowsHere(row.original)) {

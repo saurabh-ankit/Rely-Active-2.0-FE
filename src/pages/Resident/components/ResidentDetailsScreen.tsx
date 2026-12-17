@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { format, isValid, parseISO } from 'date-fns'
 import { CalendarDays, Droplet, Home, Phone, Users } from 'lucide-react'
-import type { ResidentItem } from '@/lib/types'
+import { residentTypeLabel, type ResidentItem } from '@/lib/types'
 import { residentService } from '@/lib/services/residentService'
 import { AssignCareTaskDialog } from '@/components/common/AssignCareTaskDialog'
 import { AssignCareTeamDialog } from '@/components/common/AssignCareTeamDialog'
@@ -39,6 +39,9 @@ export const ResidentDetailsScreen: React.FC<ResidentDetailsScreenProps> = ({ is
   const { id, memberId } = useParams<{ id: string; memberId?: string }>()
   const profileAccess = useResourceAccess(RESOURCE.RESIDENT_DIRECTORY)
   const medicalAccess = useResourceAccess(RESOURCE.RESIDENT_MEDICAL)
+  const rosterAccess = useResourceAccess(RESOURCE.ROSTER)
+  // The care team can be changed by anyone who edits the Medical tab or the roster (same rows).
+  const canEditCareTeam = medicalAccess.canUpdate || rosterAccess.canUpdate
   const canUpdateResident = profileAccess.canUpdate
   // On a family member's profile, condition and clinical data are that member's own.
   const subjectId = id ? clinicalSubjectId(id, memberId) : undefined
@@ -298,7 +301,7 @@ export const ResidentDetailsScreen: React.FC<ResidentDetailsScreenProps> = ({ is
                 onClick={() => navigate(residentUrl)}
                 className="cursor-pointer font-semibold text-[#005390] hover:underline dark:text-sky-400"
               >
-                {fullName} ({resident.residentType === 'OWNER' ? 'Owner' : 'Tenant'})
+                {fullName} ({residentTypeLabel(resident.residentType, true)})
               </button>
             </div>
             {member.phone && (
@@ -370,6 +373,7 @@ export const ResidentDetailsScreen: React.FC<ResidentDetailsScreenProps> = ({ is
           residentId={memberSubjectId}
           residentName={memberName}
           propertyId={resident.locId || (resident as unknown as Record<string, string>).loc_id || null}
+          canEdit={canEditCareTeam}
         />
       </div>
     )
@@ -432,12 +436,14 @@ export const ResidentDetailsScreen: React.FC<ResidentDetailsScreenProps> = ({ is
                 <span
                   className={cn(
                     'rounded-full border px-2.5 py-0.5 text-[11px] font-semibold',
-                    resident.residentType === 'OWNER'
+                    resident.residentType === 'RIGHT_TO_LIVE'
                       ? 'border-blue-200 bg-blue-50 text-blue-700'
-                      : 'border-purple-200 bg-purple-50 text-purple-700',
+                      : resident.residentType === 'SHORT_STAY'
+                        ? 'border-amber-200 bg-amber-50 text-amber-700'
+                        : 'border-purple-200 bg-purple-50 text-purple-700',
                   )}
                 >
-                  {resident.residentType === 'OWNER' ? 'Owner' : 'Tenant'}
+                  {residentTypeLabel(resident.residentType)}
                 </span>
 
                 {/* Residing / Off-site */}
@@ -598,6 +604,7 @@ export const ResidentDetailsScreen: React.FC<ResidentDetailsScreenProps> = ({ is
           residentId={resident.id}
           residentName={fullName}
           propertyId={resident.locId || (resident as unknown as Record<string, string>).loc_id || null}
+          canEdit={canEditCareTeam}
         />
       )}
     </div>
