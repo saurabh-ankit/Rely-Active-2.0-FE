@@ -45,12 +45,16 @@ if (firebaseConfig) {
 
     // Browsers can't play a custom sound on a system notification, so an open tab plays it
     // (src/utils/notificationSound.ts); with no tab open the system's default sound plays.
+    // Urgent medical emergency steps play the alarm and stay on screen until clicked.
+    const data = payload.data || {}
+    const medical = data.module === 'MEDICAL_EMERGENCY' && data.severity === 'CRITICAL'
     return Promise.all([
       self.registration.showNotification(title, {
         body: body,
         icon: '/R_Logo.svg',
         badge: '/favicon-32x32.png',
         silent: false,
+        requireInteraction: medical,
         data: {
           actionValue: actionValue,
         },
@@ -58,7 +62,7 @@ if (firebaseConfig) {
       }),
       clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (clientList) {
         clientList.forEach(function (client) {
-          client.postMessage({ type: 'RELY_PLAY_NOTIFICATION_SOUND' })
+          client.postMessage({ type: 'RELY_PLAY_NOTIFICATION_SOUND', kind: medical ? 'medical' : 'default' })
         })
       }),
     ])
