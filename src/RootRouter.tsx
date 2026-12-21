@@ -39,6 +39,7 @@ const SettingsPage = lazy(() => import('@/pages/Settings'))
 const MedicalPage = lazy(() => import('@/pages/Medical'))
 const AppointmentBookingsPage = lazy(() => import('@/pages/Medical/components/appointments/AppointmentBookings'))
 const AmenitiesPage = lazy(() => import('@/pages/Amenities'))
+const PettyCashPage = lazy(() => import('@/pages/Expenses/PettyCash'))
 const AmenityPage = lazy(() => import('@/pages/Amenities/AmenityPage'))
 /** Old one-amenity history link → the amenity page's history tab. */
 const AmenityHistoryRedirect = () => {
@@ -383,6 +384,15 @@ export default function RootRouter() {
             </ProtectedRoute>
           }
         />
+        <Route
+          path="admin/expenses/petty-cash"
+          element={
+            <ProtectedRoute resourceKey="EXPENSES.PETTY_CASH" action="view">
+              <PettyCashPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route path="admin/expenses" element={<Navigate to="/admin/expenses/petty-cash" replace />} />
         <Route
           path="admin/amenities"
           element={

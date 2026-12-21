@@ -83,6 +83,11 @@ export const API_ENDPOINTS = {
     incidentSopStep: (residentId: string, incidentId: string, stepId: string) =>
       clinicalResidentUrl(BASE_URL, residentId, `/incidents/${incidentId}/sop/${stepId}`),
     documents: (residentId: string) => clinicalResidentUrl(BASE_URL, residentId, `/documents`),
+    // The resident's own money; family members have none, so these take a plain resident id.
+    pettyCash: (residentId: string) => `${BASE_URL}/residents/${residentId}/petty-cash`,
+    pettyCashSummary: (residentId: string) => `${BASE_URL}/residents/${residentId}/petty-cash/summary`,
+    pettyCashExport: (residentId: string) => `${BASE_URL}/residents/${residentId}/petty-cash/export`,
+    pettyCashEntry: (residentId: string, id: string) => `${BASE_URL}/residents/${residentId}/petty-cash/${id}`,
     assets: (residentId: string) => clinicalResidentUrl(BASE_URL, residentId, `/assets`),
     timeline: (residentId: string) => clinicalResidentUrl(BASE_URL, residentId, `/timeline`),
     hospitalizationRequests: (residentId: string) =>
@@ -484,6 +489,36 @@ export const API_ENDPOINTS = {
     booking: `${BASE_URL}/location/:locationId/amenities/:amenityId/bookings/:bookingId`,
     blocks: `${BASE_URL}/location/:locationId/amenities/:amenityId/blocks`,
     block: `${BASE_URL}/location/:locationId/amenities/:amenityId/blocks/:blockId`,
+  },
+
+  // Department Budget & Expense → Petty Cash
+  pettyCash: {
+    summary: `${BASE_URL}/location/:locationId/petty-cash/summary`,
+    departmentBalances: `${BASE_URL}/location/:locationId/petty-cash/department-balances`,
+    analytics: `${BASE_URL}/location/:locationId/petty-cash/analytics`,
+    analyticsExport: `${BASE_URL}/location/:locationId/petty-cash/analytics/export/xlsx`,
+    entries: `${BASE_URL}/location/:locationId/petty-cash`,
+    entry: `${BASE_URL}/location/:locationId/petty-cash/:id`,
+    categories: `${BASE_URL}/location/:locationId/petty-cash/categories`,
+    category: `${BASE_URL}/location/:locationId/petty-cash/categories/:categoryId`,
+  },
+
+  // Department Budget & Expense → Vendor Payments & Expenses
+  vendorPayments: {
+    list: `${BASE_URL}/location/:locationId/vendor-payments`,
+    options: `${BASE_URL}/location/:locationId/vendor-payments/options`,
+    exportXlsx: `${BASE_URL}/location/:locationId/vendor-payments/export/xlsx`,
+    record: `${BASE_URL}/location/:locationId/vendor-payments/:id`,
+    documents: `${BASE_URL}/location/:locationId/vendor-payments/:id/documents`,
+    document: `${BASE_URL}/location/:locationId/vendor-payments/:id/documents/:docId`,
+    payablePurchaseOrders: `${BASE_URL}/location/:locationId/vendor-payments/purchase-orders`,
+    purchaseOrderPayments: `${BASE_URL}/location/:locationId/vendor-payments/purchase-orders/:poId/payments`,
+    poPayments: `${BASE_URL}/location/:locationId/vendor-payments/po-payments`,
+    poPayment: `${BASE_URL}/location/:locationId/vendor-payments/po-payments/:paymentId`,
+    payableAssetServices: `${BASE_URL}/location/:locationId/vendor-payments/asset-services`,
+    assetServicePayments: `${BASE_URL}/location/:locationId/vendor-payments/asset-services/:serviceLogId/payments`,
+    servicePayments: `${BASE_URL}/location/:locationId/vendor-payments/service-payments`,
+    servicePayment: `${BASE_URL}/location/:locationId/vendor-payments/service-payments/:paymentId`,
   },
 
   vitalSettings: {

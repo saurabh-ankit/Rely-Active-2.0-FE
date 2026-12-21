@@ -145,6 +145,7 @@ export const ResidentBillingPage: React.FC = () => {
     refundCharges,
     addonTasks,
     inventoryCharges,
+    pettyCashCharges,
     grossTotal,
     refundTotal,
     subtotal,
@@ -157,6 +158,7 @@ export const ResidentBillingPage: React.FC = () => {
         refundCharges: [],
         addonTasks: [],
         inventoryCharges: [],
+        pettyCashCharges: [],
         grossTotal: 0,
         refundTotal: 0,
         subtotal: 0,
@@ -189,6 +191,11 @@ export const ResidentBillingPage: React.FC = () => {
       (s) => (s.category === 'Inventory' || s.type === 'INVENTORY_ISSUE') && (Number(s.total) || 0) >= 0,
     )
 
+    // Property petty cash spends billed to this resident
+    const pettyCharges = inv.services.filter(
+      (s) => (s.category === 'Petty Cash' || s.type === 'PETTY_CASH') && (Number(s.total) || 0) >= 0,
+    )
+
     // Group same tasks by name & unit price to ensure increased quantity
     const addTasksMap = new Map<string, (typeof rawAddTasks)[0]>()
     for (const task of rawAddTasks) {
@@ -210,10 +217,11 @@ export const ResidentBillingPage: React.FC = () => {
     const advanceSum = currCharges.reduce((sum, item) => sum + (Number(item.total) || 0), 0)
     const addonSum = addTasks.reduce((sum, item) => sum + (Number(item.total) || 0), 0)
     const inventorySum = invCharges.reduce((sum, item) => sum + (Number(item.total) || 0), 0)
+    const pettyCashSum = pettyCharges.reduce((sum, item) => sum + (Number(item.total) || 0), 0)
     const miscSum = miscServices.reduce((sum, item) => sum + (Number(item.total) || 0), 0)
     const refundSum = refCharges.reduce((sum, item) => sum + Math.abs(Number(item.total) || 0), 0)
 
-    const grossChargesTotal = advanceSum + addonSum + inventorySum + miscSum
+    const grossChargesTotal = advanceSum + addonSum + inventorySum + pettyCashSum + miscSum
     const rawSubtotal = Math.max(0, grossChargesTotal - refundSum)
 
     let calculatedDiscount = 0
@@ -230,6 +238,7 @@ export const ResidentBillingPage: React.FC = () => {
       refundCharges: refCharges,
       addonTasks: addTasks,
       inventoryCharges: invCharges,
+      pettyCashCharges: pettyCharges,
       grossTotal: Math.round(grossChargesTotal * 100) / 100,
       refundTotal: Math.round(refundSum * 100) / 100,
       subtotal: Math.round(rawSubtotal * 100) / 100,
@@ -667,6 +676,53 @@ export const ResidentBillingPage: React.FC = () => {
                                 <span>{svc.name}</span>
                                 <span className="text-[10px] font-black text-indigo-700 bg-indigo-100 px-2 py-0.5 rounded-full uppercase">
                                   Inventory
+                                </span>
+                              </div>
+                            </TableCell>
+                            <TableCell className="py-3.5 px-6 text-gray-600 text-xs">
+                              <div className="font-medium text-gray-800">{svc.description}</div>
+                              {(svc.formattedDate || svc.date) && (
+                                <div className="flex items-center gap-1.5 text-[11px] text-gray-400 mt-0.5">
+                                  <Calendar className="w-3 h-3 shrink-0 text-gray-400" />
+                                  <span>{svc.formattedDate || svc.date}</span>
+                                </div>
+                              )}
+                            </TableCell>
+                            <TableCell className="py-3.5 px-6 text-right text-gray-900 font-semibold">
+                              {svc.quantity}
+                            </TableCell>
+                            <TableCell className="py-3.5 px-6 text-right font-semibold text-gray-900">
+                              ₹{Number(svc.price).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                            </TableCell>
+                            <TableCell className="py-3.5 px-6 text-right font-bold text-gray-900">
+                              ₹{Number(svc.total).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </>
+                    )}
+
+                    {/* ── Section 4b: Petty Cash spends billed to this resident ── */}
+                    {pettyCashCharges.length > 0 && (
+                      <>
+                        <TableRow className="bg-amber-50/60">
+                          <TableCell
+                            colSpan={5}
+                            className="py-2.5 px-6 text-xs font-black text-amber-700 uppercase tracking-wider"
+                          >
+                            <div className="flex items-center gap-2">
+                              <Receipt className="w-3.5 h-3.5 text-amber-600" />
+                              <span>Petty Cash Charges</span>
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                        {pettyCashCharges.map((svc) => (
+                          <TableRow key={svc.id} className="hover:bg-amber-50/30 transition-colors">
+                            <TableCell className="py-3.5 px-6 font-bold text-gray-900">
+                              <div className="flex items-center gap-2">
+                                <span>{svc.name}</span>
+                                <span className="text-[10px] font-black text-amber-700 bg-amber-100 px-2 py-0.5 rounded-full uppercase">
+                                  Petty Cash
                                 </span>
                               </div>
                             </TableCell>

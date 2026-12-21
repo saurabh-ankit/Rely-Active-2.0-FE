@@ -45,6 +45,9 @@ const CHARGE_LABEL: Record<string, string> = {
   AMENITY_BOOKING: 'Amenity bookings',
   MAINTENANCE: 'Maintenance tickets',
   MISCELLANEOUS_AS_SERVICE: 'Miscellaneous',
+  RESIDENT_PETTY_CASH: 'Resident petty cash',
+  LOCATION_PETTY_CASH: 'Petty cash',
+  VENDOR_EXPENSE: 'Vendor expenses',
 }
 
 function Section({
