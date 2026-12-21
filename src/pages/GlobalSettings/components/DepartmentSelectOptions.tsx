@@ -33,11 +33,15 @@ export function renderDepartmentOptions({ departments, blockReason }: Department
         <SelectLabel>Standard departments</SelectLabel>
         {standard.map(item)}
       </SelectGroup>
-      <SelectSeparator />
-      <SelectGroup>
-        <SelectLabel>Custom departments</SelectLabel>
-        {custom.map(item)}
-      </SelectGroup>
+      {custom.length > 0 && (
+        <>
+          <SelectSeparator />
+          <SelectGroup>
+            <SelectLabel>Custom departments</SelectLabel>
+            {custom.map(item)}
+          </SelectGroup>
+        </>
+      )}
     </>
   )
 }

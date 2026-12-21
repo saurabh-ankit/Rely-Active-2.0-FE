@@ -2,6 +2,7 @@ import { format, isValid, parseISO } from 'date-fns'
 import { Mail, Phone } from 'lucide-react'
 import type { UserItem } from '@/lib/types'
 import { cn } from '@/lib/utils'
+import { needsDesignation } from '@/utils/designation'
 
 /** Shared table cells for the global and property-wise employee directories. */
 
@@ -84,6 +85,16 @@ export const AdminTag = () => (
   </span>
 )
 
+/** Shown beside a role that still needs a designation. */
+export const DesignationMissingTag = () => (
+  <span
+    className="whitespace-nowrap rounded bg-amber-100 px-1.5 py-px text-[9px] font-bold uppercase tracking-wide text-amber-800"
+    title="Edit this person to choose a designation"
+  >
+    Designation missing
+  </span>
+)
+
 /** A role badge. */
 const RoleChip = ({ role }: { role: EmployeeRole }) => {
   const [chip, dot] = roleStyle(role)
@@ -122,13 +133,21 @@ export const ROLE_ROWS_CLASS = 'flex flex-col gap-1.5'
 /** Someone with several roles: their role badges, one per row (see ROLE_ROW_CLASS). */
 export const RoleDepartmentList = ({ user }: { user: UserItem }) => {
   const roles = user.roles || []
-  if (roles.length <= 1) return <RoleBadges user={user} />
+  if (roles.length <= 1) {
+    return (
+      <div className="flex flex-wrap items-center gap-1.5">
+        <RoleBadges user={user} />
+        {roles[0] && needsDesignation(roles[0]) && <DesignationMissingTag />}
+      </div>
+    )
+  }
   return (
     <div className={ROLE_ROWS_CLASS}>
       {roles.map((r, i) => {
         return (
-          <div key={r.departmentId || `${r.label}-${i}`} className={ROLE_ROW_CLASS}>
+          <div key={r.departmentId || `${r.label}-${i}`} className={`${ROLE_ROW_CLASS} gap-1.5`}>
             <RoleChip role={{ name: r.label, code: (r.roleCode || '').toUpperCase() }} />
+            {needsDesignation(r) && <DesignationMissingTag />}
           </div>
         )
       })}

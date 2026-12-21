@@ -7,11 +7,17 @@ export type ExtraRoleCode = 'EMPLOYEE' | 'ADMIN' | 'DOCTOR' | 'NURSE'
 export interface ExtraRoleDraft {
   key: string
   roleCode: ExtraRoleCode
-  /** Own name of the role (Operational Staff or Admin); empty = the role's name. */
+  /** Name the role had when loaded (its designation's); the server sets it from the designation. */
   roleName: string
-  /** Department name of an Admin role (free text). Operational Staff pick a department instead. */
+  /** An Admin role's department name as loaded (its designation's department). */
   departmentLabel: string
   departmentId: string
+  /** Operational Staff and Admin: the role's designation (required). */
+  designationId: string
+  /** Admin: the department its designation is picked from (Admins have no departmentId). */
+  adminDepartmentId: string
+  /** The designation the role had when loaded (kept selectable even if switched off). */
+  heldDesignation?: { id: string; name: string; departmentId: string } | null
   /** Department the role had when the form was loaded; lets the server keep its rows. */
   originalDepartmentId?: string | null
   jobCategoryId: string
@@ -49,6 +55,8 @@ export const newExtraRoleDraft = (
   roleName: '',
   departmentLabel: '',
   departmentId: '',
+  designationId: '',
+  adminDepartmentId: '',
   jobCategoryId: '',
   locIds: [],
   ...partial,
@@ -101,7 +109,8 @@ export function validateExtraRoles(params: {
   drafts: ExtraRoleDraft[]
   primaryRoleCode: string
   primaryDepartmentId: string
-  primaryRoleName: string
+  /** Designation of the role above (two Admin roles can't share one). */
+  primaryDesignationId: string
   /** Properties of the role above (an Admin's properties can't be in another Admin role). */
   primaryLocIds?: string[]
   requireProperties: boolean
@@ -109,11 +118,16 @@ export function validateExtraRoles(params: {
    * Location screens: the person's roles at other properties (not shown, kept as they are). A role
    * added here that matches one of them just adds this property to it.
    */
-  otherRoles?: Array<{ roleCode: string | null; roleName: string | null; departmentId: string | null }>
+  otherRoles?: Array<{
+    roleCode: string | null
+    roleName: string | null
+    departmentId: string | null
+    designationId?: string | null
+  }>
   /** All departments, to find each one's workflow (one role per workflow). */
   departments?: DepartmentItem[]
 }): Record<string, string> {
-  const { drafts, primaryRoleCode, primaryDepartmentId, primaryRoleName, requireProperties } = params
+  const { drafts, primaryRoleCode, primaryDepartmentId, primaryDesignationId, requireProperties } = params
   const otherRoles = params.otherRoles ?? []
   const errors: Record<string, string> = {}
   if (drafts.length === 0) return errors
@@ -124,9 +138,9 @@ export function validateExtraRoles(params: {
   const usedFlows = new Map<string, string>()
   if (primaryDepartmentId && flowOfId(primaryDepartmentId))
     usedFlows.set(flowOfId(primaryDepartmentId), 'the role above')
-  // Role names (when given) must differ, like on the server.
-  const usedNames = new Set<string>()
-  if (primaryRoleName.trim()) usedNames.add(primaryRoleName.trim().toLowerCase())
+  // Two Admin roles can't share a designation (they would read as one role), like on the server.
+  const usedAdminDesignations = new Set<string>()
+  if (primaryRoleCode === 'ADMIN' && primaryDesignationId) usedAdminDesignations.add(primaryDesignationId)
   const matchesOtherRole = (d: ExtraRoleDraft) =>
     otherRoles.some(
       (o) =>
@@ -137,7 +151,7 @@ export function validateExtraRoles(params: {
     if (o.departmentId) usedDepts.set(o.departmentId, 'a role at another property')
     if (o.departmentId && flowOfId(o.departmentId))
       usedFlows.set(flowOfId(o.departmentId), 'a role at another property')
-    if (o.roleName?.trim()) usedNames.add(o.roleName.trim().toLowerCase())
+    if ((o.roleCode || '').toUpperCase() === 'ADMIN' && o.designationId) usedAdminDesignations.add(o.designationId)
   }
 
   const allowed = extraRoleChoicesFor(primaryRoleCode)
@@ -179,23 +193,16 @@ export function validateExtraRoles(params: {
         return
       }
       for (const id of d.locIds) adminLocs.set(id, label)
-      const name = d.roleName.trim()
-      if (name) {
-        if (usedNames.has(name.toLowerCase())) {
-          errors[d.key] = `${label}: the name "${name}" is already used.`
-          return
-        }
-        usedNames.add(name.toLowerCase())
-      }
-      return
-    }
-    const name = d.roleName.trim()
-    if (name) {
-      if (usedNames.has(name.toLowerCase())) {
-        errors[d.key] = `${label}: the name "${name}" is already used.`
+      if (!d.designationId) {
+        errors[d.key] = `${label}: choose a department and designation.`
         return
       }
-      usedNames.add(name.toLowerCase())
+      if (usedAdminDesignations.has(d.designationId)) {
+        errors[d.key] = `${label}: another Admin role has this designation. Combine their properties into one role.`
+        return
+      }
+      usedAdminDesignations.add(d.designationId)
+      return
     }
     if (!d.departmentId) {
       errors[d.key] = `${label}: choose a department.`
@@ -215,6 +222,10 @@ export function validateExtraRoles(params: {
       return
     }
     if (flow) usedFlows.set(flow, label)
+    if (d.roleCode === 'EMPLOYEE' && !d.designationId) {
+      errors[d.key] = `${label}: choose a designation.`
+      return
+    }
     if (d.roleCode === 'EMPLOYEE' && !d.jobCategoryId) {
       errors[d.key] = `${label}: choose a job category.`
       return

@@ -29,6 +29,7 @@ import {
   JoinedDate,
   RoleDepartmentList,
 } from '@/components/employees/EmployeeCells'
+import { needsDesignation } from '@/utils/designation'
 
 interface LocationRec {
   locId?: string
@@ -89,6 +90,7 @@ export default function EmployeeDirectoryPage({ initialView = 'list' }: Employee
   const [selectedStatusFilter, setSelectedStatusFilter] = useState('ALL')
   /** ALL | NOT_REPORTING | REPORTING (staff only; admins don't report). */
   const [selectedReportingFilter, setSelectedReportingFilter] = useState('ALL')
+  const [selectedDesignationFilter, setSelectedDesignationFilter] = useState('ALL')
   const [selectedRoleFilter, setSelectedRoleFilter] = useState('ALL')
 
   const { data: users = [], isLoading } = useUsersQuery(debouncedSearch)
@@ -110,6 +112,28 @@ export default function EmployeeDirectoryPage({ initialView = 'list' }: Employee
     enabled: !!selectedLocationId && initialView === 'list',
   })
   const propertyAdmins = adminInfo?.admins ?? []
+  /** Is this person an Admin at the selected property? (Admins can also report to a Super Admin.) */
+  const isAdminHere = (u: UserItem) =>
+    (u.roles || []).some(
+      (r) =>
+        (r.roleCode || '').toUpperCase() === 'ADMIN' && (!selectedLocationId || r.locIds.includes(selectedLocationId)),
+    )
+  // An Admin reports to a Super Admin or another Admin of this property (not themselves).
+  const managerFor = selectedUserForManager && isAdminHere(selectedUserForManager) ? selectedUserForManager : null
+  const { data: adminManagerInfo } = useQuery({
+    queryKey: ['property-admins', selectedLocationId, 'for-admin', managerFor?.id || ''],
+    queryFn: async () => {
+      const res = await api.get(
+        `${API_ENDPOINTS.property.admins(selectedLocationId!)}?for=admin&exclude=${encodeURIComponent(managerFor!.id)}`,
+      )
+      return res.data?.data as {
+        admins: Array<{ id: string; name: string; employeeCode: string | null; isSuperAdmin?: boolean }>
+      }
+    },
+    enabled: !!selectedLocationId && !!managerFor,
+  })
+  const managerChoices: Array<{ id: string; name: string; employeeCode: string | null; isSuperAdmin?: boolean }> =
+    managerFor ? (adminManagerInfo?.admins ?? []) : propertyAdmins
 
   if (initialView === 'create') {
     return <AdminUserManagement initialMode="create" isLocationScoped={true} />
@@ -289,15 +313,20 @@ export default function EmployeeDirectoryPage({ initialView = 'list' }: Employee
       roleCodes.length === 0
     )
   }
-  // Reporting filter (staff only): who has an admin chosen at this property, and who doesn't.
-  const visibleUsers =
+  // Reporting filter (staff and admins): who has someone chosen at this property, and who doesn't.
+  const reportingFiltered =
     selectedReportingFilter === 'ALL'
       ? filteredUsers
       : filteredUsers.filter((u) => {
-          if (!isOperationalStaff(u)) return false
+          if (!isOperationalStaff(u) && !isAdminHere(u)) return false
           const reports = !!locHere(u)?.manager
           return selectedReportingFilter === 'REPORTING' ? reports : !reports
         })
+  // Designation filter: Operational Staff and Admin roles here that still need a designation.
+  const visibleUsers =
+    selectedDesignationFilter === 'MISSING'
+      ? reportingFiltered.filter((u) => withRolesHere(u).roles?.some(needsDesignation))
+      : reportingFiltered
 
   const columns: ColumnDef<UserItem>[] = [
     {
@@ -415,7 +444,7 @@ export default function EmployeeDirectoryPage({ initialView = 'list' }: Employee
                     Edit Profile
                   </DropdownMenuItem>
 
-                  {isOperationalStaff(u) && (
+                  {(isOperationalStaff(u) || isAdminHere(u)) && (
                     <DropdownMenuItem
                       onClick={() => {
                         setSelectedUserForManager(u)
@@ -571,7 +600,20 @@ export default function EmployeeDirectoryPage({ initialView = 'list' }: Employee
               <SelectContent>
                 <SelectItem value="ALL">Reports to: any</SelectItem>
                 <SelectItem value="NOT_REPORTING">Not reporting</SelectItem>
-                <SelectItem value="REPORTING">Reporting to an admin</SelectItem>
+                <SelectItem value="REPORTING">Reporting to someone</SelectItem>
+              </SelectContent>
+            </Select>
+
+            <Select
+              value={selectedDesignationFilter || 'ALL'}
+              onValueChange={(val) => setSelectedDesignationFilter(val || 'ALL')}
+            >
+              <SelectTrigger className="h-9 rounded-xl border border-gray-200 bg-white px-3 py-1 text-xs font-semibold text-gray-700 dark:border-gray-700 dark:bg-slate-800 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-[#005390]/20 cursor-pointer shadow-2xs w-auto">
+                <SelectValue placeholder="Designation: any" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="ALL">Designation: any</SelectItem>
+                <SelectItem value="MISSING">Designation missing</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -588,7 +630,7 @@ export default function EmployeeDirectoryPage({ initialView = 'list' }: Employee
                 Reports to
               </DialogTitle>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                The admin of this property that{' '}
+                {managerFor ? 'The Super Admin or Admin of this property that' : 'The admin of this property that'}{' '}
                 <strong className="text-gray-800 dark:text-gray-200">
                   {selectedUserForManager.profile?.firstName} {selectedUserForManager.profile?.lastName || ''}
                 </strong>{' '}
@@ -624,7 +666,7 @@ export default function EmployeeDirectoryPage({ initialView = 'list' }: Employee
                   htmlFor="reporting-manager-select"
                   className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1.5"
                 >
-                  Admin of this property
+                  {managerFor ? 'Super Admin or Admin of this property' : 'Admin of this property'}
                 </Label>
                 <Select
                   value={selectedManagerId || 'unassigned'}
@@ -638,10 +680,11 @@ export default function EmployeeDirectoryPage({ initialView = 'list' }: Employee
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="unassigned">Not reporting</SelectItem>
-                    {propertyAdmins.map((m) => (
+                    {managerChoices.map((m) => (
                       <SelectItem key={m.id} value={m.id}>
                         {m.name}
                         {m.employeeCode ? ` (${m.employeeCode})` : ''}
+                        {m.isSuperAdmin ? ' · Super Admin' : ''}
                       </SelectItem>
                     ))}
                   </SelectContent>

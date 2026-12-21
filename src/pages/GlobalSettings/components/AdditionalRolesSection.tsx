@@ -1,8 +1,6 @@
 import type { ReactNode } from 'react'
 import { Plus, ShieldCheck, Stethoscope, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { AdminTag } from '@/components/employees/EmployeeCells'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import type { DepartmentItem } from '@/lib/types'
@@ -15,12 +13,14 @@ import {
   newExtraRoleDraft,
 } from './additionalRoles'
 import { renderDepartmentOptions } from './DepartmentSelectOptions'
+import { AdminDepartmentDesignationFields, DesignationSelect } from './DesignationFields'
 import { RolePropertyPicker } from './RolePropertyPicker'
 
 /**
  * An employee's extra roles, on top of the role chosen above. Operational Staff can hold several
- * roles, one per workflow (each in its own department, standard or custom), each at its own properties and with an
- * optional name (e.g. Driver). A Doctor or Nurse can instead add Admin, at any properties (the same
+ * roles, one per workflow (each in its own department, standard or custom), each at its own properties and with a
+ * designation of that department (e.g. Driver). An Admin role has a department (any, Medical too) and a
+ * designation. A Doctor or Nurse can instead add Admin, at any properties (the same
  * ones as their medical role too), and an Admin can add a Doctor or Nurse role.
  */
 
@@ -226,30 +226,15 @@ export function AdditionalRolesSection({
                   </Button>
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div>
-                    <Label
-                      htmlFor={`${draft.key}-admin-dept`}
-                      className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-gray-700"
-                    >
-                      Department <AdminTag />
-                    </Label>
-                    <Input
-                      id={`${draft.key}-admin-dept`}
-                      maxLength={150}
-                      placeholder="e.g. Finance"
-                      helperText="Optional. Type any department name."
-                      value={draft.departmentLabel}
-                      onChange={(e) => update(draft.key, { departmentLabel: e.target.value })}
-                    />
-                  </div>
-                  <Input
-                    id={`${draft.key}-admin-name`}
-                    label="Role Name"
-                    maxLength={100}
-                    placeholder="Admin"
-                    helperText="Optional, e.g. Accounts Manager. Left empty, the role is shown as Admin."
-                    value={draft.roleName}
-                    onChange={(e) => update(draft.key, { roleName: e.target.value })}
+                  <AdminDepartmentDesignationFields
+                    idPrefix={`${draft.key}-admin`}
+                    departments={departments}
+                    departmentId={draft.adminDepartmentId}
+                    designationId={draft.designationId}
+                    held={draft.heldDesignation}
+                    onChange={(next) =>
+                      update(draft.key, { adminDepartmentId: next.departmentId, designationId: next.designationId })
+                    }
                   />
                 </div>
                 {showProperties ? (
@@ -289,16 +274,6 @@ export function AdditionalRolesSection({
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <Input
-                  id={`${draft.key}-name`}
-                  label="Role Name"
-                  maxLength={100}
-                  placeholder="Operational Staff"
-                  helperText="Optional, e.g. Driver. Left empty, the role is shown as Operational Staff."
-                  value={draft.roleName}
-                  onChange={(e) => update(draft.key, { roleName: e.target.value })}
-                />
-
                 <div>
                   <Label htmlFor={`${draft.key}-dept`} className="block text-xs font-semibold text-gray-700 mb-1.5">
                     Department <span className="text-red-500 font-bold">*</span>
@@ -308,10 +283,13 @@ export function AdditionalRolesSection({
                     onValueChange={(val) => {
                       const next = departments.find((d) => d.id === val)
                       const cats = next?.jobCategories || []
+                      const titles = next?.designations || []
                       update(draft.key, {
                         departmentId: val || '',
                         jobCategoryId: cats.length === 1 ? cats[0]!.id : '',
                         departmentLabel: '',
+                        // A designation belongs to its department.
+                        designationId: titles.length === 1 ? titles[0]!.id : '',
                       })
                     }}
                   >
@@ -329,6 +307,14 @@ export function AdditionalRolesSection({
                     Its workflow decides what they get in the staff app. One role per workflow.
                   </p>
                 </div>
+
+                <DesignationSelect
+                  id={`${draft.key}-designation`}
+                  department={dept}
+                  value={draft.designationId}
+                  held={draft.heldDesignation}
+                  onChange={(designationId) => update(draft.key, { designationId })}
+                />
 
                 <div>
                   <Label htmlFor={`${draft.key}-jc`} className="block text-xs font-semibold text-gray-700 mb-1.5">

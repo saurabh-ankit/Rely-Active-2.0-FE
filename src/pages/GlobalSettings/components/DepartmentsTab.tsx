@@ -14,8 +14,9 @@ const readApiError = (error: unknown, fallback: string) =>
 
 /**
  * Departments in Global Settings: the standard ones (one per workflow) and custom ones an admin
- * made, each working in one workflow. Custom departments can be renamed, given job categories,
- * and switched off once nobody works in them. All departments apply to every property.
+ * made, each working in one workflow. Custom departments can be renamed
+ * and switched off once nobody works in them. Every department has designations (job titles) that
+ * Super Admins manage. All departments apply to every property.
  */
 export function DepartmentsTab() {
   const { data: departments = [], isLoading } = useManagedDepartmentsQuery()
@@ -32,7 +33,8 @@ export function DepartmentsTab() {
           !term ||
           d.name.toLowerCase().includes(term) ||
           (d.flowName || '').toLowerCase().includes(term) ||
-          d.jobCategories.some((j) => j.name.toLowerCase().includes(term)),
+          d.jobCategories.some((j) => j.name.toLowerCase().includes(term)) ||
+          (d.designations || []).some((x) => x.name.toLowerCase().includes(term)),
       )
       .sort(
         (a, b) =>
@@ -87,6 +89,26 @@ export function DepartmentsTab() {
         cell: ({ row }) => <span className="text-sm text-gray-700">{row.original.flowName || '—'}</span>,
       },
       {
+        id: 'designations',
+        header: 'Designations',
+        cell: ({ row }) => {
+          const active = (row.original.designations || []).filter((x) => x.isActive)
+          return (
+            <div className="flex flex-wrap gap-1 max-w-[320px]">
+              {active.map((x) => (
+                <span
+                  key={x.id}
+                  className="rounded-full bg-blue-50 border border-blue-100 px-2 py-0.5 text-[11px] text-[#005390]"
+                >
+                  {x.name}
+                </span>
+              ))}
+              {active.length === 0 && <span className="text-[11px] font-semibold text-amber-600">None yet</span>}
+            </div>
+          )
+        },
+      },
+      {
         id: 'jobCategories',
         header: 'Job Categories',
         cell: ({ row }) => (
@@ -103,8 +125,13 @@ export function DepartmentsTab() {
       },
       {
         accessorKey: 'staffCount',
-        header: 'Staff',
-        cell: ({ row }) => <span className="text-sm text-gray-700">{row.original.staffCount}</span>,
+        header: 'People',
+        cell: ({ row }) => (
+          <span className="text-sm text-gray-700" title="Operational Staff · Admins">
+            {row.original.staffCount}
+            {row.original.adminCount ? <span className="text-gray-400"> · {row.original.adminCount} admin</span> : null}
+          </span>
+        ),
       },
       {
         accessorKey: 'isActive',
@@ -125,7 +152,21 @@ export function DepartmentsTab() {
         cell: ({ row }) => {
           const d = row.original
           if (!d.isCustom) {
-            return <p className="text-right text-[11px] text-gray-400">Built in</p>
+            return (
+              <div className="flex items-center justify-end">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  onClick={() => openEdit(d)}
+                  className="p-2 rounded-lg text-[#005390] hover:bg-blue-50 cursor-pointer"
+                  title="Designations"
+                  aria-label={`Designations of ${d.name}`}
+                >
+                  <Edit2 className="w-4 h-4" />
+                </Button>
+              </div>
+            )
           }
           return (
             <div className="flex items-center justify-end gap-2">
@@ -167,9 +208,9 @@ export function DepartmentsTab() {
       <div>
         <h2 className="text-lg font-bold text-gray-900">Departments</h2>
         <p className="text-sm text-gray-500">
-          Make your own departments and pick the workflow each one works in. They use the workflow&apos;s job
-          categories, apply to all properties, and show up when you add an employee and in the department filters of
-          Employees and Shift &amp; Roster.
+          Make your own departments and pick the workflow each one works in. Give every department its designations (job
+          titles): each Operational Staff and Admin role is given one when they are added. Departments apply to all
+          properties.
         </p>
       </div>
 
@@ -177,7 +218,7 @@ export function DepartmentsTab() {
         <Input
           value={searchTerm}
           onChange={(e) => setSearchTerm(e.target.value)}
-          placeholder="Search by department, workflow or job category"
+          placeholder="Search by department, workflow, job category or designation"
           className="sm:max-w-sm"
         />
         <Button

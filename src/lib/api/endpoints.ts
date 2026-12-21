@@ -183,6 +183,8 @@ export const API_ENDPOINTS = {
     getManagedDepartments: `${BASE_URL}/departments/manage`,
     updateDepartment: (id: string) => `${BASE_URL}/departments/${id}`,
     deactivateDepartment: (id: string) => `${BASE_URL}/departments/${id}`,
+    createDesignation: (departmentId: string) => `${BASE_URL}/departments/${departmentId}/designations`,
+    updateDesignation: (id: string) => `${BASE_URL}/departments/designations/${id}`,
     getModules: `${BASE_URL}/permissions/modules`,
     getPermissions: `${BASE_URL}/permissions`,
   },
