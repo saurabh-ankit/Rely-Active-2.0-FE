@@ -3,11 +3,12 @@ import { useQueryClient } from '@tanstack/react-query'
 import { NOTIFICATION_QUERY_KEYS } from '@/hooks/react-query/notifications'
 import { useUserStore } from '@/lib/stores/userStore'
 import { ensureWebPushRegistration, onForegroundPushMessage } from '@/lib/services/webPushService'
-import { notifySuccess } from '@/utils/toast'
+import { notifyError, notifySuccess } from '@/utils/toast'
 import {
   markPushReceived,
   PLAY_NOTIFICATION_SOUND,
   playNotificationSound,
+  soundKindOf,
   unlockNotificationAudioOnFirstInteraction,
 } from '@/utils/notificationSound'
 
@@ -61,8 +62,10 @@ export function usePushNotifications(): void {
       })
 
       markPushReceived()
-      playNotificationSound()
-      notifySuccess(message.title, message.body)
+      const kind = soundKindOf(payload.data)
+      playNotificationSound({ kind })
+      if (kind === 'medical') notifyError(message.title, message.body)
+      else notifySuccess(message.title, message.body)
       queryClient.invalidateQueries({ queryKey: NOTIFICATION_QUERY_KEYS.unreadCount })
       queryClient.invalidateQueries({ queryKey: NOTIFICATION_QUERY_KEYS.listRoot })
     })
@@ -77,7 +80,7 @@ export function usePushNotifications(): void {
       if (event.data?.type !== PLAY_NOTIFICATION_SOUND) return
       if (!useUserStore.getState().isAuthenticated) return
       markPushReceived()
-      playNotificationSound()
+      playNotificationSound({ kind: event.data?.kind === 'medical' ? 'medical' : 'default' })
       queryClient.invalidateQueries({ queryKey: NOTIFICATION_QUERY_KEYS.unreadCount })
       queryClient.invalidateQueries({ queryKey: NOTIFICATION_QUERY_KEYS.listRoot })
     }

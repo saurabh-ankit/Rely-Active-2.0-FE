@@ -1,12 +1,24 @@
 import React, { lazy, Suspense, useMemo } from 'react'
 import { useSearchParams, useLocation } from 'react-router-dom'
-import { Activity, Boxes, CalendarDays, HeartHandshake, HeartPulse, Package, Shield, Stethoscope } from 'lucide-react'
+import {
+  Activity,
+  Boxes,
+  CalendarDays,
+  HeartHandshake,
+  HeartPulse,
+  Package,
+  Shield,
+  Siren,
+  Stethoscope,
+} from 'lucide-react'
 import { useLocationContext } from '@/hooks/useLocation'
 import { useAuth } from '@/hooks/useAuth'
 import PageLoader from '@/components/shared/PageLoader'
 import { PageHeader } from '@/components/common/PageHeader'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
 import { ResponsiveTabs, type TabItem } from '@/components/common/ResponsiveTabs'
+import { useResourceAccess } from '@/hooks/useResourceAccess'
+import { RESOURCE } from '@/lib/permissions/resourceKeys'
 
 const TasksTab = lazy(() => import('@/pages/GlobalSettings/components/TasksTab').then((m) => ({ default: m.TasksTab })))
 const PackagesTab = lazy(() =>
@@ -18,13 +30,18 @@ const SubscriptionsTab = lazy(() =>
 const AssignedTasksTab = lazy(() =>
   import('@/pages/Medical/components/AssignedTasksTab').then((m) => ({ default: m.AssignedTasksTab })),
 )
+const EmergencyTicketsView = lazy(() =>
+  import('@/pages/Medical/components/emergencies/EmergencyTicketsView').then((m) => ({
+    default: m.EmergencyTicketsView,
+  })),
+)
 const AppointmentsCalendar = lazy(() =>
   import('@/pages/Medical/components/appointments/AppointmentsCalendar').then((m) => ({
     default: m.AppointmentsCalendar,
   })),
 )
 
-export type MedicalSection = 'care' | 'appointments'
+export type MedicalSection = 'care' | 'appointments' | 'emergencies'
 export type MedicalTab = 'tasks' | 'packages' | 'subscriptions' | 'assigned'
 
 interface MedicalPageProps {
@@ -36,12 +53,14 @@ export const MedicalPage: React.FC<MedicalPageProps> = ({ initialTab }) => {
   const [searchParams, setSearchParams] = useSearchParams()
   const { selectedLocationId } = useLocationContext()
   const { isSuperAdmin } = useAuth()
+  const canSeeEmergencies = useResourceAccess(RESOURCE.MEDICAL_EMERGENCY_TICKETS).canView
 
   const activeSection = useMemo((): MedicalSection => {
     const sectionParam = searchParams.get('section')?.toLowerCase()
     if (sectionParam === 'appointments' || sectionParam === 'appointment') return 'appointments'
+    if (sectionParam === 'emergencies' && canSeeEmergencies) return 'emergencies'
     return 'care'
-  }, [searchParams])
+  }, [searchParams, canSeeEmergencies])
 
   const activeTab = useMemo((): MedicalTab => {
     if (initialTab) return initialTab
@@ -60,8 +79,8 @@ export const MedicalPage: React.FC<MedicalPageProps> = ({ initialTab }) => {
   }, [initialTab, location.pathname, searchParams])
 
   const handleSectionChange = (section: MedicalSection) => {
-    if (section === 'appointments') {
-      setSearchParams({ section: 'appointments' })
+    if (section === 'appointments' || section === 'emergencies') {
+      setSearchParams({ section })
       return
     }
     setSearchParams({ section: 'care', tab: activeTab })
@@ -126,7 +145,9 @@ export const MedicalPage: React.FC<MedicalPageProps> = ({ initialTab }) => {
         description={
           activeSection === 'appointments'
             ? 'View visiting doctor shifts and manage resident appointment bookings.'
-            : 'Configure and manage Care Tasks, Care Packages, and Resident Subscriptions.'
+            : activeSection === 'emergencies'
+              ? "Residents' medical emergencies: assign an on-shift doctor or nurse and follow each one to closure."
+              : 'Configure and manage Care Tasks, Care Packages, and Resident Subscriptions.'
         }
         actions={
           <>
@@ -154,6 +175,12 @@ export const MedicalPage: React.FC<MedicalPageProps> = ({ initialTab }) => {
               <CalendarDays className="size-4 shrink-0" />
               Appointments
             </TabsTrigger>
+            {canSeeEmergencies && (
+              <TabsTrigger value="emergencies" className="gap-2">
+                <Siren className="size-4 shrink-0" />
+                Emergencies
+              </TabsTrigger>
+            )}
           </TabsList>
         </div>
 
@@ -171,6 +198,14 @@ export const MedicalPage: React.FC<MedicalPageProps> = ({ initialTab }) => {
             <AppointmentsCalendar />
           </Suspense>
         </TabsContent>
+
+        {canSeeEmergencies && (
+          <TabsContent value="emergencies" className="pt-2">
+            <Suspense fallback={<PageLoader />}>
+              <EmergencyTicketsView />
+            </Suspense>
+          </TabsContent>
+        )}
       </Tabs>
     </div>
   )

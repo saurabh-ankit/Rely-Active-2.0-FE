@@ -463,6 +463,15 @@ export const API_ENDPOINTS = {
     delete: (id: string) => `${BASE_URL}/amenities/${id}`,
   },
 
+  /** Medical emergency tickets at one property (MEDICAL.EMERGENCY_TICKETS). */
+  medicalTickets: {
+    list: `${BASE_URL}/location/:locationId/medical-tickets`,
+    alerts: `${BASE_URL}/location/:locationId/medical-tickets/alerts`,
+    detail: `${BASE_URL}/location/:locationId/medical-tickets/:id`,
+    assignees: `${BASE_URL}/location/:locationId/medical-tickets/:id/assignees`,
+    assign: `${BASE_URL}/location/:locationId/medical-tickets/:id/assign`,
+    cancel: `${BASE_URL}/location/:locationId/medical-tickets/:id/cancel`,
+  },
   amenitySlots: {
     slotConfig: `${BASE_URL}/location/:locationId/amenities/:amenityId/slot-config`,
     slots: `${BASE_URL}/location/:locationId/amenities/:amenityId/slots`,
