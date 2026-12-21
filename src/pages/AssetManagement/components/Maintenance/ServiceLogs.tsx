@@ -55,6 +55,7 @@ const ServiceLogs = () => {
   const [gatePassImage, setGatePassImage] = useState('')
   const [qrPreview, setQrPreview] = useState<AssetItemRequest | null>(null)
   const [performedByError, setPerformedByError] = useState('')
+  const [vendorError, setVendorError] = useState('')
   const gatePassFileInputRef = useRef<HTMLInputElement>(null)
   const [assetSearch, setAssetSearch] = useState('')
   const [formData, setFormData] = useState({
@@ -143,6 +144,7 @@ const ServiceLogs = () => {
 
   const handleOpenModal = (log?: AssetServiceLog) => {
     setPerformedByError('')
+    setVendorError('')
     if (log) {
       setEditingLog(log)
       setFormData({
@@ -178,6 +180,7 @@ const ServiceLogs = () => {
     setIsModalOpen(false)
     setEditingLog(null)
     setPerformedByError('')
+    setVendorError('')
   }
 
   const isScrapType = formData.serviceType === 'scrap'
@@ -202,6 +205,13 @@ const ServiceLogs = () => {
       return
     }
     setPerformedByError('')
+
+    // A scrap log has no vendor; every other service is done (and later paid) by one.
+    if (!isScrapType && !formData.vendorId.trim()) {
+      setVendorError('Service Vendor is required')
+      return
+    }
+    setVendorError('')
 
     if (!isScrapType && !formData.serviceDate) {
       toast.error('Service Date is required')
@@ -881,13 +891,16 @@ const ServiceLogs = () => {
               {!isScrapType && (
                 <div>
                   <Label htmlFor="vendorId" className="mb-2">
-                    Service Vendor
+                    Service Vendor <span className="text-red-500">*</span>
                   </Label>
                   <Select
                     value={formData.vendorId}
-                    onValueChange={(value: string) => setFormData({ ...formData, vendorId: value })}
+                    onValueChange={(value: string) => {
+                      setFormData({ ...formData, vendorId: value })
+                      if (vendorError) setVendorError('')
+                    }}
                   >
-                    <SelectTrigger className="w-[100%] !h-10">
+                    <SelectTrigger className={`w-[100%] !h-10 ${vendorError ? 'border-red-500' : ''}`}>
                       <SelectValue placeholder="Select vendor" />
                     </SelectTrigger>
                     <SelectContent>
@@ -898,6 +911,7 @@ const ServiceLogs = () => {
                       ))}
                     </SelectContent>
                   </Select>
+                  {vendorError && <p className="mt-1 text-xs text-red-500">{vendorError}</p>}
                 </div>
               )}
             </div>

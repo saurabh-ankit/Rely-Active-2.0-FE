@@ -14,6 +14,7 @@ import {
   Stethoscope,
   TriangleAlert,
   User,
+  Wallet,
   type LucideIcon,
 } from 'lucide-react'
 import { Card } from '@/components/ui/card'
@@ -41,6 +42,7 @@ import { TimelineTab } from './medical/TimelineTab'
 import { HospitalizationTab } from './medical/HospitalizationTab'
 import { DoctorSuggestionsTab } from './medical/DoctorSuggestionsTab'
 import { DocumentsTab } from './medical/DocumentsTab'
+import { ResidentPettyCashTab } from './medical/ResidentPettyCashTab'
 import { AssignAssetTab } from './medical/AssignAssetTab'
 import { ClinicalErrorBanner } from './medical/ClinicalShared'
 
@@ -74,6 +76,7 @@ export type MedicalSubTab =
   | 'doctor-suggestions'
   | 'documents'
   | 'assign-asset'
+  | 'petty-cash'
 
 const VALID_SUBTABS: MedicalSubTab[] = [
   'overview',
@@ -89,6 +92,7 @@ const VALID_SUBTABS: MedicalSubTab[] = [
   'doctor-suggestions',
   'documents',
   'assign-asset',
+  'petty-cash',
 ]
 
 interface SubTabItemConfig {
@@ -154,6 +158,9 @@ export const ResidentMedicalTab: React.FC<ResidentMedicalTabProps> = ({
   const assetAccess = useResourceAccess(RESOURCE.ASSET_ASSIGNMENTS)
   const showAssets = !familyMember && assetAccess.canView
   const assetsQuery = useResidentAssetsQuery(resident.id, showAssets)
+  // Petty cash is the resident's own money (not family members') and has its own permission.
+  const pettyCashAccess = useResourceAccess(RESOURCE.RESIDENT_PETTY_CASH)
+  const showPettyCash = !familyMember && pettyCashAccess.canView
   // Hospitalization belongs to the resident, so family member profiles don't have this tab.
   const showHospitalization = canViewMedical
   const hospitalizationQuery = useHospitalizationHistoryQuery(subjectId, showHospitalization)
@@ -296,6 +303,15 @@ export const ResidentMedicalTab: React.FC<ResidentMedicalTabProps> = ({
           },
         ]
       : []),
+    ...(showPettyCash
+      ? [
+          {
+            value: 'petty-cash' as const,
+            label: 'Petty Cash',
+            icon: Wallet,
+          },
+        ]
+      : []),
   ]
 
   const handleSubTabChange = (tab: MedicalSubTab) => {
@@ -415,6 +431,15 @@ export const ResidentMedicalTab: React.FC<ResidentMedicalTabProps> = ({
         return <DocumentsTab residentId={subjectId} canUpdateResident={canUpdateResident} />
       case 'assign-asset':
         return <AssignAssetTab residentId={resident.id} />
+      case 'petty-cash':
+        return (
+          <ResidentPettyCashTab
+            residentId={resident.id}
+            canCreate={pettyCashAccess.canCreate && !servicesStopped}
+            canUpdate={pettyCashAccess.canUpdate && !servicesStopped}
+            canDelete={pettyCashAccess.canDelete && !servicesStopped}
+          />
+        )
       default:
         return null
     }
