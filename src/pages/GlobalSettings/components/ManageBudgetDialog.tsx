@@ -41,7 +41,7 @@ const parseAmount = (value: string): number | null => {
 /**
  * Manage Budget: a department's budget at one property. Money can be added any time (no period), and
  * the per-expense limit is the largest single expense that needs no approval. Spending that is more
- * than the limit, or more than what is available, is sent to the person's Reports to.
+ * than the limit, or more than what the department has available (its petty cash balance), is sent to the person's Reports to.
  */
 export function ManageBudgetDialog(props: ManageBudgetDialogProps) {
   return (
@@ -68,6 +68,7 @@ function ManageBudgetBody({ onOpenChange, department }: ManageBudgetDialogProps)
   const [error, setError] = useState<string | null>(null)
 
   const available = budget?.availableAmount ?? 0
+  const propertyName = locations.find((l) => l.id === locationId)?.property_name
 
   const saveLimit = async () => {
     const limit = parseAmount(limitText)
@@ -96,8 +97,8 @@ function ManageBudgetBody({ onOpenChange, department }: ManageBudgetDialogProps)
           Manage Budget · {dept.name}
         </DialogTitle>
         <DialogDescription>
-          Set the most one expense may cost before it needs approval. An expense above the limit, or above what is
-          available, goes to the person&apos;s Reports to.
+          Set the most one expense may cost before it needs approval. An expense above the limit, or above what the
+          department has available in petty cash, goes to the person&apos;s Reports to.
         </DialogDescription>
       </DialogHeader>
 
@@ -143,9 +144,11 @@ function ManageBudgetBody({ onOpenChange, department }: ManageBudgetDialogProps)
                 >
                   {isLoading ? '…' : formatCurrencyINR(available)}
                 </p>
-                {available < 0 && (
-                  <p className="text-[11px] font-medium text-rose-600">Over budget: add money to bring it back.</p>
-                )}
+                <p className="mt-0.5 text-[11px] font-medium text-gray-500">
+                  {available < 0
+                    ? 'Spent more than was added. Add money with a petty cash entry.'
+                    : `Petty cash balance of ${dept.name}${propertyName ? ` at ${propertyName}` : ''}`}
+                </p>
               </div>
               <div className="rounded-xl border border-gray-200 bg-gray-50 px-4 py-3">
                 <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">Per-expense limit</p>

@@ -195,8 +195,6 @@ export const API_ENDPOINTS = {
     // Manage Budget (Super Admin)
     departmentBudgets: `${BASE_URL}/departments/budgets`,
     departmentBudget: (id: string) => `${BASE_URL}/departments/${id}/budget`,
-    departmentBudgetFunds: (id: string) => `${BASE_URL}/departments/${id}/budget/funds`,
-    departmentBudgetTransactions: (id: string) => `${BASE_URL}/departments/${id}/budget/transactions`,
     deactivateDepartment: (id: string) => `${BASE_URL}/departments/${id}`,
     createDesignation: (departmentId: string) => `${BASE_URL}/departments/${departmentId}/designations`,
     updateDesignation: (id: string) => `${BASE_URL}/departments/designations/${id}`,

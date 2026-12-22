@@ -1,12 +1,6 @@
 import api from '@/lib/api/axios'
 import { API_ENDPOINTS } from '@/lib/api/endpoints'
-import type {
-  BudgetTransactionsPage,
-  ChangeDepartmentFundsInput,
-  DepartmentBudget,
-  DepartmentBudgetSummary,
-  SaveDepartmentBudgetInput,
-} from '@/lib/types/departmentBudget'
+import type { DepartmentBudget, DepartmentBudgetSummary, SaveDepartmentBudgetInput } from '@/lib/types/departmentBudget'
 
 const unwrap = <T>(response: { data?: { data?: T } }): T => (response.data?.data ?? response.data) as T
 
@@ -22,21 +16,3 @@ export const saveDepartmentBudgetAPI = async ({
   ...body
 }: SaveDepartmentBudgetInput): Promise<DepartmentBudget> =>
   unwrap(await api.put(API_ENDPOINTS.rbac.departmentBudget(departmentId), body))
-
-export const changeDepartmentFundsAPI = async ({
-  departmentId,
-  ...body
-}: ChangeDepartmentFundsInput): Promise<DepartmentBudget> =>
-  unwrap(await api.post(API_ENDPOINTS.rbac.departmentBudgetFunds(departmentId), body))
-
-export const getDepartmentBudgetTransactionsAPI = async (
-  departmentId: string,
-  locationId: string,
-  page: number,
-  limit = 10,
-): Promise<BudgetTransactionsPage> =>
-  unwrap(
-    await api.get(API_ENDPOINTS.rbac.departmentBudgetTransactions(departmentId), {
-      params: { locationId, page, limit },
-    }),
-  )
