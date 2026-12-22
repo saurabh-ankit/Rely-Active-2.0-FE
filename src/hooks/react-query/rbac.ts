@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   createDepartmentAPI,
+  createDesignationAPI,
   createRoleAPI,
   deactivateDepartmentAPI,
   getDepartmentFlowsAPI,
@@ -13,6 +14,7 @@ import {
   getUserLocationPermissionsAPI,
   saveUserLocationPermissionsAPI,
   updateDepartmentAPI,
+  updateDesignationAPI,
   updateRolePermissionsAPI,
 } from '@/lib/services/rbacService'
 
@@ -141,6 +143,28 @@ export const useDeactivateDepartmentMutation = () => {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: deactivateDepartmentAPI,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: RBAC_KEYS.departments })
+    },
+  })
+}
+
+/** Adds a designation to a department (Super Admins only); department lists refresh. */
+export const useCreateDesignationMutation = () => {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: createDesignationAPI,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: RBAC_KEYS.departments })
+    },
+  })
+}
+
+/** Renames a designation or switches it on or off (Super Admins only). */
+export const useUpdateDesignationMutation = () => {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: updateDesignationAPI,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: RBAC_KEYS.departments })
     },

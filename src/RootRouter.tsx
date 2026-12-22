@@ -10,6 +10,7 @@ const DashboardPage = lazy(() => import('@/pages/Dashboard'))
 const ReportsPage = lazy(() => import('@/pages/Reports'))
 const ReportPreviewPage = lazy(() => import('@/pages/Reports/ReportPreviewPage'))
 const EmployeeDirectoryPage = lazy(() => import('@/pages/Employees'))
+const ReportingHierarchyPage = lazy(() => import('@/pages/Employees/ReportingHierarchy'))
 const GlobalSettingsPage = lazy(() => import('@/pages/GlobalSettings'))
 const PropertyPage = lazy(() => import('@/pages/Property'))
 const CreatePropertyPage = lazy(() => import('@/pages/Property/CreatePropertyPage'))
@@ -439,6 +440,14 @@ export default function RootRouter() {
           element={
             <ProtectedRoute resourceKey="EMPLOYEE.DIRECTORY" action="view">
               <EmployeeDirectoryPage initialView="list" />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="admin/employees/hierarchy"
+          element={
+            <ProtectedRoute resourceKey="EMPLOYEE.DIRECTORY" action="view">
+              <ReportingHierarchyPage />
             </ProtectedRoute>
           }
         />

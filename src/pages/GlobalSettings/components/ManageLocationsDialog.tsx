@@ -63,6 +63,9 @@ export function ManageLocationsDialog({ user, properties, onOpenChange }: Manage
             departmentId: r.departmentId,
             originalDepartmentId: r.departmentId,
             jobCategoryId: r.jobCategoryId,
+            // Only properties change here: each role keeps its designation (or still lacks one).
+            designationId: r.designationId ?? null,
+            keepDesignation: true,
             locIds: locs[roleKey(r, i)] ?? [],
           })),
           propertyManagers: Object.fromEntries(allLocIds.map((id) => [id, reporting[id] ?? null])),

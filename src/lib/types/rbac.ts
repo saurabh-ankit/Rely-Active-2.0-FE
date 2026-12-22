@@ -40,6 +40,12 @@ export interface JobCategoryItem {
   isActive?: boolean
 }
 
+/** A designation (job title) in a department, e.g. "Driver". */
+export interface DesignationItem {
+  id: string
+  name: string
+}
+
 export interface DepartmentItem {
   id: string
   name: string
@@ -51,6 +57,8 @@ export interface DepartmentItem {
   description?: string | null
   isActive: boolean
   jobCategories?: JobCategoryItem[]
+  /** Its active designations, in order. */
+  designations?: DesignationItem[]
 }
 
 /** A flow a new department can work in. */
@@ -76,6 +84,10 @@ export interface ManagedDepartmentItem {
   isActive: boolean
   /** People holding a role in this department. */
   staffCount: number
+  /** Admins whose designation is in this department. */
+  adminCount?: number
+  /** Every designation (active or not) with how many people hold it. */
+  designations?: ManagedDesignationItem[]
   /** Its job categories; a custom department's are its workflow's (it has none of its own). */
   jobCategories: Array<{
     id: string
@@ -85,6 +97,13 @@ export interface ManagedDepartmentItem {
     isActive: boolean
     staffCount: number
   }>
+}
+
+export interface ManagedDesignationItem {
+  id: string
+  name: string
+  isActive: boolean
+  staffCount: number
 }
 
 /** Changes to a custom department (its job categories are its workflow's). */

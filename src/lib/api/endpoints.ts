@@ -42,6 +42,8 @@ export const API_ENDPOINTS = {
     delete: (id: string) => `${BASE_URL}/property/${id}`,
     /** Active admins employees can report to. */
     admins: (id: string) => `${BASE_URL}/property/${id}/admins`,
+    /** Who reports to whom at the property. */
+    reportingTree: (id: string) => `${BASE_URL}/property/${id}/reporting-tree`,
   },
 
   resident: {
@@ -191,6 +193,8 @@ export const API_ENDPOINTS = {
     getManagedDepartments: `${BASE_URL}/departments/manage`,
     updateDepartment: (id: string) => `${BASE_URL}/departments/${id}`,
     deactivateDepartment: (id: string) => `${BASE_URL}/departments/${id}`,
+    createDesignation: (departmentId: string) => `${BASE_URL}/departments/${departmentId}/designations`,
+    updateDesignation: (id: string) => `${BASE_URL}/departments/designations/${id}`,
     getModules: `${BASE_URL}/permissions/modules`,
     getPermissions: `${BASE_URL}/permissions`,
   },

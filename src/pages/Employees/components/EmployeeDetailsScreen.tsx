@@ -23,6 +23,7 @@ import { Button } from '@/components/ui/button'
 import PageLoader from '@/components/shared/PageLoader'
 import { Card } from '@/components/ui/card'
 import { AdminTag, RoleBadges } from '@/components/employees/EmployeeCells'
+import { roleTitleOf } from '@/components/employees/roleTitle'
 import { HeroFact, InfoList, NotAdded, Panel } from '@/components/common/DetailPanel'
 import { ResponsiveTabs, type TabItem } from '@/components/common/ResponsiveTabs'
 import { DepartmentActivity } from './activity/DepartmentActivity'
@@ -163,53 +164,70 @@ export const EmployeeDetailsScreen: React.FC<EmployeeDetailsScreenProps> = ({ is
   const scopedUser = scopeLoc ? { ...user, roles: rolesHere, userLocations: rowsHere } : user
 
   const primaryLoc = (rowsHere.find((ul) => (ul as LocationRec).department) ?? rowsHere[0]) as LocationRec | undefined
-  // Several roles here: every department and job category.
   const namesOf = (list: Array<string | null | undefined>) => Array.from(new Set(list.filter((n): n is string => !!n)))
-  const deptsHere = namesOf(rolesHere.map((r) => r.department?.name))
-  const catsHere = namesOf(rolesHere.map((r) => r.jobCategory?.name))
-  const deptName =
-    scopeLoc && rolesHere.length > 1
-      ? deptsHere.join(', ') || undefined
-      : primaryLoc?.department?.name || primaryLoc?.departmentName
-  const catName =
-    scopeLoc && rolesHere.length > 1
-      ? catsHere.join(', ') || undefined
-      : primaryLoc?.jobCategory?.name || primaryLoc?.jobCategoryName
-  // The Department value: each role's department (the typed name first), an Admin role with an "ADMIN" tag.
+  // Every department the person works in (here, or anywhere in the global view), each with its job
+  // category; an Admin role with an "ADMIN" tag (its department is the designation's).
   const deptRoles = scopeLoc ? rolesHere : user.roles || []
-  const deptEntries = deptRoles
+  const roleDeptEntries = deptRoles
     .map((r) => ({
       name: r.departmentLabel || r.department?.name || '',
+      category: r.jobCategory?.name || '',
       isAdmin: (r.roleCode || '').toUpperCase() === 'ADMIN',
     }))
     .filter(
-      (e, i, all) => (e.name || e.isAdmin) && all.findIndex((o) => o.name === e.name && o.isAdmin === e.isAdmin) === i,
+      (e, i, all) =>
+        (e.name || e.isAdmin) &&
+        all.findIndex((o) => o.name === e.name && o.category === e.category && o.isAdmin === e.isAdmin) === i,
     )
-  const hasAdminRole = deptEntries.some((e) => e.isAdmin)
-  const deptValue = (withCategory: boolean): React.ReactNode => {
-    const cat = withCategory && catName && !(deptRoles.length > 1) ? ` · ${catName}` : ''
-    if (!hasAdminRole) return deptName ? `${deptName}${cat}` : null
+  // Older records without grouped roles: their first row.
+  const fallbackDept = primaryLoc?.department?.name || primaryLoc?.departmentName
+  const deptEntries =
+    roleDeptEntries.length > 0 || !fallbackDept
+      ? roleDeptEntries
+      : [
+          {
+            name: fallbackDept,
+            category: primaryLoc?.jobCategory?.name || primaryLoc?.jobCategoryName || '',
+            isAdmin: false,
+          },
+        ]
+  const catName = namesOf(deptEntries.map((e) => e.category)).join(', ') || undefined
+  const severalDepts = deptEntries.length > 1
+  /** The Department value: inline for the header (with job categories), one per line for Work details. */
+  const deptValue = (layout: 'inline' | 'list'): React.ReactNode => {
+    if (deptEntries.length === 0) return null
+    const one = (e: (typeof deptEntries)[number]) => (
+      <>
+        {e.name && <span>{e.name}</span>}
+        {/* The header names several departments only; Work details adds their job categories. */}
+        {e.category && (layout === 'list' || !severalDepts) && (
+          <span className={layout === 'list' ? 'font-normal text-gray-500' : undefined}> · {e.category}</span>
+        )}
+        {e.isAdmin && <AdminTag />}
+      </>
+    )
+    if (layout === 'list' && severalDepts) {
+      return (
+        <span className="flex flex-col gap-1">
+          {deptEntries.map((e, i) => (
+            <span key={`${e.name}-${e.category}-${i}`} className="inline-flex flex-wrap items-center gap-1.5">
+              {one(e)}
+            </span>
+          ))}
+        </span>
+      )
+    }
     return (
       <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
         {deptEntries.map((e, i) => (
-          <span key={`${e.name}-${i}`} className="inline-flex items-center gap-1.5">
-            {e.name && <span>{e.name}</span>}
-            {e.isAdmin && <AdminTag />}
-            {i < deptEntries.length - 1 && <span className="text-gray-400">,</span>}
+          <span key={`${e.name}-${e.category}-${i}`} className="inline-flex items-center gap-1.5">
+            {one(e)}
+            {i < deptEntries.length - 1 && <span className="-ml-1 text-gray-400">,</span>}
           </span>
         ))}
-        {cat && <span>{cat}</span>}
       </span>
     )
   }
-  const mgr = primaryLoc?.manager
-  const mgrProfile = mgr?.profile || {}
-  const mgrName = mgr
-    ? `${mgrProfile.firstName || mgrProfile.first_name || ''} ${mgrProfile.lastName || mgrProfile.last_name || ''}`.trim() ||
-      mgr.username ||
-      'Manager'
-    : null
-  const mgrCode = mgrProfile.employeeCode || mgrProfile.employee_code
   const lastLogin = user.lastLogin || user.last_login
   const assignedProperties =
     user.assignedProperties ||
@@ -223,13 +241,98 @@ export const EmployeeDetailsScreen: React.FC<EmployeeDetailsScreenProps> = ({ is
       .filter((p): p is { id: string; property_name: string } => !!p && !!p.id) ||
     []
 
+  /** "Name (code)" of someone the person reports to. */
+  const managerLabel = (m: LocationRec['manager']) => {
+    if (!m) return null
+    const mp = m.profile || {}
+    const name =
+      `${mp.firstName || mp.first_name || ''} ${mp.lastName || mp.last_name || ''}`.trim() || m.username || 'Manager'
+    const code = mp.employeeCode || mp.employee_code
+    return `${name}${code ? ` (${code})` : ''}`
+  }
+  const isSuperAdmin =
+    !!user.isSuperAdmin || (user.roles || []).some((r) => (r.roleCode || '').toUpperCase() === 'SUPER_ADMIN')
+
+  // Reports to is per property: one entry per property the person works at.
+  const reportingByProperty = Array.from(
+    new Map(
+      (user.userLocations || [])
+        .map((ul) => ul as LocationRec & { isDeleted?: boolean })
+        .filter((ul) => !ul.isDeleted && locOf(ul))
+        .map((ul) => [locOf(ul)!, ul] as const),
+    ).entries(),
+  ).map(([locId]) => {
+    const rows = (user.userLocations || []).filter((ul) => locOf(ul as LocationRec) === locId) as Array<
+      LocationRec & { id?: string; departmentId?: string | null }
+    >
+    return {
+      locId,
+      propertyName:
+        rows.find((r) => r.property)?.property?.property_name ||
+        rows.find((r) => r.property)?.property?.name ||
+        assignedProperties.find((x) => x.id === locId)?.property_name ||
+        'Property',
+      // Reports to is per role (department) at the property.
+      roles: (user.roles || [])
+        .filter((r) => r.locIds.includes(locId))
+        .map((r) => {
+          const rowId = r.userLocationIds?.[locId]
+          const row =
+            rows.find((x) => !!rowId && x.id === rowId) ||
+            rows.find((x) => (x.departmentId || null) === (r.departmentId || null))
+          return {
+            title: roleTitleOf(r),
+            designation: r.designation?.name || null,
+            department: r.departmentLabel || r.department?.name || null,
+            code: r.roleCode,
+            manager: managerLabel(row?.manager),
+          }
+        }),
+    }
+  })
+  reportingByProperty.sort((a, b) => a.propertyName.localeCompare(b.propertyName))
+
+  // The summary at the top: this property's Reports to, or (global) the same one everywhere / per property.
+  // On a property's screen only that property counts.
+  const reportingHere = scopeLoc ? reportingByProperty.filter((p) => p.locId === scopeLoc) : reportingByProperty
+  const roleReports = reportingHere.flatMap((p) => p.roles)
+  const severalProperties = reportingHere.length > 1
+  const distinctManagers = Array.from(new Set(roleReports.map((r) => r.manager)))
+  const reportsToSummary: React.ReactNode = isSuperAdmin ? (
+    <span className="font-normal text-gray-400">No one (Super Admin)</span>
+  ) : roleReports.length === 0 ? (
+    <span className="font-normal text-gray-400">Not reporting</span>
+  ) : distinctManagers.length === 1 ? (
+    distinctManagers[0] ? (
+      <>
+        {distinctManagers[0]}
+        {roleReports.length > 1 && (
+          <span className="ml-1 text-xs font-normal text-gray-500">
+            ({severalProperties ? 'all properties' : 'all departments'})
+          </span>
+        )}
+      </>
+    ) : (
+      <span className="font-normal text-gray-400">
+        {severalProperties ? 'Not reporting at any property' : 'Not reporting'}
+      </span>
+    )
+  ) : (
+    <>
+      {severalProperties ? 'Varies by property' : 'Varies by department'}
+      <span className="ml-1 text-xs font-normal text-gray-500">
+        ({roleReports.filter((r) => r.manager).length} of {roleReports.length} roles reporting)
+      </span>
+    </>
+  )
+
   // Several roles (e.g. Operational Staff and Driver): which role is held at which property.
   const propertyName = (id: string, fromRole?: string | null) =>
     fromRole || assignedProperties.find((p) => p.id === id)?.property_name || ''
   const roleGroups = (scopeLoc ? [] : user.roles || [])
     .map((r) => ({
       key: r.departmentId || r.label,
-      label: r.label,
+      label: `${roleTitleOf(r)}${r.designation?.name ? ` · ${r.designation.name}` : ''}`,
       department: r.departmentLabel || r.department?.name || null,
       isAdmin: (r.roleCode || '').toUpperCase() === 'ADMIN',
       properties: r.locIds
@@ -322,8 +425,9 @@ export const EmployeeDetailsScreen: React.FC<EmployeeDetailsScreenProps> = ({ is
           <Panel icon={Briefcase} title="Work details">
             <InfoList
               rows={[
-                ['Department', deptValue(false)],
-                ['Job category', catName ?? null],
+                [severalDepts ? 'Departments' : 'Department', deptValue('list')],
+                // Several departments: each one's job category is shown beside it.
+                ...(severalDepts ? [] : ([['Job category', catName ?? null]] as Array<[string, React.ReactNode]>)),
                 ['Qualification', profile?.qualification || null],
                 ['Experience', profile?.experience ? `${profile.experience} year(s)` : null],
                 ...(hasConsultantFee
@@ -371,6 +475,49 @@ export const EmployeeDetailsScreen: React.FC<EmployeeDetailsScreenProps> = ({ is
             />
             {weekOff.length === 0 && <p className="mt-1 text-[11px] text-gray-400">No weekly off days set.</p>}
           </Panel>
+
+          {!scopeLoc && !isSuperAdmin && reportingByProperty.length > 0 && (
+            <Panel icon={UserCheck} title="Reporting by property & department">
+              <p className="-mt-1 mb-3 text-xs text-gray-500">
+                Reports To is set per department at each property: who this person reports to for each role they hold
+                there.
+              </p>
+              <div className="divide-y divide-gray-100 dark:divide-gray-800">
+                {reportingByProperty.map((r) => (
+                  <div
+                    key={r.locId}
+                    className="grid grid-cols-1 gap-2 py-2.5 sm:grid-cols-[minmax(0,1fr)_minmax(0,2.6fr)] sm:items-start"
+                  >
+                    <div className="pt-0.5">
+                      <PropertyPill name={r.propertyName} />
+                    </div>
+                    <div className="space-y-1.5">
+                      {r.roles.map((role, i) => (
+                        <div
+                          key={`${role.title}-${role.designation}-${role.department}-${i}`}
+                          className="grid grid-cols-1 gap-1 sm:grid-cols-[minmax(0,1.3fr)_minmax(0,1.2fr)] sm:items-center"
+                        >
+                          <span className="text-xs text-gray-700 dark:text-gray-200">
+                            <span className="font-semibold">{role.title}</span>
+                            {role.designation && <span className="text-gray-500"> · {role.designation}</span>}
+                            {role.department && <span className="text-gray-400"> · {role.department}</span>}
+                          </span>
+                          <span className="flex items-center gap-1.5 text-sm">
+                            <span className="shrink-0 whitespace-nowrap text-[11px] text-gray-400">Reports to</span>
+                            {role.manager ? (
+                              <span className="font-semibold text-gray-900 dark:text-white">{role.manager}</span>
+                            ) : (
+                              <span className="text-xs italic text-gray-400">Not reporting</span>
+                            )}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </Panel>
+          )}
 
           {id && <EmployeeMonthlyRoster employeeId={id} showFullRosterLink={!isGlobal} />}
         </div>
@@ -442,7 +589,8 @@ export const EmployeeDetailsScreen: React.FC<EmployeeDetailsScreenProps> = ({ is
                       key={r.departmentId || r.label}
                       className="text-xs font-semibold text-gray-800 dark:text-gray-200"
                     >
-                      {r.label}
+                      {roleTitleOf(r)}
+                      {r.designation?.name && <span className="font-normal"> · {r.designation.name}</span>}
                       {(r.departmentLabel || r.department?.name) && (
                         <span className="ml-1.5 font-normal text-gray-500">
                           {r.departmentLabel || r.department?.name}
@@ -530,7 +678,7 @@ export const EmployeeDetailsScreen: React.FC<EmployeeDetailsScreenProps> = ({ is
                 </span>
               </div>
               <p className="font-mono text-xs text-gray-500">{empCode || `@${user.username ?? ''}`}</p>
-              <RoleBadges user={scopedUser} />
+              <RoleBadges user={scopedUser} withDesignation />
             </div>
           </div>
 
@@ -549,28 +697,10 @@ export const EmployeeDetailsScreen: React.FC<EmployeeDetailsScreenProps> = ({ is
         <div className="grid grid-cols-1 gap-4 border-t border-gray-100 px-5 py-4 sm:grid-cols-2 lg:grid-cols-4 md:px-6 dark:border-gray-800">
           <HeroFact
             icon={Briefcase}
-            label="Department"
-            value={
-              hasAdminRole ? (
-                deptValue(true)
-              ) : deptName ? (
-                `${deptName}${catName && !(scopeLoc && rolesHere.length > 1) ? ` · ${catName}` : ''}`
-              ) : (
-                <NotAdded />
-              )
-            }
+            label={severalDepts ? 'Departments' : 'Department'}
+            value={deptValue('inline') ?? <NotAdded />}
           />
-          <HeroFact
-            icon={UserCheck}
-            label="Reports to"
-            value={
-              mgrName ? (
-                `${mgrName}${mgrCode ? ` (${mgrCode})` : ''}`
-              ) : (
-                <span className="font-normal text-gray-400">No manager assigned</span>
-              )
-            }
-          />
+          <HeroFact icon={UserCheck} label="Reports to" value={reportsToSummary} />
           <HeroFact
             icon={CalendarDays}
             label="Joined"

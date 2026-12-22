@@ -5,6 +5,7 @@ import type {
   DepartmentFlowItem,
   DepartmentItem,
   ManagedDepartmentItem,
+  ManagedDesignationItem,
   ModuleItem,
   PermissionItem,
   ResourceItem,
@@ -85,6 +86,29 @@ export const updateDepartmentAPI = async ({
 
 export const deactivateDepartmentAPI = async (id: string): Promise<DepartmentItem> => {
   const response = await api.delete(API_ENDPOINTS.rbac.deactivateDepartment(id))
+  return response.data?.data || response.data
+}
+
+export const createDesignationAPI = async ({
+  departmentId,
+  name,
+}: {
+  departmentId: string
+  name: string
+}): Promise<ManagedDesignationItem> => {
+  const response = await api.post(API_ENDPOINTS.rbac.createDesignation(departmentId), { name })
+  return response.data?.data || response.data
+}
+
+export const updateDesignationAPI = async ({
+  id,
+  ...input
+}: {
+  id: string
+  name?: string
+  isActive?: boolean
+}): Promise<ManagedDesignationItem> => {
+  const response = await api.patch(API_ENDPOINTS.rbac.updateDesignation(id), input)
   return response.data?.data || response.data
 }
 

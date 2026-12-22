@@ -27,6 +27,9 @@ export interface UserRoleSummary {
   department: { id: string; code: string; name: string; flowCode?: string | null } | null
   jobCategoryId: string | null
   jobCategory: { id: string; code: string | null; name: string } | null
+  /** Operational Staff and Admin: the role's designation (an Admin's department is the designation's). */
+  designationId?: string | null
+  designation?: { id: string; name: string; departmentId: string; isActive: boolean } | null
   locIds: string[]
   /** locId → user_locations row id (the role at that property). */
   userLocationIds: Record<string, string>
@@ -187,6 +190,8 @@ export interface CreateUserPayload {
   roles?: UserRoleInput[]
   /** Reports to, per property (property id → admin user id, or null). */
   propertyManagers?: Record<string, string | null>
+  /** Reports to per role at a property (departmentId null = the Admin role). */
+  reportsTo?: Array<{ locId: string; departmentId: string | null; managerId: string | null }>
 }
 
 /** One role sent to the server: Operational Staff (named or not), Admin, or any single role. */
