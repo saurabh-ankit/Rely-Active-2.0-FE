@@ -49,6 +49,12 @@ export interface UserItem {
   phone?: string | null
   status: string
   isActive: boolean
+  isCrmUser?: boolean
+  /** Rely CRM job category code (name comes live from the CRM API). */
+  crmJobCategoryCode?: string | null
+  /** Email of the user's Rely CRM reporting manager. */
+  crmReportingToEmail?: string | null
+  sourceSystem?: string
   company_id?: string | null
   default_location_id?: string | null
   defaultLocationId?: string | null
@@ -164,7 +170,10 @@ export interface CreateUserPayload {
   roleCode?: string
   departmentId?: string
   jobCategoryId?: string
-  managerId?: string
+  managerId?: string | null
+  /** CRM users: Rely CRM job category code and reporting manager email (both from /crm/options). */
+  crmJobCategoryCode?: string | null
+  crmReportingToEmail?: string | null
   propertyIds?: string[]
   locIds?: string[]
   /** Doctors only: specializations to assign with the user. */
@@ -194,6 +203,32 @@ export interface UserRoleInput {
 }
 
 export type UpdateUserPayload = Partial<CreateUserPayload>
+
+/** A Rely CRM user who can be a Reporting To manager; identified by email. */
+export interface CrmReportingManager {
+  email: string
+  fullName: string
+  role: string
+  roleName: string
+}
+
+/** A Rely CRM job category; identified by its code. */
+export interface CrmJobCategoryOption {
+  code: string
+  name: string
+  description?: string | null
+  crmRole: string
+  requiresReportingTo: boolean
+  accessScope?: string | null
+  /** Emails of the managers this job category may report to, as decided by Rely CRM. */
+  reportingManagerEmails: string[]
+}
+
+export interface CrmUserOptionsResponse {
+  departmentId: string
+  jobCategories: CrmJobCategoryOption[]
+  reportingManagers: CrmReportingManager[]
+}
 
 export interface UserLocationPermissionItem {
   id: string

@@ -1,6 +1,7 @@
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   createUserAPI,
+  getCrmUserOptionsAPI,
   getEmployeeActivityRecordsAPI,
   getEmployeeActivitySummaryAPI,
   getEmployeeWorkLogAPI,
@@ -14,6 +15,7 @@ import {
 import type { CreateUserPayload, UpdateUserPayload } from '@/lib/types'
 import type { EmployeeActivityParams } from '@/lib/types/employeeActivity'
 import { useLocationStore } from '@/lib/stores/locationStore'
+import { useUserStore } from '@/lib/stores/userStore'
 
 export const USER_KEYS = {
   all: (locationId?: string | null, search?: string, includeSuperAdmins = false, limit?: number) =>
@@ -26,6 +28,7 @@ export const USER_KEYS = {
     ] as const,
   byId: (id?: string) => ['users', id] as const,
   accessibleProperties: ['users', 'accessible-properties'] as const,
+  crmOptions: (excludeUserId?: string) => ['users', 'crm-options', excludeUserId || ''] as const,
   byRole: (roleCodes: string[], locationId?: string | null) => ['users', 'by-role', roleCodes, locationId] as const,
 }
 
@@ -59,6 +62,47 @@ export const useUserByIdQuery = (id?: string) => {
     queryFn: () => getUserByIdAPI(id!),
     enabled: !!id,
   })
+}
+
+/** CRM job categories + reporting managers, always live from Rely CRM (no local copy). */
+export const useCrmUserOptionsQuery = (excludeUserId?: string, enabled = true) => {
+  return useQuery({
+    queryKey: USER_KEYS.crmOptions(excludeUserId),
+    queryFn: () => getCrmUserOptionsAPI({ excludeUserId }),
+    enabled,
+    retry: 1,
+  })
+}
+
+/**
+ * Display names for the CRM job category codes stored on users (users.crmJobCategoryCode), looked up
+ * from Rely CRM. Falls back to the code while loading or when the CRM is unreachable.
+ */
+export const useCrmJobCategoryName = (users: Array<{ isCrmUser?: boolean }> | undefined) => {
+  const crmEnabled = useUserStore((state) => Boolean(state.user?.platformAccess?.crmEnabled))
+  const enabled = crmEnabled && Boolean(users?.some((u) => u.isCrmUser))
+  const { data } = useCrmUserOptionsQuery(undefined, enabled)
+  return (code?: string | null): string | undefined => {
+    if (!code) return undefined
+    const upper = code.toUpperCase()
+    if (upper === 'CRM_SALESADMIN') return 'Sales Admin'
+    return data?.jobCategories.find((jc) => jc.code === upper)?.name || code
+  }
+}
+
+/**
+ * Names a CRM user's Reporting To (stored in Active as the manager's email) from Rely CRM's manager list.
+ * Falls back to the email while loading or when the CRM is unreachable.
+ */
+export const useCrmReportingManagerName = (users: Array<{ isCrmUser?: boolean }> | undefined) => {
+  const crmEnabled = useUserStore((state) => Boolean(state.user?.platformAccess?.crmEnabled))
+  const enabled = crmEnabled && Boolean(users?.some((u) => u.isCrmUser))
+  const { data } = useCrmUserOptionsQuery(undefined, enabled)
+  return (email?: string | null): string | undefined => {
+    if (!email) return undefined
+    const key = email.trim().toLowerCase()
+    return data?.reportingManagers.find((m) => m.email.toLowerCase() === key)?.fullName || email
+  }
 }
 
 export const useEmployeeActivitySummary = (id: string | undefined, params: EmployeeActivityParams, enabled = true) => {

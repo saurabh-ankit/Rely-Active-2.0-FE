@@ -38,18 +38,27 @@ function buildValueLabelMap(node: React.ReactNode, map: Map<unknown, string> = n
   })
   return map
 }
-function Select<Value = string, Multiple extends boolean | undefined = false>({
-  children,
-  value,
-  defaultValue,
-  ...props
-}: SelectPrimitive.Root.Props<Value, Multiple>) {
+function Select<Value = string, Multiple extends boolean | undefined = false>(
+  allProps: SelectPrimitive.Root.Props<Value, Multiple>,
+) {
+  const { children, value, defaultValue, ...props } = allProps
   const valueLabelMap = React.useMemo(() => {
     return buildValueLabelMap(children)
   }, [children])
+  // A caller that passes `value` (even while it is still undefined, e.g. before data loads) means a
+  // controlled Select. Base UI decides controlled vs uncontrolled on the first render, so an undefined
+  // value would start it uncontrolled and warn once a real value arrives. Keep it controlled from the
+  // start: undefined becomes "nothing selected" (null, or [] for a multiple Select).
+  const isControlled = 'value' in allProps
+  const emptyValue = (props.multiple ? [] : null) as SelectPrimitive.Root.Props<Value, Multiple>['value']
+  const controlledValue = isControlled ? (value ?? emptyValue) : undefined
   return (
     <SelectContext.Provider value={{ valueLabelMap, selectedValue: value ?? defaultValue }}>
-      <SelectPrimitive.Root value={value} defaultValue={defaultValue} {...props}>
+      <SelectPrimitive.Root
+        {...(isControlled ? { value: controlledValue } : {})}
+        defaultValue={defaultValue}
+        {...props}
+      >
         {children}
       </SelectPrimitive.Root>
     </SelectContext.Provider>

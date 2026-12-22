@@ -3,12 +3,21 @@ import { Navigate, useLocation } from 'react-router-dom'
 import { useAuth } from '@/hooks/useAuth'
 import { useLocationContext } from '@/hooks/useLocation'
 import { FullScreenLoader } from '@/components/ui/FullScreenLoader'
+import { clearAppSession } from '@/lib/utils/session'
 
 import {
   getDepartmentManagerType,
   getDepartmentManagerDefaultRoute,
   isDepartmentManagerAllowedRoute,
 } from '@/utils/departmentManager'
+
+/** Clears the Active session of a CRM user and goes to the login page. */
+const EndCrmUserSession: React.FC = () => {
+  React.useEffect(() => {
+    clearAppSession({ redirectToLogin: true })
+  }, [])
+  return <FullScreenLoader message="Redirecting to sign in..." />
+}
 
 export interface ProtectedRouteProps {
   permission?: string
@@ -37,6 +46,12 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
 
   if (!isAuthenticated) {
     return <Navigate to="/login" state={{ from: location }} replace />
+  }
+
+  // CRM users belong to Rely CRM only. An Active session left from before (or opened another way) is
+  // ended, and they sign in again, which sends them to Rely CRM.
+  if (user?.platformAccess?.targetPlatform === 'CRM') {
+    return <EndCrmUserSession />
   }
 
   if (isSuperAdmin) {
