@@ -15,6 +15,7 @@ import {
   Ticket,
   User,
   Utensils,
+  Wallet,
   type LucideIcon,
 } from 'lucide-react'
 import { useAuth } from '@/hooks/useAuth'
@@ -85,6 +86,13 @@ export const NAV_ITEMS: NavItem[] = [
     href: '/admin/billing-management',
     resourceKey: 'BILLING',
     keywords: ['invoices', 'payments'],
+  },
+  {
+    icon: Wallet,
+    label: 'Department Budget & Expense',
+    href: '/admin/expenses/petty-cash',
+    resourceKey: 'EXPENSES',
+    keywords: ['petty cash', 'budget', 'expense', 'vendor payments'],
   },
   { icon: PartyPopper, label: 'Events', href: '/admin/events', resourceKey: 'EVENTS', keywords: ['venues'] },
   {

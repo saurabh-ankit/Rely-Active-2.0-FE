@@ -60,6 +60,7 @@ export const clearAppSession = (options: ClearSessionOptions = {}) => {
       // the backend replaces this browser's old token (clearPushState already dropped the token)
       'rely_active_web_push_token',
       'rely_active_web_push_device_id',
+      'rely_crm_token',
     ]
 
     keysToRemove.forEach((key) => {

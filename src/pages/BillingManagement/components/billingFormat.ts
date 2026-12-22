@@ -31,6 +31,9 @@ export const SERVICE_TYPE_LABEL: Record<BillingServiceType, string> = {
   MAINTENANCE: 'Maintenance',
   MISCELLANEOUS_AS_SERVICE: 'Miscellaneous',
   MISCELLANEOUS_AT_BILLING: 'Miscellaneous',
+  RESIDENT_PETTY_CASH: 'Resident Petty Cash',
+  LOCATION_PETTY_CASH: 'Petty Cash',
+  VENDOR_EXPENSE: 'Vendor Expenses',
   CARRY_FORWARD: 'Carried Forward',
   CREDIT_FORWARD: 'Credit from Earlier Bills',
 }

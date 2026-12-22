@@ -48,6 +48,7 @@ const InspectionServiceLogDialog = ({
   const [performedBy, setPerformedBy] = useState('')
   const [performedByError, setPerformedByError] = useState('')
   const [vendorId, setVendorId] = useState('')
+  const [vendorError, setVendorError] = useState('')
   const [description, setDescription] = useState('')
   const [serviceDate] = useState(() => new Date().toISOString().split('T')[0])
 
@@ -64,6 +65,7 @@ const InspectionServiceLogDialog = ({
       setPerformedBy('')
       setPerformedByError('')
       setVendorId('')
+      setVendorError('')
       setDescription('')
       return
     }
@@ -71,6 +73,7 @@ const InspectionServiceLogDialog = ({
     setPerformedBy('')
     setPerformedByError('')
     setVendorId('')
+    setVendorError('')
   }, [open, inspectionDescription, serviceType])
   /* eslint-enable react-hooks/set-state-in-effect */
   const { saved, flashSaved } = useSavedFlash()
@@ -87,6 +90,12 @@ const InspectionServiceLogDialog = ({
       return
     }
     setPerformedByError('')
+    // Checked before the asset is made available: a scrap log has no vendor, every other service needs one.
+    if (!isScrap && !vendorId.trim()) {
+      setVendorError('Service Vendor is required')
+      return
+    }
+    setVendorError('')
 
     try {
       await makeAvailableMutation.mutateAsync({
@@ -176,16 +185,19 @@ const InspectionServiceLogDialog = ({
 
           {!isScrap && (
             <div>
-              <Label className="mb-2">Service Vendor</Label>
+              <Label className="mb-2">
+                Service Vendor <span className="text-red-500">*</span>
+              </Label>
               <Select
                 value={vendorId || undefined}
                 onValueChange={(value) => {
                   if (!value) return
                   setVendorId(value)
+                  if (vendorError) setVendorError('')
                 }}
               >
-                <SelectTrigger className="w-full">
-                  <SelectValue placeholder="Select vendor (optional)" />
+                <SelectTrigger className={vendorError ? 'w-full border-red-500' : 'w-full'}>
+                  <SelectValue placeholder="Select vendor" />
                 </SelectTrigger>
                 <SelectContent>
                   {vendors.length === 0 ? (
@@ -201,6 +213,7 @@ const InspectionServiceLogDialog = ({
                   )}
                 </SelectContent>
               </Select>
+              {vendorError ? <p className="mt-1 text-xs text-red-500">{vendorError}</p> : null}
             </div>
           )}
 

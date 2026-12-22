@@ -55,6 +55,9 @@ const getEmployeeRoles = (user: UserItem): EmployeeRole[] => {
   add((user as unknown as { role?: NamedRole }).role)
   user.userRoles?.forEach((ur) => add(ur.role, ur as unknown as Record<string, unknown>))
   user.userLocations?.forEach((ul) => add((ul as { role?: NamedRole }).role, ul as unknown as Record<string, unknown>))
+  if (user.isCrmUser && !byName.has('crm user')) {
+    byName.set('crm_user_tag', { name: 'CRM User', code: 'CRM_USER' })
+  }
   return Array.from(byName.values())
 }
 

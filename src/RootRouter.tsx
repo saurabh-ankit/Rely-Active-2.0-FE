@@ -25,6 +25,7 @@ const HospitalizationNotePage = lazy(
 const ResidentBillingPage = lazy(() => import('@/pages/Resident').then((m) => ({ default: m.ResidentBillingPage })))
 const SectionPage = lazy(() => import('@/pages/SectionPage'))
 const SetupPage = lazy(() => import('@/pages/Setup'))
+const PlatformSelectPage = lazy(() => import('@/pages/PlatformSelect'))
 const AssetManagementPage = lazy(() => import('@/pages/AssetManagement'))
 const FnbManagementPage = lazy(() => import('@/pages/FnbManagement'))
 const UserProfilePage = lazy(() => import('@/pages/Profile'))
@@ -40,6 +41,7 @@ const SettingsPage = lazy(() => import('@/pages/Settings'))
 const MedicalPage = lazy(() => import('@/pages/Medical'))
 const AppointmentBookingsPage = lazy(() => import('@/pages/Medical/components/appointments/AppointmentBookings'))
 const AmenitiesPage = lazy(() => import('@/pages/Amenities'))
+const PettyCashPage = lazy(() => import('@/pages/Expenses/PettyCash'))
 const AmenityPage = lazy(() => import('@/pages/Amenities/AmenityPage'))
 /** Old one-amenity history link → the amenity page's history tab. */
 const AmenityHistoryRedirect = () => {
@@ -67,6 +69,22 @@ export default function RootRouter() {
           </ProtectedRoute>
         }
       />
+      <Route
+        path="/"
+        element={
+          <ProtectedRoute>
+            <PlatformSelectPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/select-platform"
+        element={
+          <ProtectedRoute>
+            <PlatformSelectPage />
+          </ProtectedRoute>
+        }
+      />
 
       {/* Protected Operations Console Routes */}
       <Route
@@ -76,7 +94,6 @@ export default function RootRouter() {
           </ProtectedRoute>
         }
       >
-        <Route index element={<DashboardPage />} />
         <Route path="dashboard" element={<DashboardPage />} />
         <Route path="my-profile" element={<UserProfilePage />} />
         <Route path="profile" element={<UserProfilePage />} />
@@ -384,6 +401,15 @@ export default function RootRouter() {
             </ProtectedRoute>
           }
         />
+        <Route
+          path="admin/expenses/petty-cash"
+          element={
+            <ProtectedRoute resourceKey="EXPENSES.PETTY_CASH" action="view">
+              <PettyCashPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route path="admin/expenses" element={<Navigate to="/admin/expenses/petty-cash" replace />} />
         <Route
           path="admin/amenities"
           element={

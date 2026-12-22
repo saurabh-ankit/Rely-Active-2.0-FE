@@ -26,8 +26,9 @@ export function usePushNotifications(): void {
   const isAuthenticated = useUserStore((state) => state.isAuthenticated)
 
   useEffect(() => {
-    if (!isAuthenticated || !token) return
-    void ensureWebPushRegistration(token).catch(() => null)
+    const liveToken = useUserStore.getState().token
+    if (!isAuthenticated || !token || !liveToken || window.location.pathname === '/login') return
+    void ensureWebPushRegistration(liveToken).catch(() => null)
   }, [isAuthenticated, token])
 
   // Tabs stay open for days: keep the registration fresh, so a token the backend lost or Firebase

@@ -24,6 +24,9 @@ export type BillingServiceType =
   | 'MISCELLANEOUS_AT_BILLING'
   | 'CARRY_FORWARD'
   | 'CREDIT_FORWARD'
+  | 'RESIDENT_PETTY_CASH'
+  | 'LOCATION_PETTY_CASH'
+  | 'VENDOR_EXPENSE'
 
 export type PaymentMethod = 'CASH' | 'UPI' | 'CHEQUE' | 'CARD' | 'NET_BANKING' | 'OTHER'
 
