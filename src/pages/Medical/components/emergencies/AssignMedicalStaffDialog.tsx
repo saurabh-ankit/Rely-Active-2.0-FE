@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Loader2, MapPin, UserRound } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { Textarea } from '@/components/ui/textarea'
 import {
   Dialog,
   DialogContent,
@@ -32,22 +33,30 @@ export function AssignMedicalStaffDialog({
   const { data, isLoading, isError, error, refetch } = useMedicalAssignees(locationId, ticket.id, open)
   const assign = useAssignMedicalTicket(locationId)
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [instruction, setInstruction] = useState('')
   const [confirmOffShift, setConfirmOffShift] = useState<MedicalAssignee | null>(null)
 
   const assignees = data?.assignees ?? []
   const selected = assignees.find((a) => a.userId === selectedId) ?? null
 
+  const handleClose = () => {
+    setInstruction('')
+    setConfirmOffShift(null)
+    onClose()
+  }
+
   const submit = async (confirm = false) => {
     if (!selected) return
     try {
+      const trimmedInstruction = instruction.trim()
       const res = await assign.mutateAsync({
         id: ticket.id,
         assigneeUserId: selected.userId,
         confirmOffShift: confirm,
+        instruction: trimmedInstruction || null,
       })
       notifySuccess(res.message)
-      setConfirmOffShift(null)
-      onClose()
+      handleClose()
     } catch (err) {
       if (err instanceof MedicalApiError && err.code === 'OFF_SHIFT') {
         setConfirmOffShift(selected)
@@ -58,7 +67,7 @@ export function AssignMedicalStaffDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
+    <Dialog open={open} onOpenChange={(next) => !next && handleClose()}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{ticket.assignee ? 'Reassign' : 'Assign'} doctor or nurse</DialogTitle>
@@ -157,6 +166,19 @@ export function AssignMedicalStaffDialog({
                 )
               })}
             </div>
+            <div className="space-y-1.5 pt-1">
+              <label htmlFor="medical-assign-instruction" className="text-xs font-semibold text-gray-600">
+                Instructions (optional)
+              </label>
+              <Textarea
+                id="medical-assign-instruction"
+                value={instruction}
+                onChange={(e) => setInstruction(e.target.value)}
+                maxLength={1000}
+                rows={3}
+                placeholder="Optional instructions for the doctor or nurse and resident"
+              />
+            </div>
           </>
         )}
 
@@ -172,7 +194,7 @@ export function AssignMedicalStaffDialog({
             </>
           ) : (
             <>
-              <Button variant="outline" onClick={onClose}>
+              <Button variant="outline" onClick={handleClose}>
                 Close
               </Button>
               <Button onClick={() => submit(false)} disabled={!selected || assign.isPending}>
