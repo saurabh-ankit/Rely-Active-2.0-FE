@@ -42,6 +42,7 @@ export interface MedicalTicket {
     photoUrl: string | null
   } | null
   assignedAt: string | null
+  assignmentInstruction: string | null
   acknowledgedAt: string | null
   workStartedAt: string | null
   closedAt: string | null
@@ -159,7 +160,7 @@ export const getMedicalAssigneesAPI = (locationId: string, id: string) =>
 export const assignMedicalTicketAPI = async (
   locationId: string,
   id: string,
-  body: { assigneeUserId: string; confirmOffShift?: boolean },
+  body: { assigneeUserId: string; confirmOffShift?: boolean; instruction?: string | null },
 ): Promise<{ ticket: MedicalTicket; message: string }> => {
   try {
     const res = await api.post(url(API_ENDPOINTS.medicalTickets.assign, locationId, id), body)

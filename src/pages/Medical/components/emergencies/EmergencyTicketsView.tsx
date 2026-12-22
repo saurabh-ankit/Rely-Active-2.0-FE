@@ -327,6 +327,7 @@ function TicketDetailSheet({
                       : 'Not assigned',
                   ],
                   ['Assigned at', ticket.assignedAt ? formatDateTime(ticket.assignedAt) : null],
+                  ['Assignment instruction', ticket.assignmentInstruction],
                   ['Seen at', ticket.acknowledgedAt ? formatDateTime(ticket.acknowledgedAt) : null],
                   ['Started at', ticket.workStartedAt ? formatDateTime(ticket.workStartedAt) : null],
                   ...(ticket.status === 'CLOSED'

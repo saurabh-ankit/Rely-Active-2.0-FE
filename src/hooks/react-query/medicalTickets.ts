@@ -56,10 +56,11 @@ const useRefreshAll = () => {
 export const useAssignMedicalTicket = (locationId: string | null | undefined) => {
   const refresh = useRefreshAll()
   return useMutation({
-    mutationFn: (v: { id: string; assigneeUserId: string; confirmOffShift?: boolean }) =>
+    mutationFn: (v: { id: string; assigneeUserId: string; confirmOffShift?: boolean; instruction?: string | null }) =>
       assignMedicalTicketAPI(locationId!, v.id, {
         assigneeUserId: v.assigneeUserId,
         confirmOffShift: v.confirmOffShift,
+        instruction: v.instruction,
       }),
     onSettled: refresh,
   })
