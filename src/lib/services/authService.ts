@@ -7,6 +7,18 @@ export const loginAPI = async (payload: LoginPayload): Promise<LoginResponseData
   return response.data?.data || response.data
 }
 
+export const exchangeSwitchTokenAPI = async (
+  payload: { code: string } & Partial<Pick<LoginPayload, 'fcmToken' | 'deviceId' | 'platform' | 'appVersion'>>,
+): Promise<LoginResponseData> => {
+  const response = await api.post(API_ENDPOINTS.auth.exchangeSwitchToken, payload)
+  return response.data?.data || response.data
+}
+
+export const switchToCrmAPI = async (): Promise<{ redirectUrl: string }> => {
+  const response = await api.post(API_ENDPOINTS.auth.switchToCrm)
+  return response.data?.data || response.data
+}
+
 export const getMeAPI = async (token?: string): Promise<UserAuthData> => {
   const headers = token ? { Authorization: `Bearer ${token}` } : undefined
   const response = await api.get(API_ENDPOINTS.auth.profile, { headers })

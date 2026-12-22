@@ -1,10 +1,12 @@
 import React from 'react'
+import { useLocation as useRouterLocation } from 'react-router-dom'
 import { Building2, Check, MapPin } from 'lucide-react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { useLocationContext, type PropertyLocationItem } from '@/hooks/useLocation'
+import { useUserStore } from '@/lib/stores/userStore'
 
-export const LocationSelectionModal: React.FC = () => {
+const LocationSelectionDialog: React.FC = () => {
   const { showLocationModal, setShowLocationModal, accessibleLocations, selectedLocationId, selectLocation } =
     useLocationContext()
 
@@ -80,4 +82,15 @@ export const LocationSelectionModal: React.FC = () => {
       </DialogContent>
     </Dialog>
   )
+}
+
+export const LocationSelectionModal: React.FC = () => {
+  const { pathname } = useRouterLocation()
+  const hasSession = useUserStore((state) => Boolean(state.token && state.user && state.isAuthenticated))
+
+  if (!hasSession || pathname === '/login' || pathname.startsWith('/public/')) {
+    return null
+  }
+
+  return <LocationSelectionDialog />
 }
