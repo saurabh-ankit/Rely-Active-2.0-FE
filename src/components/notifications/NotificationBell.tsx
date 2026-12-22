@@ -22,6 +22,7 @@ import {
   setNotificationSoundEnabled,
   wasPushReceivedRecently,
 } from '@/utils/notificationSound'
+import { useLocationStore } from '@/lib/stores/locationStore'
 import { notifySuccess } from '@/utils/toast'
 
 interface NotificationBellProps {
@@ -121,6 +122,16 @@ export function NotificationBell({ onOpen }: NotificationBellProps) {
 
     const destination = item.event?.actionValue
     if (destination) {
+      // The bell lists notifications of every property, but the page behind the link only opens the
+      // active one's records, so open the notification's own property first.
+      const eventLocationId = item.event?.locationId
+      if (item.event?.module === 'EXPENSES' && eventLocationId) {
+        const { selectedLocationId, accessibleLocations, setSelectedLocation } = useLocationStore.getState()
+        const property = accessibleLocations.find((l) => l.id === eventLocationId)
+        if (property && selectedLocationId !== eventLocationId) {
+          setSelectedLocation(property.id, property.property_name)
+        }
+      }
       navigate(destination)
       setIsOpen(false)
     }

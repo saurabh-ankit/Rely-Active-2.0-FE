@@ -11,6 +11,8 @@ export interface NotificationEventItem {
   entityType: string
   entityId: string
   entityLabel: string | null
+  /** The property it is about; null for personal notifications. */
+  locationId?: string | null
   title: string
   message: string
   severity: NotificationSeverity

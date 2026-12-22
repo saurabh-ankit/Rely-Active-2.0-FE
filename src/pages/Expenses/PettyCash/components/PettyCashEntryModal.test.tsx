@@ -9,6 +9,9 @@ vi.mock('@/hooks/react-query/vendorPayment', () => ({
   useVendorPaymentOptions: () => ({ data: { data: { residents: [{ id: 'r1', name: 'Saroj Devi' }], vendors: [] } } }),
 }))
 
+// The budget warning has its own test; it needs the signed-in user and the budgets query.
+vi.mock('./approvals/BudgetHint', () => ({ default: () => null }))
+
 vi.mock('@/hooks/react-query/pettyCash', () => ({
   usePettyCashCategories: () => ({
     data: {
