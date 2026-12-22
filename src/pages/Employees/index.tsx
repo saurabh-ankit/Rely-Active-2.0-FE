@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import api from '@/lib/api/axios'
 import { API_ENDPOINTS } from '@/lib/api/endpoints'
 import { useNavigate } from 'react-router-dom'
-import { Edit, Eye, MoreVertical, Plus, UserCheck } from 'lucide-react'
+import { Edit, Eye, MoreVertical, Network, Plus, UserCheck } from 'lucide-react'
 import type { ColumnDef } from '@tanstack/react-table'
 import { Button } from '@/components/ui/button'
 import { DataTable } from '@/components/ui/data-table'
@@ -27,11 +27,16 @@ import {
   EmployeeIdentity,
   EmployeeStatus,
   JoinedDate,
+  DesignationList,
+  ROLE_ROW_CLASS,
+  ROLE_ROWS_CLASS,
   RoleDepartmentList,
 } from '@/components/employees/EmployeeCells'
+import { roleTitleOf } from '@/components/employees/roleTitle'
 import { needsDesignation } from '@/utils/designation'
 
 interface LocationRec {
+  id?: string
   locId?: string
   loc_id?: string
   locationId?: string
@@ -99,7 +104,8 @@ export default function EmployeeDirectoryPage({ initialView = 'list' }: Employee
   const updateUserMutation = useUpdateUserMutation()
 
   const [selectedUserForManager, setSelectedUserForManager] = useState<UserItem | null>(null)
-  const [selectedManagerId, setSelectedManagerId] = useState<string>('')
+  /** Reports to being chosen, per role here: role key (its department, or ADMIN) → admin id ('' = Not reporting). */
+  const [draftReports, setDraftReports] = useState<Record<string, string>>({})
   const [isSavingManager, setIsSavingManager] = useState(false)
 
   // Employees report to the admin chosen for them at this property; none chosen = Not reporting.
@@ -132,9 +138,6 @@ export default function EmployeeDirectoryPage({ initialView = 'list' }: Employee
     },
     enabled: !!selectedLocationId && !!managerFor,
   })
-  const managerChoices: Array<{ id: string; name: string; employeeCode: string | null; isSuperAdmin?: boolean }> =
-    managerFor ? (adminManagerInfo?.admins ?? []) : propertyAdmins
-
   if (initialView === 'create') {
     return <AdminUserManagement initialMode="create" isLocationScoped={true} />
   }
@@ -164,6 +167,29 @@ export default function EmployeeDirectoryPage({ initialView = 'list' }: Employee
   const withRolesHere = (u: UserItem): UserItem =>
     u.roles && selectedLocationId ? { ...u, roles: u.roles.filter((r) => r.locIds.includes(selectedLocationId)) } : u
 
+  /** A role's key in draftReports: its department (an Admin role has none). */
+  const roleKey = (r: { departmentId: string | null }) => r.departmentId || 'ADMIN'
+  /**
+   * Each role the person holds here, with who it reports to: Reports To is per role (department) at
+   * a property, so one person can report to different admins for different departments.
+   */
+  const roleReportsHere = (u: UserItem) => {
+    const rows = rowsHere(u)
+    return (withRolesHere(u).roles || [])
+      .filter((r) => (r.roleCode || '').toUpperCase() !== 'SUPER_ADMIN')
+      .map((r) => {
+        const rowId = selectedLocationId ? r.userLocationIds?.[selectedLocationId] : undefined
+        const row =
+          rows.find((l) => !!rowId && l.id === rowId) ||
+          rows.find((l) => (l.departmentId || l.department_id || null) === (r.departmentId || null))
+        return {
+          role: r,
+          manager: row?.manager,
+          managerId: row?.managerId || row?.manager_id || row?.manager?.id || '',
+        }
+      })
+  }
+
   const handleSaveReportingManager = async () => {
     if (!selectedUserForManager) return
     try {
@@ -171,9 +197,13 @@ export default function EmployeeDirectoryPage({ initialView = 'list' }: Employee
       const here = locHere(selectedUserForManager)
       const locIdToUse = selectedLocationId || here?.locId || here?.loc_id || here?.locationId || ''
 
-      // Only this property's reporting changes; other properties keep theirs.
+      // Each role here reports to its own admin; other properties keep theirs.
       const payload: Record<string, unknown> = {
-        propertyManagers: { [locIdToUse]: selectedManagerId || null },
+        reportsTo: roleReportsHere(selectedUserForManager).map(({ role }) => ({
+          locId: locIdToUse,
+          departmentId: role.departmentId || null,
+          managerId: draftReports[roleKey(role)] || null,
+        })),
       }
 
       await updateUserMutation.mutateAsync({
@@ -374,28 +404,44 @@ export default function EmployeeDirectoryPage({ initialView = 'list' }: Employee
       cell: ({ row }) => <RoleDepartmentList user={withRolesHere(row.original)} />,
     },
     {
+      id: 'designation',
+      header: 'Designation',
+      cell: ({ row }) => <DesignationList user={withRolesHere(row.original)} />,
+    },
+    {
       id: 'reportingManager',
       header: 'Reports To',
       cell: ({ row }) => {
-        const mgr = locHere(row.original)?.manager
-        if (!mgr) {
-          return <span className="text-xs italic text-gray-400">Not reporting</span>
+        // One line per role here (lined up with the Department and Role columns): each reports to its own admin.
+        const one = (mgr: LocationRec['manager']) => {
+          if (!mgr) return <span className="text-xs italic text-gray-400">Not reporting</span>
+          const mgrProfile = mgr.profile || {}
+          const mgrName =
+            `${mgrProfile.firstName || mgrProfile.first_name || ''} ${mgrProfile.lastName || mgrProfile.last_name || ''}`.trim() ||
+            mgr.username ||
+            'Admin'
+          const mgrCode = mgrProfile.employeeCode || mgrProfile.employee_code
+          return (
+            <div className="flex items-center gap-2">
+              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-amber-100 text-[11px] font-bold text-amber-800">
+                {mgrName.charAt(0).toUpperCase()}
+              </div>
+              <div className="min-w-0">
+                <p className="truncate text-xs font-semibold text-gray-900 dark:text-white">{mgrName}</p>
+                {mgrCode && <p className="font-mono text-[10px] text-gray-400">{mgrCode}</p>}
+              </div>
+            </div>
+          )
         }
-        const mgrProfile = mgr.profile || {}
-        const mgrName =
-          `${mgrProfile.firstName || mgrProfile.first_name || ''} ${mgrProfile.lastName || mgrProfile.last_name || ''}`.trim() ||
-          mgr.username ||
-          'Admin'
-        const mgrCode = mgrProfile.employeeCode || mgrProfile.employee_code
+        const entries = roleReportsHere(row.original)
+        if (entries.length <= 1) return one(entries[0]?.manager ?? locHere(row.original)?.manager)
         return (
-          <div className="flex items-center gap-2">
-            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-amber-100 text-[11px] font-bold text-amber-800">
-              {mgrName.charAt(0).toUpperCase()}
-            </div>
-            <div className="min-w-0">
-              <p className="truncate text-xs font-semibold text-gray-900 dark:text-white">{mgrName}</p>
-              {mgrCode && <p className="font-mono text-[10px] text-gray-400">{mgrCode}</p>}
-            </div>
+          <div className={ROLE_ROWS_CLASS}>
+            {entries.map((e) => (
+              <div key={roleKey(e.role)} className={ROLE_ROW_CLASS}>
+                {one(e.manager)}
+              </div>
+            ))}
           </div>
         )
       },
@@ -448,9 +494,9 @@ export default function EmployeeDirectoryPage({ initialView = 'list' }: Employee
                     <DropdownMenuItem
                       onClick={() => {
                         setSelectedUserForManager(u)
-                        const here = locHere(u)
-                        const currentMgrId = here?.managerId || here?.manager_id || here?.manager?.id || ''
-                        setSelectedManagerId(currentMgrId)
+                        setDraftReports(
+                          Object.fromEntries(roleReportsHere(u).map((e) => [roleKey(e.role), e.managerId])),
+                        )
                       }}
                       className="flex items-center gap-2 text-xs font-semibold cursor-pointer rounded-xl px-3 py-2 text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-800"
                     >
@@ -501,15 +547,24 @@ export default function EmployeeDirectoryPage({ initialView = 'list' }: Employee
             Manage employee profiles, assigned properties, and module access permissions.
           </p>
         </div>
-        {canCreateEmployee && (
+        <div className="flex flex-wrap items-center gap-2">
           <Button
-            variant="primary"
-            icon={<Plus className="w-4 h-4" />}
-            onClick={() => navigate('/admin/employees/create')}
+            variant="outline"
+            icon={<Network className="w-4 h-4" />}
+            onClick={() => navigate('/admin/employees/hierarchy')}
           >
-            Add Employee
+            Reporting Hierarchy
           </Button>
-        )}
+          {canCreateEmployee && (
+            <Button
+              variant="primary"
+              icon={<Plus className="w-4 h-4" />}
+              onClick={() => navigate('/admin/employees/create')}
+            >
+              Add Employee
+            </Button>
+          )}
+        </div>
       </div>
 
       {/* ── Main Data Table ─────────────────────────────────────────────────── */}
@@ -630,11 +685,12 @@ export default function EmployeeDirectoryPage({ initialView = 'list' }: Employee
                 Reports to
               </DialogTitle>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                {managerFor ? 'The Super Admin or Admin of this property that' : 'The admin of this property that'}{' '}
+                Who{' '}
                 <strong className="text-gray-800 dark:text-gray-200">
                   {selectedUserForManager.profile?.firstName} {selectedUserForManager.profile?.lastName || ''}
                 </strong>{' '}
-                reports to. Choose &ldquo;Not reporting&rdquo; if they don&apos;t report to anyone here.
+                reports to at this property, for each department they work in. Choose &ldquo;Not reporting&rdquo; where
+                they don&apos;t report to anyone.
               </p>
             </DialogHeader>
 
@@ -647,49 +703,68 @@ export default function EmployeeDirectoryPage({ initialView = 'list' }: Employee
                     {selectedUserForManager.profile?.employeeCode || 'N/A'}
                   </span>
                 </div>
-                <div className="flex justify-between">
-                  <span className="text-gray-500">Department & Category:</span>
-                  <span className="font-bold text-gray-800 dark:text-gray-200">
-                    {[
-                      locHere(selectedUserForManager)?.department?.name,
-                      locHere(selectedUserForManager)?.jobCategory?.name,
-                    ]
-                      .filter(Boolean)
-                      .join(' • ') || 'N/A'}
-                  </span>
-                </div>
               </div>
 
-              {/* Manager Dropdown */}
-              <div>
-                <Label
-                  htmlFor="reporting-manager-select"
-                  className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1.5"
-                >
-                  {managerFor ? 'Super Admin or Admin of this property' : 'Admin of this property'}
-                </Label>
-                <Select
-                  value={selectedManagerId || 'unassigned'}
-                  onValueChange={(val) => setSelectedManagerId(val === 'unassigned' ? '' : val || '')}
-                >
-                  <SelectTrigger
-                    id="reporting-manager-select"
-                    className="w-full h-auto rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-slate-800 py-2.5 px-3 text-xs text-gray-900 dark:text-gray-100 focus:outline-none focus:border-[#005390] focus:ring-2 focus:ring-[#005390]/20 font-medium shadow-2xs"
-                  >
-                    <SelectValue placeholder="Not reporting" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="unassigned">Not reporting</SelectItem>
-                    {managerChoices.map((m) => (
-                      <SelectItem key={m.id} value={m.id}>
-                        {m.name}
-                        {m.employeeCode ? ` (${m.employeeCode})` : ''}
-                        {m.isSuperAdmin ? ' · Super Admin' : ''}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
+              {/* One Reports to per role here: each department can report to a different admin. */}
+              {roleReportsHere(selectedUserForManager).map(({ role }) => {
+                const key = roleKey(role)
+                const isAdminRole = (role.roleCode || '').toUpperCase() === 'ADMIN'
+                // An Admin role can also report to a Super Admin; no one reports to themselves.
+                const choices: Array<{
+                  id: string
+                  name: string
+                  employeeCode: string | null
+                  isSuperAdmin?: boolean
+                }> = (isAdminRole ? (adminManagerInfo?.admins ?? []) : propertyAdmins).filter(
+                  (m) => m.id !== selectedUserForManager.id,
+                )
+                const current = draftReports[key] || ''
+                return (
+                  <div key={key}>
+                    <Label
+                      htmlFor={`reporting-manager-${key}`}
+                      className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1"
+                    >
+                      {roleTitleOf(role)}
+                      {role.designation?.name ? ` · ${role.designation.name}` : ''}
+                      <span className="ml-1.5 font-medium text-gray-500">
+                        {[role.departmentLabel || role.department?.name, role.jobCategory?.name]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </span>
+                    </Label>
+                    <p className="mb-1.5 text-[11px] text-gray-500">
+                      {isAdminRole ? 'A Super Admin or Admin of this property' : 'An Admin of this property'}
+                    </p>
+                    <Select
+                      value={current || 'unassigned'}
+                      onValueChange={(val) =>
+                        setDraftReports((prev) => ({ ...prev, [key]: val === 'unassigned' ? '' : val || '' }))
+                      }
+                    >
+                      <SelectTrigger
+                        id={`reporting-manager-${key}`}
+                        className="w-full h-auto rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-slate-800 py-2.5 px-3 text-xs text-gray-900 dark:text-gray-100 focus:outline-none focus:border-[#005390] focus:ring-2 focus:ring-[#005390]/20 font-medium shadow-2xs"
+                      >
+                        <SelectValue placeholder="Not reporting" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="unassigned">Not reporting</SelectItem>
+                        {choices.map((m) => (
+                          <SelectItem key={m.id} value={m.id}>
+                            {m.name}
+                            {m.employeeCode ? ` (${m.employeeCode})` : ''}
+                            {m.isSuperAdmin ? ' · Super Admin' : ''}
+                          </SelectItem>
+                        ))}
+                        {current && !choices.some((m) => m.id === current) && (
+                          <SelectItem value={current}>Someone no longer available</SelectItem>
+                        )}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )
+              })}
             </div>
 
             <DialogFooter className="flex gap-2 justify-end pt-2">

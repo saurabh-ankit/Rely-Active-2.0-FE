@@ -181,6 +181,8 @@ export interface CreateUserPayload {
   roles?: UserRoleInput[]
   /** Reports to, per property (property id → admin user id, or null). */
   propertyManagers?: Record<string, string | null>
+  /** Reports to per role at a property (departmentId null = the Admin role). */
+  reportsTo?: Array<{ locId: string; departmentId: string | null; managerId: string | null }>
 }
 
 /** One role sent to the server: Operational Staff (named or not), Admin, or any single role. */

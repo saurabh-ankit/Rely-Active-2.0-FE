@@ -1,8 +1,9 @@
 import { format, isValid, parseISO } from 'date-fns'
 import { Mail, Phone } from 'lucide-react'
-import type { UserItem } from '@/lib/types'
+import type { UserItem, UserRoleSummary } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { needsDesignation } from '@/utils/designation'
+import { roleTitleOf } from './roleTitle'
 
 /** Shared table cells for the global and property-wise employee directories. */
 
@@ -14,6 +15,15 @@ interface NamedRole {
 export interface EmployeeRole {
   name: string
   code: string
+  /** The role's designation ("Driver"), shown beside the role where asked. */
+  designation?: string | undefined
+}
+
+/** The role's designation: the chosen one, else (older roles) the role's own name. */
+const designationNameOf = (r: UserRoleSummary) => {
+  if (r.designation?.name) return r.designation.name
+  const own = (r.roleName || '').trim()
+  return own && own.toLowerCase() !== roleTitleOf(r).toLowerCase() ? own : ''
 }
 
 /**
@@ -21,12 +31,19 @@ export interface EmployeeRole {
  * so all three are merged and de-duplicated by name.
  */
 const getEmployeeRoles = (user: UserItem): EmployeeRole[] => {
-  // The API's grouped roles: a named role shows its own name ("Driver").
+  // The API's grouped roles: the role ("Operational Staff") and its designation ("Driver").
   if (user.roles?.length) {
     const seen = new Set<string>()
     return user.roles
-      .map((r) => ({ name: r.label || r.roleCode || '', code: (r.roleCode || '').toUpperCase() }))
-      .filter((r) => r.name && !seen.has(r.name.toLowerCase()) && seen.add(r.name.toLowerCase()))
+      .map((r) => ({
+        name: roleTitleOf(r),
+        code: (r.roleCode || '').toUpperCase(),
+        designation: designationNameOf(r) || undefined,
+      }))
+      .filter((r) => {
+        const key = `${r.name}|${r.designation || ''}`.toLowerCase()
+        return r.name && !seen.has(key) && seen.add(key)
+      })
   }
   const byName = new Map<string, EmployeeRole>()
   const add = (role?: NamedRole | null, fallback?: Record<string, unknown>) => {
@@ -95,8 +112,8 @@ export const DesignationMissingTag = () => (
   </span>
 )
 
-/** A role badge. */
-const RoleChip = ({ role }: { role: EmployeeRole }) => {
+/** A role badge (with its designation when asked). */
+const RoleChip = ({ role, withDesignation = false }: { role: EmployeeRole; withDesignation?: boolean }) => {
   const [chip, dot] = roleStyle(role)
   return (
     <span
@@ -107,18 +124,22 @@ const RoleChip = ({ role }: { role: EmployeeRole }) => {
     >
       <span className={cn('h-1.5 w-1.5 rounded-full', dot)} />
       {role.name}
+      {withDesignation && role.designation && <span className="font-medium opacity-80">· {role.designation}</span>}
     </span>
   )
 }
 
-export const RoleBadges = ({ user }: { user: UserItem }) => {
-  const roles = getEmployeeRoles(user)
+/** The person's role badges; withDesignation adds each role's designation ("Operational Staff · Driver"). */
+export const RoleBadges = ({ user, withDesignation = false }: { user: UserItem; withDesignation?: boolean }) => {
+  const all = getEmployeeRoles(user)
+  // Without designations, two Operational Staff roles are one badge.
+  const roles = withDesignation ? all : all.filter((r, i) => all.findIndex((x) => x.name === r.name) === i)
   if (roles.length === 0) return <span className="text-xs text-gray-400">No role</span>
   return (
     <div className="flex flex-wrap gap-1.5">
-      {roles.map((role) => {
-        return <RoleChip key={role.name} role={role} />
-      })}
+      {roles.map((role) => (
+        <RoleChip key={`${role.name}|${role.designation || ''}`} role={role} withDesignation={withDesignation} />
+      ))}
     </div>
   )
 }
@@ -130,27 +151,43 @@ export const RoleBadges = ({ user }: { user: UserItem }) => {
 export const ROLE_ROW_CLASS = 'flex h-10 min-w-0 items-center'
 export const ROLE_ROWS_CLASS = 'flex flex-col gap-1.5'
 
-/** Someone with several roles: their role badges, one per row (see ROLE_ROW_CLASS). */
+/** The Role column: the role itself (Operational Staff, Admin, Doctor, ...), one per row (see ROLE_ROW_CLASS). */
 export const RoleDepartmentList = ({ user }: { user: UserItem }) => {
   const roles = user.roles || []
-  if (roles.length <= 1) {
-    return (
-      <div className="flex flex-wrap items-center gap-1.5">
-        <RoleBadges user={user} />
-        {roles[0] && needsDesignation(roles[0]) && <DesignationMissingTag />}
-      </div>
-    )
-  }
+  if (roles.length <= 1) return <RoleBadges user={user} />
   return (
     <div className={ROLE_ROWS_CLASS}>
-      {roles.map((r, i) => {
-        return (
-          <div key={r.departmentId || `${r.label}-${i}`} className={`${ROLE_ROW_CLASS} gap-1.5`}>
-            <RoleChip role={{ name: r.label, code: (r.roleCode || '').toUpperCase() }} />
-            {needsDesignation(r) && <DesignationMissingTag />}
-          </div>
-        )
-      })}
+      {roles.map((r, i) => (
+        <div key={r.departmentId || `${r.label}-${i}`} className={`${ROLE_ROW_CLASS} gap-1.5`}>
+          <RoleChip role={{ name: roleTitleOf(r), code: (r.roleCode || '').toUpperCase() }} />
+        </div>
+      ))}
+    </div>
+  )
+}
+
+const DesignationText = ({ role }: { role: UserRoleSummary }) => {
+  if (needsDesignation(role)) return <DesignationMissingTag />
+  const name = designationNameOf(role)
+  return name ? (
+    <span className="text-xs font-medium text-gray-800 dark:text-gray-200">{name}</span>
+  ) : (
+    <span className="text-xs text-gray-400">—</span>
+  )
+}
+
+/** The Designation column: each role's designation, lined up with the Role column. */
+export const DesignationList = ({ user }: { user: UserItem }) => {
+  const roles = user.roles || []
+  if (roles.length === 0) return <span className="text-xs text-gray-400">—</span>
+  if (roles.length === 1) return <DesignationText role={roles[0]!} />
+  return (
+    <div className={ROLE_ROWS_CLASS}>
+      {roles.map((r, i) => (
+        <div key={r.departmentId || `${r.label}-${i}`} className={ROLE_ROW_CLASS}>
+          <DesignationText role={r} />
+        </div>
+      ))}
     </div>
   )
 }

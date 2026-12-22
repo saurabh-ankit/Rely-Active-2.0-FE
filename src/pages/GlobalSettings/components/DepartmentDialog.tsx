@@ -56,14 +56,19 @@ export function DepartmentDialog(props: DepartmentDialogProps) {
   )
 }
 
+/** Select value (and API value) for a department without a workflow. */
+const NO_WORKFLOW = 'NONE'
+
 function DepartmentDialogBody({ onOpenChange, department, onSaved }: DepartmentDialogProps) {
   const isEdit = !!department
   const isStandard = isEdit && !department?.isCustom
   const { isSuperAdmin } = useAuth()
   const [name, setName] = useState(department?.name || '')
+  /** '' = no workflow: the department is for Admins only. */
   const [flowCode, setFlowCode] = useState(department?.flowCode || '')
   const [stagedDesignations, setStagedDesignations] = useState<string[]>([])
   const [error, setError] = useState<string | null>(null)
+  const [touchedFlow, setTouchedFlow] = useState(false)
   const { data: flows = [], isLoading: loadingFlows } = useDepartmentFlowsQuery(true)
   const { data: departments = [] } = useDepartmentsQuery()
   const { data: managed = [] } = useManagedDepartmentsQuery()
@@ -89,21 +94,17 @@ function DepartmentDialogBody({ onOpenChange, department, onSaved }: DepartmentD
       setError('Enter a department name.')
       return
     }
-    if (!flowCode) {
-      setError('Choose the workflow this department works in.')
-      return
-    }
     try {
       let saved: DepartmentItem
       if (department) {
         saved = await updateDepartment.mutateAsync({
           id: department.id,
           name: cleanName,
-          ...(flowCode !== department.flowCode ? { flowCode } : {}),
+          ...(flowCode !== (department.flowCode || '') ? { flowCode: flowCode || NO_WORKFLOW } : {}),
         })
         notifySuccess(`Department "${saved.name}" saved`)
       } else {
-        saved = await createDepartment.mutateAsync({ name: cleanName, flowCode })
+        saved = await createDepartment.mutateAsync({ name: cleanName, flowCode: flowCode || NO_WORKFLOW })
         for (const designation of stagedDesignations) {
           await createDesignation.mutateAsync({ departmentId: saved.id, name: designation })
         }
@@ -128,7 +129,7 @@ function DepartmentDialogBody({ onOpenChange, department, onSaved }: DepartmentD
         <DialogDescription>
           {isStandard
             ? 'A standard department: its name and workflow are fixed. Manage its designations here.'
-            : 'Name the department and pick the workflow its staff work in. Admins can also be given its designations. Departments apply to all properties.'}
+            : 'Name the department and pick the workflow its staff work in. Without a workflow it is for Admins only. Admins can be given its designations. Departments apply to all properties.'}
         </DialogDescription>
       </DialogHeader>
 
@@ -150,12 +151,13 @@ function DepartmentDialogBody({ onOpenChange, department, onSaved }: DepartmentD
 
         <div>
           <Label htmlFor="dept-dialog-flow" className="block text-xs font-semibold text-gray-700 mb-1.5">
-            Workflow <span className="text-red-500 font-bold">*</span>
+            Workflow
           </Label>
           <Select
-            value={flowCode || undefined}
+            value={flowCode || (isEdit || touchedFlow ? NO_WORKFLOW : undefined)}
             onValueChange={(val) => {
-              setFlowCode(val || '')
+              setTouchedFlow(true)
+              setFlowCode(val && val !== NO_WORKFLOW ? val : '')
               setError(null)
             }}
             disabled={loadingFlows || flowLocked}
@@ -164,9 +166,10 @@ function DepartmentDialogBody({ onOpenChange, department, onSaved }: DepartmentD
               id="dept-dialog-flow"
               className={`${triggerClass} border-gray-200 disabled:bg-gray-100 disabled:text-gray-500`}
             >
-              <SelectValue placeholder={loadingFlows ? 'Loading workflows…' : 'Select Workflow'} />
+              <SelectValue placeholder={loadingFlows ? 'Loading workflows…' : 'None (Admins only)'} />
             </SelectTrigger>
             <SelectContent>
+              {!isStandard && <SelectItem value={NO_WORKFLOW}>None (Admins only)</SelectItem>}
               {flows.map((f) => (
                 <SelectItem key={f.code} value={f.code}>
                   {f.name}
@@ -182,7 +185,9 @@ function DepartmentDialogBody({ onOpenChange, department, onSaved }: DepartmentD
               ? 'Standard departments keep their own workflow.'
               : flowLocked
                 ? `${department!.staffCount} ${department!.staffCount === 1 ? 'person works' : 'people work'} in this department. Move them to another department to change its workflow.`
-                : "The screens and work this department's staff get, e.g. Housekeeping tasks or Repair & Maintenance tickets."}
+                : flowCode
+                  ? "The screens and work this department's staff get, e.g. Housekeeping tasks or Repair & Maintenance tickets."
+                  : 'No workflow: only Admins can be put in this department, not Operational Staff.'}
           </p>
         </div>
 

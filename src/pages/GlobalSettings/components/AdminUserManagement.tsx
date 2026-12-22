@@ -11,6 +11,7 @@ import {
   EmployeeIdentity,
   EmployeeStatus,
   JoinedDate,
+  DesignationList,
   RoleDepartmentList,
   ROLE_ROW_CLASS,
   ROLE_ROWS_CLASS,
@@ -67,11 +68,12 @@ import { RolePropertyPicker } from './RolePropertyPicker'
 import { ManageLocationsDialog } from './ManageLocationsDialog'
 import { renderDepartmentOptions } from './DepartmentSelectOptions'
 import { AdminDepartmentDesignationFields, DesignationSelect } from './DesignationFields'
-import { AdminReportsToSection } from './AdminReportsToSection'
+import { AdminReportsToSection, type ReportsToConfig } from './AdminReportsToSection'
 import {
   departmentBlockReason,
   extraRoleChoicesFor,
   extrasFitRole,
+  isAdminOnlyDepartment,
   newExtraRoleDraft,
   validateExtraRoles,
   type ExtraRoleCode,
@@ -131,21 +133,6 @@ const PropertyChipList = ({
 )
 
 /** Holds the Super Admin role (every property). */
-/** Who the person reports to, at any of their properties (each name once). */
-const reportsToNames = (u: UserItem): string[] => {
-  const names = new Set<string>()
-  for (const ul of (u.userLocations || []) as Array<Record<string, unknown>>) {
-    const mgr = ul.manager as
-      | { username?: string | null; profile?: { firstName?: string | null; lastName?: string | null } | null }
-      | null
-      | undefined
-    if (!mgr) continue
-    const name = `${mgr.profile?.firstName || ''} ${mgr.profile?.lastName || ''}`.trim() || mgr.username || 'Someone'
-    names.add(name)
-  }
-  return [...names]
-}
-
 const isSuperAdminUser = (u: UserItem) => {
   const roleObj = (u as unknown as Record<string, unknown>).role as { code?: string } | undefined
   return (
@@ -451,7 +438,40 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
   const [amenityPropertyOf, setAmenityPropertyOf] = useState<Record<string, string>>({})
   const [amenityError, setAmenityError] = useState<string | null>(null)
   /** Each property's "reports to": kept as-is on save, and chosen in the form for Admin properties. */
-  const [existingReporting, setExistingReporting] = useState<Record<string, string | null>>({})
+  /**
+   * Reports to, per role (department) at each property: role key → locId → admin id (null = Not
+   * reporting). The role key is its department, or ADMIN for the Admin role (one per property).
+   */
+  const [reporting, setReporting] = useState<Record<string, Record<string, string | null>>>({})
+  const setRoleReporting = (key: string, next: Record<string, string | null>) =>
+    setReporting((prev) => ({ ...prev, [key]: next }))
+  /** A role's Reports to, for the pickers beside its properties. */
+  const reportsToConfig = (key: string, mode: 'admin' | 'staff', departmentName?: string): ReportsToConfig => ({
+    mode,
+    userId: editingUserId || paramId || null,
+    value: reporting[key] || {},
+    onChange: (next) => setRoleReporting(key, next),
+    label: mode === 'admin' ? departmentName : `Reports to${departmentName ? ` · ${departmentName}` : ''}`,
+  })
+  /** Reports to for every role being saved, at each of its properties (one per role × property). */
+  const reportsToPayload = (
+    roles: Array<{ roleCode: string; departmentId: string | null; locIds: string[] }> | undefined,
+  ) => {
+    const out = new Map<string, { locId: string; departmentId: string | null; managerId: string | null }>()
+    for (const r of roles || []) {
+      const isAdmin = r.roleCode === 'ADMIN'
+      const key = isAdmin ? 'ADMIN' : r.departmentId
+      if (!key) continue
+      for (const locId of r.locIds) {
+        out.set(`${key}|${locId}`, {
+          locId,
+          departmentId: isAdmin ? null : r.departmentId,
+          managerId: reporting[key]?.[locId] ?? null,
+        })
+      }
+    }
+    return [...out.values()]
+  }
   /** Employee whose per-role properties are open in "Manage Locations". */
   const [manageLocationsUser, setManageLocationsUser] = useState<UserItem | null>(null)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
@@ -460,7 +480,6 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
   const [selectedJobCategoryFilter, setSelectedJobCategoryFilter] = useState('ALL')
   const [selectedRoleFilter, setSelectedRoleFilter] = useState('ALL')
   const [selectedStatusFilter, setSelectedStatusFilter] = useState('ALL')
-  const [selectedReportingFilter, setSelectedReportingFilter] = useState('ALL')
   const [selectedDesignationFilter, setSelectedDesignationFilter] = useState('ALL')
   const [selectedLocationFilter, setSelectedLocationFilter] = useState('ALL')
   const [dateOfBirthInputKey, setDateOfBirthInputKey] = useState(0)
@@ -555,7 +574,11 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
     ? medDepartment
       ? [medDepartment]
       : []
-    : departments.filter((d) => (d.code || '').toUpperCase() !== 'MED' && d.name.toLowerCase() !== 'medical')
+    : // Operational Staff: no Medical, and no department without a workflow (those are for Admins only).
+      departments.filter(
+        (d) =>
+          (d.code || '').toUpperCase() !== 'MED' && d.name.toLowerCase() !== 'medical' && !isAdminOnlyDepartment(d),
+      )
 
   let availableJobCategories = selectedDepartment?.jobCategories || []
   if (isDoctorRole && medDepartment) {
@@ -757,15 +780,21 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
       userLoc?.job_category_id ||
       (userLoc?.jobCategory as { id?: string } | undefined)?.id ||
       '') as string
-    // Reports to is per property; keep each one as it is when the profile is saved.
-    const reporting: Record<string, string | null> = {}
+    // Reports to is per role (department) at each property: each row's own.
+    const loadedReporting: Record<string, Record<string, string | null>> = {}
     for (const ul of (u.userLocations || []) as Array<Record<string, unknown>>) {
       const locId = (ul.locId || ul.loc_id || ul.locationId) as string | undefined
-      if (!locId) continue
-      reporting[locId] = ((ul.managerId || ul.manager_id || (ul.manager as { id?: string } | undefined)?.id) ??
-        null) as string | null
+      const roleCode = String((ul.role as { code?: string } | undefined)?.code || '').toUpperCase()
+      if (!locId || roleCode === 'SUPER_ADMIN') continue
+      const key = roleCode === 'ADMIN' ? 'ADMIN' : ((ul.departmentId || ul.department_id) as string | undefined)
+      if (!key) continue
+      loadedReporting[key] = {
+        ...(loadedReporting[key] || {}),
+        [locId]: ((ul.managerId || ul.manager_id || (ul.manager as { id?: string } | undefined)?.id) ?? null) as
+          string | null,
+      }
     }
-    setExistingReporting(reporting)
+    setReporting(loadedReporting)
     const firstMgr = (u.userLocations
       ?.map(
         (ul: Record<string, unknown>) =>
@@ -903,7 +932,7 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
     if (departments.length > 0) setValue('selectedDepartmentId', departments[0].id)
     setValue('selectedJobCategoryId', '')
     setValue('selectedManagerId', '')
-    setExistingReporting({})
+    setReporting({})
     setPrimaryHeldDesignation(null)
     setExtraRoles([])
     setExtraRoleErrors({})
@@ -1141,7 +1170,6 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
       setAmenityError(null)
       ;(amenityRolePayload as RolePayload & { amenityIds?: string[] }).amenityIds = ids
     }
-    const allLocIds = Array.from(new Set((rolesPayload || []).flatMap((r) => r.locIds)))
 
     try {
       const payload = {
@@ -1164,11 +1192,8 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
         // Super admins are sent as a single role; the server gives them every property.
         roleCode: isSuperAdminSubmission ? values.selectedRoleCode : undefined,
         roles: rolesPayload,
-        // Reports to, per property: as it was, or as chosen above for an Admin's properties
-        // (new properties start as "Not reporting").
-        propertyManagers: isSuperAdminSubmission
-          ? undefined
-          : Object.fromEntries(allLocIds.map((id) => [id, existingReporting[id] ?? null])),
+        // Reports to, per role (department) at each property it covers, as chosen in each role's card.
+        reportsTo: isSuperAdminSubmission ? undefined : reportsToPayload(rolesPayload),
         consultantFee: isVisitingSubmission ? parsedConsultantFee : null,
         // Doctors carry their specializations in the same request.
         ...(isDoctorSubmission
@@ -1872,14 +1897,59 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
                         : undefined
                     }
                     error={propertySelectionError || undefined}
+                    reportsTo={
+                      isPropertyAdminRole
+                        ? reportsToConfig('ADMIN', 'admin', 'Reports to (Admin role)')
+                        : selectedDepartmentId
+                          ? reportsToConfig(selectedDepartmentId, 'staff', selectedDepartment?.name)
+                          : undefined
+                    }
                   />
                   <p className="mt-1.5 text-[11px] text-gray-500">
                     Shifts of the same person can&apos;t overlap, at any property or in any role.
                   </p>
                 </div>
               )}
+              {/* Elsewhere Reports to is chosen beside each property picked above. */}
+              {isLocationScoped && !isSuperAdminRole && !isPropertyAdminRole && selectedDepartmentId && (
+                <AdminReportsToSection
+                  mode="staff"
+                  heading={`Reports to${selectedDepartment?.name ? ` · ${selectedDepartment.name}` : ''}`}
+                  propertyIds={selectedLocationId ? [selectedLocationId] : []}
+                  properties={availableProperties}
+                  userId={editingUserId || paramId || null}
+                  value={reporting[selectedDepartmentId] || {}}
+                  onChange={(next) => setRoleReporting(selectedDepartmentId, next)}
+                />
+              )}
               {canHaveExtraRoles && (
                 <AdditionalRolesSection
+                  reportsToFor={(draft) => {
+                    if (draft.roleCode === 'ADMIN') return reportsToConfig('ADMIN', 'admin', 'Reports to (Admin role)')
+                    if (!draft.departmentId) return undefined
+                    return reportsToConfig(
+                      draft.departmentId,
+                      'staff',
+                      departments.find((d) => d.id === draft.departmentId)?.name,
+                    )
+                  }}
+                  renderReportsTo={(draft) => {
+                    if (draft.roleCode === 'ADMIN' || !draft.departmentId) return null
+                    const dept = departments.find((d) => d.id === draft.departmentId)
+                    const locIds = isLocationScoped && selectedLocationId ? [selectedLocationId] : draft.locIds
+                    return (
+                      <AdminReportsToSection
+                        mode="staff"
+                        compact
+                        heading={`Reports to${dept?.name ? ` · ${dept.name}` : ''}`}
+                        propertyIds={locIds}
+                        properties={availableProperties}
+                        userId={editingUserId || paramId || null}
+                        value={reporting[draft.departmentId] || {}}
+                        onChange={(next) => setRoleReporting(draft.departmentId, next)}
+                      />
+                    )
+                  }}
                   drafts={extraRoles}
                   onChange={(next) => {
                     setExtraRoles(next)
@@ -1902,13 +1972,14 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
                   }
                 />
               )}
-              {adminPropertyIds.length > 0 && (
+              {isLocationScoped && adminPropertyIds.length > 0 && (
                 <AdminReportsToSection
                   propertyIds={adminPropertyIds}
+                  heading="Reports to (Admin role)"
                   properties={availableProperties}
                   userId={editingUserId || paramId || null}
-                  value={existingReporting}
-                  onChange={setExistingReporting}
+                  value={reporting.ADMIN || {}}
+                  onChange={(next) => setRoleReporting('ADMIN', next)}
                 />
               )}
               {amenitiesRole && (
@@ -2094,11 +2165,6 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
     if (selectedStatusFilter === 'INACTIVE' && u.isActive && u.status === 'ACTIVE') return false
 
     if (selectedDesignationFilter === 'MISSING' && !(u.roles || []).some(needsDesignation)) return false
-    if (selectedReportingFilter !== 'ALL') {
-      if (isSuperAdminUser(u)) return false
-      const reports = reportsToNames(u).length > 0
-      if (selectedReportingFilter === 'REPORTING' ? !reports : reports) return false
-    }
 
     if (debouncedSearch.trim()) {
       const term = debouncedSearch.trim().toLowerCase()
@@ -2208,6 +2274,11 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
       cell: ({ row }) => <RoleDepartmentList user={row.original} />,
     },
     {
+      id: 'designation',
+      header: 'Designation',
+      cell: ({ row }) => <DesignationList user={row.original} />,
+    },
+    {
       id: 'properties',
       header: 'Properties',
       cell: ({ row }) => {
@@ -2278,25 +2349,6 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
             ) : (
               <span className="text-gray-400 text-[10px]">All / Unassigned</span>
             )}
-          </div>
-        )
-      },
-    },
-    {
-      id: 'reportsTo',
-      header: 'Reports To',
-      cell: ({ row }) => {
-        const u = row.original
-        if (isSuperAdminUser(u)) return <span className="text-[10px] text-gray-400">—</span>
-        const names = reportsToNames(u)
-        if (names.length === 0) return <span className="text-xs italic text-gray-400">Not reporting</span>
-        return (
-          <div className="flex flex-col gap-0.5">
-            {names.map((n) => (
-              <span key={n} className="text-xs font-semibold text-gray-800 whitespace-nowrap">
-                {n}
-              </span>
-            ))}
           </div>
         )
       },
@@ -2520,17 +2572,6 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
                 <SelectItem value="ALL">All statuses</SelectItem>
                 <SelectItem value="ACTIVE">Active</SelectItem>
                 <SelectItem value="INACTIVE">Inactive</SelectItem>
-              </SelectContent>
-            </Select>
-
-            <Select value={selectedReportingFilter} onValueChange={(val) => setSelectedReportingFilter(val)}>
-              <SelectTrigger className="h-9 rounded-xl border border-gray-200 bg-white px-3 py-1 text-xs text-gray-700 dark:border-gray-800 dark:bg-slate-900 dark:text-gray-200 shadow-2xs w-auto min-w-[120px]">
-                <SelectValue placeholder="Reports to: any" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="ALL">Reports to: any</SelectItem>
-                <SelectItem value="NOT_REPORTING">Not reporting</SelectItem>
-                <SelectItem value="REPORTING">Reporting to someone</SelectItem>
               </SelectContent>
             </Select>
 

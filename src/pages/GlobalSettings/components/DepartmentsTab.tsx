@@ -86,7 +86,12 @@ export function DepartmentsTab() {
       {
         accessorKey: 'flowName',
         header: 'Workflow',
-        cell: ({ row }) => <span className="text-sm text-gray-700">{row.original.flowName || '—'}</span>,
+        cell: ({ row }) =>
+          row.original.flowName ? (
+            <span className="text-sm text-gray-700">{row.original.flowName}</span>
+          ) : (
+            <span className="text-sm text-gray-500 italic">None (Admins only)</span>
+          ),
       },
       {
         id: 'designations',
@@ -230,7 +235,7 @@ export function DepartmentsTab() {
         </Button>
       </div>
 
-      <DataTable columns={columns} data={rows} isLoading={isLoading} pageSize={20} />
+      <DataTable columns={columns} data={rows} isLoading={isLoading} pageSize={10} />
 
       <DepartmentDialog open={dialogOpen} onOpenChange={setDialogOpen} department={editing} />
     </div>

@@ -65,6 +65,12 @@ export const newExtraRoleDraft = (
 export const isMedical = (d: DepartmentItem) =>
   (d.code || '').toUpperCase() === 'MED' || d.name.toLowerCase() === 'medical'
 
+/**
+ * A department created without a workflow: only Admins can hold its designations, so it is never
+ * offered for Operational Staff roles.
+ */
+export const isAdminOnlyDepartment = (d: Pick<DepartmentItem, 'isCustom' | 'flowCode'>) => !!d.isCustom && !d.flowCode
+
 /** Names of the workflows (flows) a department works in. */
 export const FLOW_NAMES: Record<string, string> = {
   FNB: 'Food & Beverage',

@@ -9,12 +9,14 @@ import {
   type ExtraRoleDraft,
   departmentBlockReason,
   extraRoleChoicesFor,
+  isAdminOnlyDepartment,
   isMedical,
   newExtraRoleDraft,
 } from './additionalRoles'
 import { renderDepartmentOptions } from './DepartmentSelectOptions'
 import { AdminDepartmentDesignationFields, DesignationSelect } from './DesignationFields'
 import { RolePropertyPicker } from './RolePropertyPicker'
+import type { ReportsToConfig } from './AdminReportsToSection'
 
 /**
  * An employee's extra roles, on top of the role chosen above. Operational Staff can hold several
@@ -42,6 +44,10 @@ interface AdditionalRolesSectionProps {
   doctorDetails?: ReactNode
   /** Departments of the person's roles not shown here (held at other properties). */
   otherDepartmentIds?: string[]
+  /** A staff or medical role's Reports to pickers (per property), shown in its card when properties aren't picked here. */
+  renderReportsTo?: (draft: ExtraRoleDraft) => ReactNode
+  /** A role's Reports to, chosen beside each of its properties. */
+  reportsToFor?: (draft: ExtraRoleDraft) => ReportsToConfig | undefined
 }
 
 const isInhouse = (jc: { code?: string | null; name: string }) =>
@@ -65,8 +71,12 @@ export function AdditionalRolesSection({
   onApplyToAllRoles,
   doctorDetails,
   otherDepartmentIds = [],
+  renderReportsTo,
+  reportsToFor,
 }: AdditionalRolesSectionProps) {
-  const operationalDepartments = departments.filter((d) => !isMedical(d) && d.isActive !== false)
+  const operationalDepartments = departments.filter(
+    (d) => !isMedical(d) && !isAdminOnlyDepartment(d) && d.isActive !== false,
+  )
 
   const update = (key: string, patch: Partial<ExtraRoleDraft>) =>
     onChange(drafts.map((d) => (d.key === key ? { ...d, ...patch } : d)))
@@ -197,8 +207,10 @@ export function AdditionalRolesSection({
                     selected={draft.locIds}
                     onChange={(locIds) => update(draft.key, { locIds })}
                     onApplyToAllRoles={onApplyToAllRoles ? () => onApplyToAllRoles(draft.locIds) : undefined}
+                    reportsTo={reportsToFor?.(draft)}
                   />
                 )}
+                {!showProperties && renderReportsTo?.(draft)}
                 {error && <p className="text-xs font-semibold text-red-500">{error}</p>}
               </div>
             )
@@ -244,6 +256,7 @@ export function AdditionalRolesSection({
                     properties={properties}
                     selected={draft.locIds}
                     onChange={(locIds) => update(draft.key, { locIds })}
+                    reportsTo={reportsToFor?.(draft)}
                   />
                 ) : (
                   <p className="text-xs text-gray-500">Admin at this property.</p>
@@ -347,8 +360,11 @@ export function AdditionalRolesSection({
                   selected={draft.locIds}
                   onChange={(locIds) => update(draft.key, { locIds })}
                   onApplyToAllRoles={onApplyToAllRoles ? () => onApplyToAllRoles(draft.locIds) : undefined}
+                  reportsTo={reportsToFor?.(draft)}
                 />
               )}
+
+              {!showProperties && renderReportsTo?.(draft)}
 
               {error && <p className="text-xs font-semibold text-red-500">{error}</p>}
             </div>

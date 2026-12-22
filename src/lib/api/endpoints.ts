@@ -40,6 +40,8 @@ export const API_ENDPOINTS = {
     delete: (id: string) => `${BASE_URL}/property/${id}`,
     /** Active admins employees can report to. */
     admins: (id: string) => `${BASE_URL}/property/${id}/admins`,
+    /** Who reports to whom at the property. */
+    reportingTree: (id: string) => `${BASE_URL}/property/${id}/reporting-tree`,
   },
 
   resident: {
