@@ -42,6 +42,7 @@ const MedicalPage = lazy(() => import('@/pages/Medical'))
 const AppointmentBookingsPage = lazy(() => import('@/pages/Medical/components/appointments/AppointmentBookings'))
 const AmenitiesPage = lazy(() => import('@/pages/Amenities'))
 const PettyCashPage = lazy(() => import('@/pages/Expenses/PettyCash'))
+const TaskChecklistPage = lazy(() => import('@/pages/TaskChecklist'))
 const AmenityPage = lazy(() => import('@/pages/Amenities/AmenityPage'))
 /** Old one-amenity history link → the amenity page's history tab. */
 const AmenityHistoryRedirect = () => {
@@ -566,6 +567,14 @@ export default function RootRouter() {
           element={
             <ProtectedRoute resourceKey="GNS" action="view">
               <GateManagementPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="admin/task-checklist"
+          element={
+            <ProtectedRoute resourceKey="TASK_CHECKLIST" action="view">
+              <TaskChecklistPage />
             </ProtectedRoute>
           }
         />

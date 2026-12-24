@@ -510,6 +510,29 @@ export const API_ENDPOINTS = {
     category: `${BASE_URL}/location/:locationId/petty-cash/categories/:categoryId`,
   },
 
+  // Task Checklist: recurring checklists assigned to departments, admins, teams and staff
+  taskChecklist: {
+    checklists: `${BASE_URL}/location/:locationId/task-checklists/checklists`,
+    checklist: `${BASE_URL}/location/:locationId/task-checklists/checklists/:id`,
+    checklistStatus: `${BASE_URL}/location/:locationId/task-checklists/checklists/:id/status`,
+    checklistAssignments: `${BASE_URL}/location/:locationId/task-checklists/checklists/:id/assignments`,
+    assignment: `${BASE_URL}/location/:locationId/task-checklists/assignments/:assignmentId`,
+    occurrences: `${BASE_URL}/location/:locationId/task-checklists/occurrences`,
+    occurrence: `${BASE_URL}/location/:locationId/task-checklists/occurrences/:id`,
+    start: `${BASE_URL}/location/:locationId/task-checklists/occurrences/:id/start`,
+    progress: `${BASE_URL}/location/:locationId/task-checklists/occurrences/:id/progress`,
+    complete: `${BASE_URL}/location/:locationId/task-checklists/occurrences/:id/complete`,
+    reopen: `${BASE_URL}/location/:locationId/task-checklists/occurrences/:id/reopen`,
+    handoff: `${BASE_URL}/location/:locationId/task-checklists/occurrences/:id/handoff`,
+    handoffCandidates: `${BASE_URL}/location/:locationId/task-checklists/occurrences/:id/handoff-candidates`,
+    superAdminDashboard: `${BASE_URL}/location/:locationId/task-checklists/dashboard/super-admin`,
+    departmentDashboard: `${BASE_URL}/location/:locationId/task-checklists/dashboard/department`,
+    scope: `${BASE_URL}/location/:locationId/task-checklists/scope`,
+    superAdminAllocation: `${BASE_URL}/location/:locationId/task-checklists/dashboard/super-admin/allocation`,
+    departmentAllocation: `${BASE_URL}/location/:locationId/task-checklists/dashboard/department/allocation`,
+    dashboardExport: `${BASE_URL}/location/:locationId/task-checklists/dashboard/export/xlsx`,
+  },
+
   // Department Budget & Expense → Vendor Payments & Expenses
   vendorPayments: {
     list: `${BASE_URL}/location/:locationId/vendor-payments`,

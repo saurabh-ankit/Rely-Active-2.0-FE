@@ -3,6 +3,7 @@ import {
   Boxes,
   CalendarClock,
   CalendarRange,
+  ClipboardCheck,
   Dumbbell,
   FileSpreadsheet,
   IdCard,
@@ -94,6 +95,13 @@ export const NAV_ITEMS: NavItem[] = [
     resourceKey: 'EXPENSES',
     keywords: ['petty cash', 'budget', 'expense', 'vendor payments'],
   },
+  {
+    icon: ClipboardCheck,
+    label: 'Task Checklist',
+    href: '/admin/task-checklist',
+    resourceKey: 'TASK_CHECKLIST',
+    keywords: ['checklist', 'tasks', 'compliance', 'housekeeping', 'overdue'],
+  },
   { icon: PartyPopper, label: 'Events', href: '/admin/events', resourceKey: 'EVENTS', keywords: ['venues'] },
   {
     icon: Dumbbell,
@@ -124,6 +132,8 @@ export function useNavItems(): NavItem[] {
       if (managerType) return false
       return isSuperAdmin || hasResourcePermission('ACTIVITY_CALENDAR', 'view')
     }
+    // Every department admin gets the checklists assigned to them, next to their own module.
+    if (managerType && item.href === '/admin/task-checklist') return hasResourcePermission('TASK_CHECKLIST', 'view')
     // Department managers see only their department's module (not Amenities).
     if (managerType) {
       switch (managerType) {

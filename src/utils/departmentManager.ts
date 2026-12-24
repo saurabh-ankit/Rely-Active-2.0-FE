@@ -128,6 +128,9 @@ export const isDepartmentManagerAllowedRoute = (user: UserAuthData | null | unde
     return true
   }
 
+  // Task checklists are assigned to every department's admins
+  if (pathname.startsWith('/admin/task-checklist')) return true
+
   switch (managerType) {
     case 'RNM':
     case 'CON':
