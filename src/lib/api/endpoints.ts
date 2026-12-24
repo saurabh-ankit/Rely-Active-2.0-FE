@@ -192,6 +192,9 @@ export const API_ENDPOINTS = {
     getDepartmentFlows: `${BASE_URL}/departments/flows`,
     getManagedDepartments: `${BASE_URL}/departments/manage`,
     updateDepartment: (id: string) => `${BASE_URL}/departments/${id}`,
+    // Manage Budget (Super Admin)
+    departmentBudgets: `${BASE_URL}/departments/budgets`,
+    departmentBudget: (id: string) => `${BASE_URL}/departments/${id}/budget`,
     deactivateDepartment: (id: string) => `${BASE_URL}/departments/${id}`,
     createDesignation: (departmentId: string) => `${BASE_URL}/departments/${departmentId}/designations`,
     updateDesignation: (id: string) => `${BASE_URL}/departments/designations/${id}`,
@@ -508,6 +511,15 @@ export const API_ENDPOINTS = {
     entry: `${BASE_URL}/location/:locationId/petty-cash/:id`,
     categories: `${BASE_URL}/location/:locationId/petty-cash/categories`,
     category: `${BASE_URL}/location/:locationId/petty-cash/categories/:categoryId`,
+  },
+
+  // Department Budget & Expense → Expense approvals
+  expenseApprovals: {
+    list: `${BASE_URL}/location/:locationId/expense-approvals`,
+    budgets: `${BASE_URL}/location/:locationId/expense-approvals/budgets`,
+    request: `${BASE_URL}/location/:locationId/expense-approvals/:id`,
+    approve: `${BASE_URL}/location/:locationId/expense-approvals/:id/approve`,
+    reject: `${BASE_URL}/location/:locationId/expense-approvals/:id/reject`,
   },
 
   // Department Budget & Expense → Vendor Payments & Expenses

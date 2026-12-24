@@ -26,6 +26,7 @@ import { useSavedFlash } from '@/hooks/useSavedFlash'
 import { useCreatePettyCashEntry, usePettyCashCategories, useUpdatePettyCashEntry } from '@/hooks/react-query/pettyCash'
 import { useVendorPaymentOptions } from '@/hooks/react-query/vendorPayment'
 import { cn } from '@/lib/utils'
+import BudgetHint from './approvals/BudgetHint'
 import CategorySelectOptions from './CategorySelectOptions'
 import { groupCategoriesByDepartment, selectedCategoryLabel } from '../categoryGroups'
 import type { PettyCashEntry, PettyCashEntryInput, PettyCashPaymentMode } from '@/lib/types/pettyCash'
@@ -152,6 +153,7 @@ const PettyCashEntryModal = ({ open, onOpenChange, entry }: PettyCashEntryModalP
     amountText,
     residentId,
     priceText,
+    categoryId,
   ] = useWatch({
     control,
     name: [
@@ -164,6 +166,7 @@ const PettyCashEntryModal = ({ open, onOpenChange, entry }: PettyCashEntryModalP
       'amount',
       'residentId',
       'priceToResident',
+      'categoryId',
     ],
   })
   const { data: optionsData } = useVendorPaymentOptions(type === 'DEDUCT')
@@ -171,6 +174,8 @@ const PettyCashEntryModal = ({ open, onOpenChange, entry }: PettyCashEntryModalP
   // A spend that is already on the resident's invoice keeps its resident and price.
   const billed = !!entry?.invoiced
   const amount = Number(amountText) || 0
+  // The department the money comes from, to warn when this spend would need approval.
+  const spendCategory = categories.find((c) => c.id === categoryId)
 
   const percentageTotal = splitCategoryIds.reduce((sum, id) => sum + (Number(percentages[id]) || 0), 0)
   const percentagesError = (errors.percentages as { message?: string } | undefined)?.message
@@ -302,6 +307,13 @@ const PettyCashEntryModal = ({ open, onOpenChange, entry }: PettyCashEntryModalP
               </Label>
               <Input id="pc-amount" type="number" inputMode="decimal" min="0" step="0.01" {...register('amount')} />
               {errors.amount && <p className="text-xs text-red-500">{errors.amount.message}</p>}
+              {!isEdit && type === 'DEDUCT' && !splitEnabled && (
+                <BudgetHint
+                  departmentId={spendCategory?.departmentId}
+                  departmentName={spendCategory?.department?.name}
+                  amount={amount}
+                />
+              )}
             </div>
           </div>
 

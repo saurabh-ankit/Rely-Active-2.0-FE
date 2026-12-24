@@ -16,6 +16,11 @@ import {
   voidAssetServicePaymentAPI,
   voidPoPaymentAPI,
 } from '@/lib/services/vendorPaymentService'
+import {
+  isApprovalRequired,
+  toastApprovalRequested,
+  useInvalidateExpenseData,
+} from '@/hooks/react-query/expenseApproval'
 import { useLocationStore } from '@/lib/stores/locationStore'
 import type {
   AssetServicePaymentInput,
@@ -83,9 +88,16 @@ export const useRefreshPayablePurchaseOrders = () => {
 export const useCreateVendorPayment = () => {
   const locationId = useLocationId()
   const invalidate = useInvalidateRegister()
+  const invalidateExpenses = useInvalidateExpenseData()
   return useMutation({
     mutationFn: (input: VendorPaymentInput) => createVendorPaymentAPI(locationId!, input),
-    onSuccess: () => {
+    onSuccess: (data) => {
+      // Over a department's limit or available budget: held for approval, nothing is recorded yet.
+      if (isApprovalRequired(data)) {
+        invalidateExpenses()
+        toastApprovalRequested(data.message)
+        return
+      }
       invalidate()
       toast.success('Vendor expense recorded')
     },
@@ -163,9 +175,16 @@ export const usePurchaseOrderPayments = (poId: string | null | undefined) => {
 export const useRecordPoPayment = () => {
   const locationId = useLocationId()
   const invalidate = useInvalidateRegister()
+  const invalidateExpenses = useInvalidateExpenseData()
   return useMutation({
     mutationFn: (input: PoPaymentInput) => recordPoPaymentAPI(locationId!, input),
-    onSuccess: () => {
+    onSuccess: (data) => {
+      // Over a department's limit or available budget: held for approval, nothing is recorded yet.
+      if (isApprovalRequired(data)) {
+        invalidateExpenses()
+        toastApprovalRequested(data.message)
+        return
+      }
       invalidate()
       toast.success('Purchase order payment recorded')
     },
@@ -210,9 +229,16 @@ export const useAssetServicePayments = (serviceLogId: string | null | undefined)
 export const useRecordAssetServicePayment = () => {
   const locationId = useLocationId()
   const invalidate = useInvalidateRegister()
+  const invalidateExpenses = useInvalidateExpenseData()
   return useMutation({
     mutationFn: (input: AssetServicePaymentInput) => recordAssetServicePaymentAPI(locationId!, input),
-    onSuccess: () => {
+    onSuccess: (data) => {
+      // Over a department's limit or available budget: held for approval, nothing is recorded yet.
+      if (isApprovalRequired(data)) {
+        invalidateExpenses()
+        toastApprovalRequested(data.message)
+        return
+      }
       invalidate()
       toast.success('Asset service payment recorded')
     },

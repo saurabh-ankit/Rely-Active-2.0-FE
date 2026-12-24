@@ -14,6 +14,11 @@ import {
   updatePettyCashCategoryAPI,
   updatePettyCashEntryAPI,
 } from '@/lib/services/pettyCashService'
+import {
+  isApprovalRequired,
+  toastApprovalRequested,
+  useInvalidateExpenseData,
+} from '@/hooks/react-query/expenseApproval'
 import { useLocationStore } from '@/lib/stores/locationStore'
 import type {
   PettyCashAnalyticsParams,
@@ -119,9 +124,16 @@ const useInvalidateLedger = () => {
 export const useCreatePettyCashEntry = () => {
   const locationId = useLocationId()
   const invalidate = useInvalidateLedger()
+  const invalidateExpenses = useInvalidateExpenseData()
   return useMutation({
     mutationFn: (input: PettyCashEntryInput) => createPettyCashEntryAPI(locationId!, input),
     onSuccess: (data) => {
+      // Over a department's limit or available budget: held for approval, nothing is recorded yet.
+      if (isApprovalRequired(data)) {
+        invalidateExpenses()
+        toastApprovalRequested(data.message)
+        return
+      }
       invalidate()
       toast.success(data.message || 'Petty cash entry created successfully')
     },
