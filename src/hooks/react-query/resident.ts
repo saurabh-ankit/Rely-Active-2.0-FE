@@ -34,6 +34,8 @@ import type {
 } from '@/lib/types'
 import type { AssignCareTeamPayload } from '@/lib/services/residentService'
 import { getVitalSettingsAPI, type VitalSetting } from '@/lib/services/vitalSettingService'
+import { getResidentHandoffNotesAPI } from '@/lib/services/handoffNoteService'
+import type { HandoffNotesParams, HandoffNotesResponse } from '@/lib/types/handoffNote'
 import { getLabTestSettingsAPI, type LabTestSetting } from '@/lib/services/labTestSettingService'
 
 export const RESIDENT_KEYS = {
@@ -455,6 +457,16 @@ export const useResidentTimelineQuery = (residentId?: string, params: ResidentTi
     queryKey: RESIDENT_KEYS.timeline(residentId, params),
     queryFn: () => residentService.getResidentTimeline(residentId!, params),
     enabled: enabled && !!residentId,
+    placeholderData: keepPreviousData,
+  })
+}
+
+/** Nurses' handoff notes about one person (resident or family member subject id), newest first. */
+export const useResidentHandoffNotesQuery = (subjectId?: string, params: HandoffNotesParams = {}, enabled = true) => {
+  return useQuery<HandoffNotesResponse>({
+    queryKey: ['resident-handoff-notes', subjectId, params],
+    queryFn: () => getResidentHandoffNotesAPI(subjectId!, params),
+    enabled: enabled && !!subjectId,
     placeholderData: keepPreviousData,
   })
 }
