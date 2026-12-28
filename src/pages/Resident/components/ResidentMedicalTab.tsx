@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import {
   Activity,
+  ClipboardList,
   AlertTriangle,
   Droplets,
   FileText,
@@ -38,6 +39,7 @@ import { LabReportsTab } from './medical/LabReportsTab'
 import { AllergiesTab } from './medical/AllergiesTab'
 import { FluidBalanceTab } from './medical/FluidBalanceTab'
 import { IncidentsTab } from './medical/IncidentsTab'
+import { HandoffNotesTab } from './medical/HandoffNotesTab'
 import { TimelineTab } from './medical/TimelineTab'
 import { HospitalizationTab } from './medical/HospitalizationTab'
 import { DoctorSuggestionsTab } from './medical/DoctorSuggestionsTab'
@@ -71,6 +73,7 @@ export type MedicalSubTab =
   | 'allergies'
   | 'fluid-balance'
   | 'incidents'
+  | 'handoff-notes'
   | 'hospitalization'
   | 'timeline'
   | 'doctor-suggestions'
@@ -87,6 +90,7 @@ const VALID_SUBTABS: MedicalSubTab[] = [
   'allergies',
   'fluid-balance',
   'incidents',
+  'handoff-notes',
   'hospitalization',
   'timeline',
   'doctor-suggestions',
@@ -260,6 +264,11 @@ export const ResidentMedicalTab: React.FC<ResidentMedicalTabProps> = ({
             count: incidentsCount,
             badgeVariant: 'danger' as const,
           },
+          {
+            value: 'handoff-notes' as const,
+            label: 'Nurse Handoff Notes',
+            icon: ClipboardList,
+          },
           ...(showHospitalization
             ? [
                 {
@@ -416,6 +425,8 @@ export const ResidentMedicalTab: React.FC<ResidentMedicalTabProps> = ({
             />
           </>
         )
+      case 'handoff-notes':
+        return <HandoffNotesTab subjectId={subjectId} />
       case 'hospitalization':
         return <HospitalizationTab residentId={subjectId} />
       case 'timeline':

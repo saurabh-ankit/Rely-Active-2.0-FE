@@ -94,6 +94,8 @@ export const API_ENDPOINTS = {
     pettyCashEntry: (residentId: string, id: string) => `${BASE_URL}/residents/${residentId}/petty-cash/${id}`,
     assets: (residentId: string) => clinicalResidentUrl(BASE_URL, residentId, `/assets`),
     timeline: (residentId: string) => clinicalResidentUrl(BASE_URL, residentId, `/timeline`),
+    /** Nurses' handoff notes (read only); `?date=` = written that day. */
+    handoffNotes: (residentId: string) => clinicalResidentUrl(BASE_URL, residentId, `/handoff-notes`),
     hospitalizationRequests: (residentId: string) =>
       clinicalResidentUrl(BASE_URL, residentId, `/hospitalization/requests`),
     hospitalizationActive: (residentId: string) =>
