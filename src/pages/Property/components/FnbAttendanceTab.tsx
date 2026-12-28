@@ -31,12 +31,11 @@ import type {
   FnbGuestAttendance,
 } from '@/lib/types/fnb'
 
-const DEFAULT_MEAL_SLOTS = [
+const DEFAULT_MEAL_SLOTS: MealSlotOption[] = [
   { key: 'breakfast', label: 'Breakfast', time: '07:30 - 09:30' },
   { key: 'lunch', label: 'Lunch', time: '12:30 - 14:30' },
   { key: 'evening_snacks', label: 'Evening Snacks', time: '16:30 - 17:30' },
   { key: 'dinner', label: 'Dinner', time: '19:30 - 21:30' },
-  { key: 'midnight_snacks', label: 'Midnight Snacks', time: '23:30 - 00:00' },
 ]
 
 const ALL_SLOTS = 'all'
@@ -46,6 +45,8 @@ type StatusFilter = 'all' | SlotStatus | 'extra'
 
 interface MealSlotOption {
   key: string
+  id?: string
+  globalMealSlotId?: string
   label: string
   time?: string | undefined
 }
@@ -379,11 +380,14 @@ export const FnbAttendanceTab: React.FC<FnbAttendanceTabProps> = ({ locId }) => 
       const now = new Date()
       const currentMinutes = now.getHours() * 60 + now.getMinutes()
 
+      const rawLower = slotKey.toLowerCase().trim()
       const normKey = slotKey.toLowerCase().replace(/\s+/g, '_')
-      const matchedSlot = mealSlots.find((s) => {
-        const sKey = (s.slotKey || s.name || '').toLowerCase().replace(/\s+/g, '_')
-        return sKey === normKey || normKey.includes(sKey) || sKey.includes(normKey)
-      })
+      const matchedSlot =
+        mealSlots.find((s) => s.id.toLowerCase() === rawLower) ||
+        mealSlots.find((s) => {
+          const sKey = (s.slotKey || s.name || '').toLowerCase().replace(/\s+/g, '_')
+          return sKey === normKey || normKey.includes(sKey) || sKey.includes(normKey)
+        })
 
       let endTimeStr = matchedSlot?.endTime
       let startTimeStr = matchedSlot?.startTime
@@ -417,7 +421,7 @@ export const FnbAttendanceTab: React.FC<FnbAttendanceTabProps> = ({ locId }) => 
   )
 
   // Helper to check if a meal slot is covered in member's active package
-  const isSlotCoveredInPackage = useCallback((member: FnbFoodAttendanceMember, slotKey: string): boolean => {
+  const isSlotCoveredInPackage = useCallback((member: FnbFoodAttendanceMember, slot: MealSlotOption): boolean => {
     const activePkgName = member.packageName || member.package?.packageName
     if (!member.hasActivePackage && !activePkgName) return false
 
@@ -426,15 +430,19 @@ export const FnbAttendanceTab: React.FC<FnbAttendanceTabProps> = ({ locId }) => 
       return Boolean(member.hasActivePackage)
     }
 
-    const normTarget = slotKey.toLowerCase().replace(/\s+/g, '_')
+    const slotIdLower = slot.id?.toLowerCase()
+    const globalIdLower = slot.globalMealSlotId?.toLowerCase()
+    const normTarget = normaliseSlotKey(slot.label || slot.key)
     const cleanTarget = normTarget.replace(/[^a-z0-9]/g, '')
 
     return allowed.some((item) => {
       const itemStr = String(item).toLowerCase().trim()
+      if (slotIdLower && itemStr === slotIdLower) return true
+      if (globalIdLower && itemStr === globalIdLower) return true
       const cleanItem = itemStr.replace(/[^a-z0-9]/g, '')
       const normItem = itemStr.replace(/\s+/g, '_')
       return (
-        itemStr === slotKey.toLowerCase() ||
+        itemStr === slot.key.toLowerCase() ||
         cleanItem === cleanTarget ||
         normItem === normTarget ||
         (cleanTarget.includes('break') && cleanItem.includes('break')) ||
@@ -454,10 +462,11 @@ export const FnbAttendanceTab: React.FC<FnbAttendanceTabProps> = ({ locId }) => 
   const isSlotAttendedForMember = useCallback(
     (
       member: FnbFoodAttendanceMember,
-      slotKey: string,
+      slot: MealSlotOption,
     ): { attended: boolean; isCrossed: boolean; time?: string; by?: string; late?: boolean } => {
-      const normTarget = slotKey.toLowerCase().replace(/\s+/g, '_')
-      const isCrossed = isSlotTimeCrossed(slotKey)
+      const slotIdLower = slot.id?.toLowerCase()
+      const normTarget = normaliseSlotKey(slot.label || slot.key)
+      const isCrossed = isSlotTimeCrossed(slot.id || slot.key)
       const list = member.attendances || []
       if (Array.isArray(list) && list.length > 0) {
         const matched = list.find((att) => {
@@ -467,7 +476,11 @@ export const FnbAttendanceTab: React.FC<FnbAttendanceTabProps> = ({ locId }) => 
           if (!isAtt) return false
 
           const attSlotId = String(att.mealSlotId || att.meal_slot_id || att.mealSlot?.id || '').toLowerCase()
-          if (attSlotId && attSlotId === slotKey.toLowerCase()) return true
+          if (slotIdLower) {
+            if (attSlotId) return attSlotId === slotIdLower
+          } else if (attSlotId && attSlotId === slot.key.toLowerCase()) {
+            return true
+          }
 
           const attKey = (att.mealSlotKey || att.meal_slot_key || att.slotKey || '').toLowerCase().replace(/\s+/g, '_')
           if (!attKey || attKey === 'slot') return false
@@ -548,7 +561,9 @@ export const FnbAttendanceTab: React.FC<FnbAttendanceTabProps> = ({ locId }) => 
   const activeMealSlotsList = useMemo<MealSlotOption[]>(() => {
     if (mealSlots.length > 0) {
       return mealSlots.map((s) => ({
-        key: normaliseSlotKey(s.slotKey || s.name),
+        key: s.id,
+        id: s.id,
+        globalMealSlotId: s.globalMealSlotId,
         label: s.name || s.slotKey || 'Meal Slot',
         time: s.startTime && s.endTime ? `${formatSlotTime(s.startTime)} - ${formatSlotTime(s.endTime)}` : undefined,
       }))
@@ -566,11 +581,11 @@ export const FnbAttendanceTab: React.FC<FnbAttendanceTabProps> = ({ locId }) => 
   const getSlotResults = useCallback(
     (member: FnbFoodAttendanceMember): SlotResult[] =>
       slotsInScope.map((slot) => {
-        const { attended, isCrossed, time, by, late } = isSlotAttendedForMember(member, slot.key)
+        const { attended, isCrossed, time, by, late } = isSlotAttendedForMember(member, slot)
         return {
           slot,
           status: attended ? 'attended' : isCrossed ? 'missed' : 'upcoming',
-          covered: isSlotCoveredInPackage(member, slot.key),
+          covered: isSlotCoveredInPackage(member, slot),
           time,
           by,
           late,
@@ -591,16 +606,38 @@ export const FnbAttendanceTab: React.FC<FnbAttendanceTabProps> = ({ locId }) => 
   const guestMatchesScope = useCallback(
     (ga: FnbGuestAttendance) => {
       if (isAllSlots) return true
+      if (ga.mealSlotId && ga.mealSlotId.toLowerCase() === selectedSlot.toLowerCase()) return true
+      const selectedOpt = activeMealSlotsList.find((s) => s.key === selectedSlot)
+      if (
+        selectedOpt?.globalMealSlotId &&
+        ga.globalMealSlotId &&
+        ga.globalMealSlotId.toLowerCase() === selectedOpt.globalMealSlotId.toLowerCase()
+      ) {
+        return true
+      }
       const key = normaliseSlotKey(ga.mealSlotKey || ga.globalMealSlot?.name || '')
-      return key === selectedSlot || getSlotDisplayLabel(key) === getSlotDisplayLabel(selectedSlot)
+      const targetKey = selectedOpt ? normaliseSlotKey(selectedOpt.label) : selectedSlot
+      return key === targetKey || getSlotDisplayLabel(key) === getSlotDisplayLabel(targetKey)
     },
-
-    [isAllSlots, selectedSlot],
+    [isAllSlots, selectedSlot, activeMealSlotsList],
   )
 
   const guestSlotLabel = (ga: FnbGuestAttendance) => {
+    if (ga.mealSlotId) {
+      const byId = activeMealSlotsList.find((s) => s.id?.toLowerCase() === ga.mealSlotId?.toLowerCase())
+      if (byId) return byId.label
+    }
+    if (ga.globalMealSlotId) {
+      const byGlobal = activeMealSlotsList.find(
+        (s) => s.globalMealSlotId?.toLowerCase() === ga.globalMealSlotId?.toLowerCase(),
+      )
+      if (byGlobal) return byGlobal.label
+    }
     const key = normaliseSlotKey(ga.mealSlotKey || ga.globalMealSlot?.name || '')
-    return activeMealSlotsList.find((s) => s.key === key)?.label ?? getSlotDisplayLabel(key || 'breakfast')
+    return (
+      activeMealSlotsList.find((s) => normaliseSlotKey(s.label) === key || s.key === key)?.label ??
+      getSlotDisplayLabel(key || 'breakfast')
+    )
   }
 
   // Counts for the selected scope, computed from the same data the list shows.
