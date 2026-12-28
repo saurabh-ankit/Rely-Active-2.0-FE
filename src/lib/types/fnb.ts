@@ -284,6 +284,7 @@ export interface FnbGuestAttendance {
   guestName?: string
   guestPhone?: string
   guestCount: number
+  mealSlotId?: string | null
   mealSlotKey?: string
   globalMealSlotId?: string
   globalMealSlot?: {
