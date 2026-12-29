@@ -42,6 +42,7 @@ import {
   VENDOR_STATUS_LABELS,
   isBalanceMode,
 } from '../../vendorConstants'
+import BudgetHint from '../approvals/BudgetHint'
 import CategorySplitPicker from '../CategorySplitPicker'
 import { LIMITS, MAX_AMOUNT, decimalOnly, digitsOnly } from './inputFilters'
 import { validateCategorySplit, type CategorySplitValue } from '../categorySplit'
@@ -236,10 +237,12 @@ const VendorExpenseModal = ({ open, onOpenChange, record }: VendorExpenseModalPr
   const drawsBalance = fromPettyCash && isBalanceMode(paymentMode)
 
   const pickDocuments = (files: FileList | null) => {
+    // Copy the files first: clearing the input (so the same file can be picked again) empties its FileList.
+    const picked = files ? Array.from(files) : []
     if (fileInputRef.current) fileInputRef.current.value = ''
-    if (!files?.length) return
+    if (!picked.length) return
     const next = [...newDocs]
-    for (const file of Array.from(files)) {
+    for (const file of picked) {
       if (!ACCEPTED_DOCUMENT_TYPES.includes(file.type)) {
         setDocError(`"${file.name}" is not a supported file (PDF, image, Word or Excel)`)
         return
@@ -690,6 +693,14 @@ const VendorExpenseModal = ({ open, onOpenChange, record }: VendorExpenseModalPr
                 </div>
               )}
             </div>
+
+            {!isEdit && !category.splitEnabled && paid > 0 && (
+              <BudgetHint
+                departmentId={categories.find((c) => c.id === category.categoryId)?.departmentId}
+                departmentName={categories.find((c) => c.id === category.categoryId)?.department?.name}
+                amount={paid}
+              />
+            )}
 
             {showPaymentFields && (
               <>

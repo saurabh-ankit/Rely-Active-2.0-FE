@@ -94,6 +94,8 @@ export const API_ENDPOINTS = {
     pettyCashEntry: (residentId: string, id: string) => `${BASE_URL}/residents/${residentId}/petty-cash/${id}`,
     assets: (residentId: string) => clinicalResidentUrl(BASE_URL, residentId, `/assets`),
     timeline: (residentId: string) => clinicalResidentUrl(BASE_URL, residentId, `/timeline`),
+    /** Nurses' handoff notes (read only); `?date=` = written that day. */
+    handoffNotes: (residentId: string) => clinicalResidentUrl(BASE_URL, residentId, `/handoff-notes`),
     hospitalizationRequests: (residentId: string) =>
       clinicalResidentUrl(BASE_URL, residentId, `/hospitalization/requests`),
     hospitalizationActive: (residentId: string) =>
@@ -192,6 +194,9 @@ export const API_ENDPOINTS = {
     getDepartmentFlows: `${BASE_URL}/departments/flows`,
     getManagedDepartments: `${BASE_URL}/departments/manage`,
     updateDepartment: (id: string) => `${BASE_URL}/departments/${id}`,
+    // Manage Budget (Super Admin)
+    departmentBudgets: `${BASE_URL}/departments/budgets`,
+    departmentBudget: (id: string) => `${BASE_URL}/departments/${id}/budget`,
     deactivateDepartment: (id: string) => `${BASE_URL}/departments/${id}`,
     createDesignation: (departmentId: string) => `${BASE_URL}/departments/${departmentId}/designations`,
     updateDesignation: (id: string) => `${BASE_URL}/departments/designations/${id}`,
@@ -534,6 +539,15 @@ export const API_ENDPOINTS = {
     superAdminAllocation: `${BASE_URL}/location/:locationId/task-checklists/dashboard/super-admin/allocation`,
     departmentAllocation: `${BASE_URL}/location/:locationId/task-checklists/dashboard/department/allocation`,
     dashboardExport: `${BASE_URL}/location/:locationId/task-checklists/dashboard/export/xlsx`,
+  },
+
+  // Department Budget & Expense → Expense approvals
+  expenseApprovals: {
+    list: `${BASE_URL}/location/:locationId/expense-approvals`,
+    budgets: `${BASE_URL}/location/:locationId/expense-approvals/budgets`,
+    request: `${BASE_URL}/location/:locationId/expense-approvals/:id`,
+    approve: `${BASE_URL}/location/:locationId/expense-approvals/:id/approve`,
+    reject: `${BASE_URL}/location/:locationId/expense-approvals/:id/reject`,
   },
 
   // Department Budget & Expense → Vendor Payments & Expenses

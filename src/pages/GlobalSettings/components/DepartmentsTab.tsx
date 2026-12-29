@@ -1,13 +1,18 @@
 import { useMemo, useState } from 'react'
 import type { ColumnDef } from '@tanstack/react-table'
-import { Edit2, Plus } from 'lucide-react'
+import { Edit2, Plus, Wallet } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { DataTable } from '@/components/ui/data-table'
 import { Input } from '@/components/ui/input'
+import { useLocationBudgetsQuery } from '@/hooks/react-query/departmentBudget'
 import { useManagedDepartmentsQuery, useUpdateDepartmentMutation } from '@/hooks/react-query/rbac'
+import { useAuth } from '@/hooks/useAuth'
+import { useLocationStore } from '@/lib/stores/locationStore'
 import type { ManagedDepartmentItem } from '@/lib/types'
 import { notifyError, notifySuccess } from '@/utils/toast'
+import { formatCurrencyINR } from '@/pages/Expenses/PettyCash/constants'
 import { DepartmentDialog } from './DepartmentDialog'
+import { ManageBudgetDialog } from './ManageBudgetDialog'
 
 const readApiError = (error: unknown, fallback: string) =>
   (error as { response?: { data?: { message?: string } } })?.response?.data?.message || fallback
@@ -24,6 +29,12 @@ export function DepartmentsTab() {
   const [searchTerm, setSearchTerm] = useState('')
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editing, setEditing] = useState<ManagedDepartmentItem | null>(null)
+  // Budgets are kept per property and managed by Super Admins; the table shows the selected property's.
+  const { isSuperAdmin } = useAuth()
+  const selectedLocationId = useLocationStore((s) => s.selectedLocationId)
+  const { data: budgets = [] } = useLocationBudgetsQuery(isSuperAdmin ? selectedLocationId : null)
+  const budgetOf = useMemo(() => new Map(budgets.map((b) => [b.departmentId, b])), [budgets])
+  const [budgetFor, setBudgetFor] = useState<ManagedDepartmentItem | null>(null)
 
   const rows = useMemo(() => {
     const term = searchTerm.trim().toLowerCase()
@@ -128,6 +139,28 @@ export function DepartmentsTab() {
           </div>
         ),
       },
+      ...(isSuperAdmin
+        ? [
+            {
+              id: 'budget',
+              header: 'Budget',
+              cell: ({ row }: { row: { original: ManagedDepartmentItem } }) => {
+                const b = budgetOf.get(row.original.id)
+                if (!b) return <span className="text-[11px] font-semibold text-gray-400">Not set</span>
+                return (
+                  <div className="text-xs" title="Available · per-expense limit, at the selected property">
+                    <p className={`font-semibold ${b.availableAmount < 0 ? 'text-rose-600' : 'text-gray-900'}`}>
+                      {formatCurrencyINR(b.availableAmount)}
+                    </p>
+                    <p className="text-gray-500">
+                      Limit {b.expenseLimit == null ? 'none' : formatCurrencyINR(b.expenseLimit)}
+                    </p>
+                  </div>
+                )
+              },
+            } satisfies ColumnDef<ManagedDepartmentItem>,
+          ]
+        : []),
       {
         accessorKey: 'staffCount',
         header: 'People',
@@ -156,9 +189,22 @@ export function DepartmentsTab() {
         header: () => <div className="text-right">Actions</div>,
         cell: ({ row }) => {
           const d = row.original
+          const manageBudget = isSuperAdmin && d.isActive && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setBudgetFor(d)}
+              className="cursor-pointer text-[#005390]"
+              aria-label={`Manage budget of ${d.name}`}
+            >
+              <Wallet className="w-3.5 h-3.5" /> Manage Budget
+            </Button>
+          )
           if (!d.isCustom) {
             return (
-              <div className="flex items-center justify-end">
+              <div className="flex items-center justify-end gap-2">
+                {manageBudget}
                 <Button
                   type="button"
                   variant="ghost"
@@ -175,6 +221,7 @@ export function DepartmentsTab() {
           }
           return (
             <div className="flex items-center justify-end gap-2">
+              {manageBudget}
               {d.isActive && (
                 <Button
                   type="button"
@@ -205,7 +252,7 @@ export function DepartmentsTab() {
       },
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [updateDepartment.isPending],
+    [updateDepartment.isPending, isSuperAdmin, budgetOf],
   )
 
   return (
@@ -238,6 +285,11 @@ export function DepartmentsTab() {
       <DataTable columns={columns} data={rows} isLoading={isLoading} pageSize={10} />
 
       <DepartmentDialog open={dialogOpen} onOpenChange={setDialogOpen} department={editing} />
+      <ManageBudgetDialog
+        open={!!budgetFor}
+        onOpenChange={(open) => !open && setBudgetFor(null)}
+        department={budgetFor}
+      />
     </div>
   )
 }

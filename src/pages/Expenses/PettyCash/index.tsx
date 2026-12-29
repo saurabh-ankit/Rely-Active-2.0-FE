@@ -1,16 +1,20 @@
 import { useCallback, useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { Plus, X } from 'lucide-react'
 import PageLoader from '@/components/shared/PageLoader'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { usePettyCashDepartmentBalances, usePettyCashEntries, usePettyCashSummary } from '@/hooks/react-query/pettyCash'
 import { useVendorPayments } from '@/hooks/react-query/vendorPayment'
+import { useExpenseApprovals } from '@/hooks/react-query/expenseApproval'
+import { useAuth } from '@/hooks/useAuth'
 import { useLocationContext } from '@/hooks/useLocation'
 import { useResourceAccess } from '@/hooks/useResourceAccess'
 import { RESOURCE } from '@/lib/permissions/resourceKeys'
 import type { PettyCashEntry } from '@/lib/types/pettyCash'
 import type { VendorPayment } from '@/lib/types/vendorPayment'
 import AnalyticsTab from './components/analytics/AnalyticsTab'
+import ApprovalsTab from './components/approvals/ApprovalsTab'
 import DeleteEntryDialog from './components/DeleteEntryDialog'
 import ManageCategoriesDialog from './components/ManageCategoriesDialog'
 import PettyCashEntryModal from './components/PettyCashEntryModal'
@@ -33,6 +37,8 @@ const PettyCashPage = () => {
   const { selectedLocationId } = useLocationContext()
   const access = useResourceAccess(RESOURCE.EXPENSES_PETTY_CASH)
   const vendorAccess = useResourceAccess(RESOURCE.EXPENSES_VENDOR_PAYMENTS)
+  const approvalsAccess = useResourceAccess(RESOURCE.EXPENSES_APPROVALS)
+  const { isSuperAdmin } = useAuth()
   // The server lets anyone with either permission work the register, so the page does too.
   const register = {
     canView: vendorAccess.canView || access.canView,
@@ -55,7 +61,17 @@ const PettyCashPage = () => {
   const [deleting, setDeleting] = useState<PettyCashEntry | null>(null)
   const [categoriesOpen, setCategoriesOpen] = useState(false)
 
-  const [tab, setTab] = useState('petty-cash')
+  // A notification link opens the Approvals tab on its request: /admin/expenses/petty-cash?tab=approvals&request=…
+  const [searchParams] = useSearchParams()
+  const linkedRequestId = searchParams.get('request')
+  const [tab, setTab] = useState(searchParams.get('tab') === 'approvals' ? 'approvals' : 'petty-cash')
+  // A notification link followed while this page is already open must switch to its tab too.
+  const linkKey = `${searchParams.get('tab') ?? ''}|${linkedRequestId ?? ''}`
+  const [seenLink, setSeenLink] = useState(linkKey)
+  if (seenLink !== linkKey) {
+    setSeenLink(linkKey)
+    if (searchParams.get('tab') === 'approvals') setTab('approvals')
+  }
   // The department picked in the sidebar: its id, 'general', or null for everything.
   const [department, setDepartment] = useState<{ id: string; label: string } | null>(null)
   const departmentId = department?.id ?? null
@@ -79,13 +95,15 @@ const PettyCashPage = () => {
   const { data: logCount } = usePettyCashEntries({ page: 1, limit: 1, ...(departmentId && { departmentId }) })
   const { data: vendorCount } = useVendorPayments({ page: 1, limit: 1, ...(departmentId && { departmentId }) })
   const logTotal = logCount?.data?.pagination?.total
+  // Requests waiting for this person's decision, for the tab's count.
+  const { data: approvalCounts } = useExpenseApprovals({ scope: 'mine', limit: 1 }, register.canView)
   const vendorTotal = vendorCount?.data?.pagination?.total
 
   if (!selectedLocationId) return <PageLoader />
 
   const departmentLabel = department?.label ?? null
   // Analytics compares all departments side by side, so it takes the whole width and has no sidebar.
-  const fullWidth = register.canView && tab === 'analytics'
+  const fullWidth = register.canView && (tab === 'analytics' || tab === 'approvals')
 
   const logSection = (
     <section>
@@ -183,6 +201,17 @@ const PettyCashPage = () => {
                   <TabsTrigger value="vendor-payments">
                     Vendor Payments &amp; Expenses <CountPill value={vendorTotal} />
                   </TabsTrigger>
+                  <TabsTrigger value="approvals">
+                    Approvals{' '}
+                    <CountPill
+                      value={
+                        (isSuperAdmin
+                          ? (approvalCounts?.counts.allPending ?? 0)
+                          : (approvalCounts?.counts.assignedPending ?? 0) +
+                            (approvalCounts?.counts.minePending ?? 0)) || undefined
+                      }
+                    />
+                  </TabsTrigger>
                   <TabsTrigger value="analytics">Analytics</TabsTrigger>
                 </TabsList>
                 {!fullWidth && filterChip}
@@ -201,6 +230,14 @@ const PettyCashPage = () => {
                   onView={setViewingExpense}
                   onEdit={openExpenseModal}
                   onDelete={setDeletingExpense}
+                />
+              </TabsContent>
+              <TabsContent value="approvals">
+                <ApprovalsTab
+                  key={linkedRequestId ?? 'approvals'}
+                  canDecide={approvalsAccess.canUpdate}
+                  canSeeAll={isSuperAdmin}
+                  initialRequestId={linkedRequestId}
                 />
               </TabsContent>
               <TabsContent value="analytics">
