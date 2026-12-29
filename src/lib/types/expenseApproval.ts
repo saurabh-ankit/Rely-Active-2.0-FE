@@ -1,6 +1,7 @@
 export type ExpenseApprovalStatus = 'PENDING' | 'APPROVED' | 'REJECTED'
 export type ExpenseApprovalReason = 'LIMIT_EXCEEDED' | 'BUDGET_EXCEEDED'
-export type ExpenseApprovalSource = 'PETTY_CASH' | 'VENDOR_PAYMENT' | 'PO_PAYMENT' | 'SERVICE_PAYMENT'
+export type ExpenseApprovalSource =
+  'PETTY_CASH' | 'VENDOR_PAYMENT' | 'PO_PAYMENT' | 'SERVICE_PAYMENT' | 'TICKET_PAYMENT'
 export type ExpenseApprovalScope = 'mine' | 'assigned' | 'all'
 
 export interface ExpensePerson {

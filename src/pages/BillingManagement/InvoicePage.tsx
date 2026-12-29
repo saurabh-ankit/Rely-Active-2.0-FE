@@ -54,7 +54,7 @@ export default function InvoicePage() {
 
   // The default monthly preview doubles as the flat summary (shared cache with the generate tab).
   const { data: flat, error } = useInvoicePreview(unitId, { billingMode: 'MONTHLY' })
-  const outstanding = (flat?.pendingInvoices ?? []).reduce((s, p) => s + p.balance, 0)
+  const outstanding = flat?.outstanding ?? 0
   // Residents who moved here from another flat moved in the day after their last day there
   // (movedInDate is the first day this flat bills, which can be later).
   const lastDayElsewhere = (flat?.previousFlats ?? [])
@@ -278,11 +278,7 @@ export default function InvoicePage() {
                 icon={Wallet}
                 label="Outstanding"
                 value={formatInr(outstanding)}
-                note={
-                  flat.pendingInvoices.length
-                    ? `${flat.pendingInvoices.length} unpaid invoice${flat.pendingInvoices.length > 1 ? 's' : ''}`
-                    : 'All paid'
-                }
+                note={outstanding > 0 ? 'On unpaid invoices' : 'All paid'}
                 tone={outstanding > 0 ? 'text-amber-700' : 'text-emerald-700'}
               />
             </div>

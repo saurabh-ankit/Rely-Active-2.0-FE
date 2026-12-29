@@ -99,6 +99,7 @@ const getModule = (pathname: string): string | null => {
   }
   if (path.startsWith('admin/settings/feedback')) return 'settings_feedback'
   if (path.startsWith('admin/settings/advertisements')) return 'settings_advertisements'
+  if (path.startsWith('admin/settings/service-billing')) return 'settings_service_billing'
   if (path.startsWith('admin/settings/tasks')) return 'settings_tasks'
   if (path.startsWith('admin/settings/packages')) return 'settings_packages'
   if (path.startsWith('admin/settings/subscriptions')) return 'settings_subscriptions'

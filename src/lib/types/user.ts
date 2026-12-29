@@ -13,6 +13,21 @@ export interface UserRoleItem {
   }
 }
 
+/** Vendor details of an outsourced role. Only agencyName is sent to people who can't manage employees. */
+export interface OutsourcedDetails {
+  agencyName: string | null
+  gstNumber?: string | null
+  upiId?: string | null
+  bankAccountName?: string | null
+  bankAccountNumber?: string | null
+  bankIfsc?: string | null
+  /** null = the property's billing rule applies. */
+  commissionType?: 'PERCENTAGE' | 'FIXED' | null
+  commissionValue?: number | null
+}
+
+export type OutsourcedInput = Partial<OutsourcedDetails> & { commissionReason?: string }
+
 /** One of a person's roles (from the API's `roles`): a department, at the properties it covers. */
 export interface UserRoleSummary {
   roleId: string | null
@@ -37,6 +52,8 @@ export interface UserRoleSummary {
   /** Amenities Staff: the property amenities (property_amenities ids) the role looks after. */
   amenityIds?: string[]
   amenities?: Array<{ propertyAmenityId: string; locId: string; name: string | null }>
+  /** R&M and Concierge staff: vendor details when outsourced, null when in-house. */
+  outsourced?: OutsourcedDetails | null
 }
 
 export interface UserItem {
@@ -204,6 +221,8 @@ export interface UserRoleInput {
   /** The department the role had when loaded, so its rows are kept (not recreated). */
   originalDepartmentId?: string | null
   jobCategoryId?: string | null
+  /** Vendor details = outsourced, null = in-house, left out = as it is. */
+  outsourced?: OutsourcedInput | null
   locIds: string[]
 }
 

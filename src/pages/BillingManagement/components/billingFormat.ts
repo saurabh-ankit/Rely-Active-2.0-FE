@@ -141,6 +141,10 @@ export const monthRange = (from: string, to: string) => {
   return months.reverse()
 }
 
+/** An invoice's days, or the one day a ticket's invoice was made on. */
+export const formatPeriod = (from: string | null, to: string | null, format: typeof formatDmy = formatDmy) =>
+  from === to ? format(from) : `${format(from)} – ${format(to)}`
+
 /** 'YYYY-MM-DD' / ISO → 'dd/mm/yyyy' (Assist table format). */
 export const formatDmy = (value: string | null | undefined) => {
   if (!value) return '—'

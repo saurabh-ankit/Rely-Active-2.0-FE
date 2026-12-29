@@ -10,6 +10,7 @@ export type ReportKey =
   | 'medical'
   | 'dining'
   | 'billing'
+  | 'serviceBilling'
   | 'events'
   | 'amenities'
   | 'feedback'

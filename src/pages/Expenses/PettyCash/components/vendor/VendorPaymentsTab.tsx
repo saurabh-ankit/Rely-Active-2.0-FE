@@ -1,6 +1,6 @@
-import { useMemo, useState, type MouseEvent } from 'react'
+import { useCallback, useMemo, useState, type MouseEvent } from 'react'
 import type { ColumnDef, OnChangeFn, SortingState } from '@tanstack/react-table'
-import { Banknote, Download, Eye, FilterX, Pencil, Plus, Trash2 } from 'lucide-react'
+import { Banknote, Download, Eye, FilterX, Pencil, Trash2 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -9,6 +9,7 @@ import { DatePicker } from '@/components/ui/date-picker'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useExportVendorPayments, useVendorPayments } from '@/hooks/react-query/vendorPayment'
 import { useDebounce } from '@/hooks/useDebounce'
+import type { ResidentDueStatus } from '@/lib/types/pettyCash'
 import type {
   VendorFundingSource,
   VendorPayment,
@@ -18,19 +19,23 @@ import type {
 } from '@/lib/types/vendorPayment'
 import { cn } from '@/lib/utils'
 import { formatCurrencyINR, formatDateDisplay, userDisplayName } from '../../constants'
+import OutsourcedAccount, { type OutsourcedPerson } from '../outsourced/OutsourcedAccount'
+import type { PayTarget } from '../pay/payables'
+import { ResidentDueCell, ResidentDueFilter } from '../ResidentDue'
 import TableFooter from '../TableFooter'
 import {
   FUNDING_SOURCE_LABELS,
   VENDOR_FORM_PAYMENT_MODES,
   VENDOR_PAYMENT_MODE_LABELS,
   VENDOR_STATUSES,
-  VENDOR_STATUS_LABELS,
+  VENDOR_PAID_LABELS,
   VENDOR_STATUS_STYLES,
-  residentName,
+  isNoVendorName,
 } from '../../vendorConstants'
 
 const PAGE_SIZE = 10
 const ALL = 'ALL'
+type RecordKind = NonNullable<VendorPaymentQueryParams['poLinked']> | typeof ALL
 
 /** Table column id → the field the server sorts by. */
 const SORT_FIELDS: Record<string, VendorPaymentSortField> = {
@@ -41,7 +46,6 @@ const SORT_FIELDS: Record<string, VendorPaymentSortField> = {
   payable: 'payableAmount',
   paid: 'paidAmount',
   status: 'paymentStatus',
-  resident: 'resident',
   addedBy: 'addedBy',
 }
 
@@ -50,36 +54,41 @@ const stop = (e: MouseEvent, action: () => void) => {
   action()
 }
 
+const leftToPay = (record: VendorPayment) => Number(record.payableAmount) - Number(record.paidAmount)
+
 interface VendorPaymentsTabProps {
+  locationId: string
   /** Only this department's payments ('general' = none), or all when null. */
   departmentId: string | null
   canCreate: boolean
   canUpdate: boolean
   canDelete: boolean
-  onAdd: () => void
-  onPayPo: (poId: string | null) => void
-  onPayService: (serviceLogId: string) => void
+  /** Pay what a record still owes. */
+  onPay: (target: PayTarget) => void
+  /** Pay the outsourced person for one ticket. */
+  onPayTicket: (ticketId: string) => void
   onView: (record: VendorPayment) => void
   onEdit: (record: VendorPayment) => void
   onDelete: (record: VendorPayment) => void
 }
 
-const Metric = ({ label, value, tone }: { label: string; value: string; tone: string }) => (
+const Metric = ({ label, value, tone, note }: { label: string; value: string; tone: string; note?: string }) => (
   <div className={cn('rounded-xl border p-4', tone)}>
     <p className="text-xs font-medium text-gray-600">{label}</p>
     <p className="mt-1 text-lg font-bold text-gray-900 sm:text-xl">{value}</p>
+    {note && <p className="mt-0.5 text-[11px] text-gray-600">{note}</p>}
   </div>
 )
 
 /** The vendor payments register: bills and payments of the property, with totals, filters and export. */
 const VendorPaymentsTab = ({
+  locationId,
   departmentId,
   canCreate,
   canUpdate,
   canDelete,
-  onAdd,
-  onPayPo,
-  onPayService,
+  onPay,
+  onPayTicket,
   onView,
   onEdit,
   onDelete,
@@ -91,10 +100,13 @@ const VendorPaymentsTab = ({
   const [category, setCategory] = useState(ALL)
   const [paymentMode, setPaymentMode] = useState(ALL)
   const [funding, setFunding] = useState<VendorFundingSource | typeof ALL>(ALL)
-  const [poLinked, setPoLinked] = useState<'PO' | 'NON_PO' | typeof ALL>(ALL)
+  const [poLinked, setPoLinked] = useState<RecordKind>(ALL)
+  const [residentDue, setResidentDue] = useState<ResidentDueStatus | typeof ALL>(ALL)
   const [startDate, setStartDate] = useState('')
   const [endDate, setEndDate] = useState('')
   const [pageIndex, setPageIndex] = useState(0)
+  // The outsourced person whose statement is open in place of the register.
+  const [account, setAccount] = useState<OutsourcedPerson | null>(null)
   const [sorting, setSorting] = useState<SortingState>([{ id: 'expenseDate', desc: true }])
 
   const sort = sorting[0]
@@ -108,6 +120,7 @@ const VendorPaymentsTab = ({
     ...(paymentMode !== ALL && { paymentMode }),
     ...(funding !== ALL && { fundingSource: funding }),
     ...(poLinked !== ALL && { poLinked }),
+    ...(residentDue !== ALL && { residentDue }),
     ...(startDate && { startDate }),
     ...(endDate && { endDate }),
     ...(sortBy && { sortBy, sortOrder: sort?.desc ? ('DESC' as const) : ('ASC' as const) }),
@@ -127,6 +140,7 @@ const VendorPaymentsTab = ({
     paymentMode !== ALL ||
     funding !== ALL ||
     poLinked !== ALL ||
+    residentDue !== ALL ||
     startDate ||
     endDate
   )
@@ -138,6 +152,7 @@ const VendorPaymentsTab = ({
     setPaymentMode(ALL)
     setFunding(ALL)
     setPoLinked(ALL)
+    setResidentDue(ALL)
     setStartDate('')
     setEndDate('')
     setPageIndex(0)
@@ -152,6 +167,19 @@ const VendorPaymentsTab = ({
     setSorting(updater)
     setPageIndex(0)
   }
+
+  const payAction = useCallback(
+    (record: VendorPayment): (() => void) | null => {
+      if (record.sourceType === 'MANUAL') return () => onPay({ kind: 'BILL', itemId: record.id })
+      if (record.sourceType === 'PO' && record.poId) return () => onPay({ kind: 'PO', itemId: record.poId! })
+      if (record.sourceType === 'ASSET' && record.serviceLogId) {
+        return () => onPay({ kind: 'SERVICE', itemId: record.serviceLogId! })
+      }
+      if (record.sourceType === 'TICKET' && record.ticket) return () => onPayTicket(record.ticket!.id)
+      return null
+    },
+    [onPay, onPayTicket],
+  )
 
   const columns = useMemo<ColumnDef<VendorPayment>[]>(
     () => [
@@ -170,10 +198,31 @@ const VendorPaymentsTab = ({
         header: 'Vendor',
         cell: ({ row }) => (
           <div className="min-w-32">
-            <p className="font-medium text-gray-900">{row.original.vendorName}</p>
+            {row.original.ticket ? (
+              <button
+                type="button"
+                title="Open statement"
+                className="text-left font-medium text-[#005390] hover:underline"
+                onClick={(e) =>
+                  stop(e, () =>
+                    setAccount({ vendorUserId: row.original.ticket!.vendorUserId, name: row.original.vendorName }),
+                  )
+                }
+              >
+                {row.original.vendorName}
+              </button>
+            ) : (
+              <p className={isNoVendorName(row.original.vendorName) ? 'text-gray-500' : 'font-medium text-gray-900'}>
+                {isNoVendorName(row.original.vendorName) ? 'No vendor' : row.original.vendorName}
+              </p>
+            )}
             <p className="text-[11px] text-gray-500">
-              {row.original.vendorType === 'REGISTERED' ? 'Registered' : 'Direct'}
-              {row.original.sourceType === 'PETTY_CASH' && ' · from petty cash log'}
+              {row.original.sourceType === 'TICKET'
+                ? 'Outsourced staff'
+                : row.original.vendorType === 'REGISTERED'
+                  ? 'Registered'
+                  : !isNoVendorName(row.original.vendorName) && 'Direct'}
+              {row.original.sourceType === 'PETTY_CASH' && ' from cash log'}
               {row.original.sourceType === 'ASSET' && ' · asset service'}
               {row.original.poNumber && ` · ${row.original.poNumber}`}
             </p>
@@ -187,17 +236,6 @@ const VendorPaymentsTab = ({
           <span className="inline-flex rounded-full bg-purple-100 px-2 py-0.5 text-xs font-semibold text-purple-800">
             {row.original.categoryName}
           </span>
-        ),
-      },
-      {
-        id: 'particulars',
-        header: 'Particulars',
-        enableSorting: false,
-        cell: ({ row }) => (
-          <div className="min-w-44 max-w-xs">
-            <p className="line-clamp-2 text-gray-800">{row.original.particulars}</p>
-            {row.original.billNumber && <p className="text-[11px] text-gray-500">Bill {row.original.billNumber}</p>}
-          </div>
         ),
       },
       {
@@ -220,11 +258,35 @@ const VendorPaymentsTab = ({
       },
       {
         id: 'status',
-        header: 'Status',
+        header: 'Vendor payment',
         cell: ({ row }) => (
-          <Badge className={VENDOR_STATUS_STYLES[row.original.paymentStatus]}>
-            {VENDOR_STATUS_LABELS[row.original.paymentStatus]}
-          </Badge>
+          <div className="whitespace-nowrap">
+            <Badge className={VENDOR_STATUS_STYLES[row.original.paymentStatus]}>
+              {VENDOR_PAID_LABELS[row.original.paymentStatus]}
+            </Badge>
+            {leftToPay(row.original) > 0.01 && (
+              <p className="mt-0.5 text-xs font-medium text-gray-800">
+                {formatCurrencyINR(leftToPay(row.original))} to pay
+              </p>
+            )}
+          </div>
+        ),
+      },
+      {
+        id: 'fromResident',
+        header: 'Resident payment',
+        enableSorting: false,
+        cell: ({ row }) => <ResidentDueCell due={row.original.residentDue} />,
+      },
+      {
+        id: 'particulars',
+        header: 'Particulars',
+        enableSorting: false,
+        cell: ({ row }) => (
+          <div className="min-w-44 max-w-xs">
+            <p className="line-clamp-2 text-gray-800">{row.original.particulars}</p>
+            {row.original.billNumber && <p className="text-[11px] text-gray-500">Bill {row.original.billNumber}</p>}
+          </div>
         ),
       },
       {
@@ -245,21 +307,6 @@ const VendorPaymentsTab = ({
         ),
       },
       {
-        id: 'resident',
-        header: 'Resident',
-        cell: ({ row }) => (
-          <div className="whitespace-nowrap">
-            <p>{residentName(row.original.resident)}</p>
-            {row.original.residentId && Number(row.original.residentCharge) > 0 && (
-              <p className="text-[11px] text-indigo-700">
-                Billed {formatCurrencyINR(row.original.residentCharge)}
-                {row.original.invoiced && ' · On invoice'}
-              </p>
-            )}
-          </div>
-        ),
-      },
-      {
         id: 'addedBy',
         header: 'Added by',
         cell: ({ row }) => <span className="whitespace-nowrap">{userDisplayName(row.original.createdByUser)}</span>,
@@ -273,8 +320,10 @@ const VendorPaymentsTab = ({
           // A purchase order's (or an asset service's) amounts follow its source; it is paid (or voided) through "Pay", not edited.
           const fromPo = record.sourceType === 'PO'
           const fromService = record.sourceType === 'ASSET'
-          const followsSource = fromPo || fromService
-          const owing = Number(record.payableAmount) - Number(record.paidAmount) > 0.01
+          const fromTicket = record.sourceType === 'TICKET'
+          const followsSource = fromPo || fromService || fromTicket
+          const owing = leftToPay(record) > 0.01
+          const pay = owing ? payAction(record) : null
           return (
             <div className="flex items-center justify-end gap-1">
               <Button
@@ -285,23 +334,8 @@ const VendorPaymentsTab = ({
               >
                 <Eye className="h-4 w-4" />
               </Button>
-              {fromPo && canCreate && owing && record.poId && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  aria-label="Pay purchase order"
-                  onClick={(e) => stop(e, () => onPayPo(record.poId))}
-                >
-                  <Banknote className="h-4 w-4" />
-                </Button>
-              )}
-              {fromService && canCreate && owing && record.serviceLogId && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  aria-label="Pay asset service"
-                  onClick={(e) => stop(e, () => onPayService(record.serviceLogId!))}
-                >
+              {canCreate && pay && (
+                <Button variant="ghost" size="sm" aria-label="Pay" title="Pay" onClick={(e) => stop(e, pay)}>
                   <Banknote className="h-4 w-4" />
                 </Button>
               )}
@@ -331,7 +365,7 @@ const VendorPaymentsTab = ({
         },
       },
     ],
-    [canCreate, canUpdate, canDelete, onView, onPayPo, onPayService, onEdit, onDelete],
+    [canCreate, canUpdate, canDelete, onView, payAction, onEdit, onDelete],
   )
 
   const statusCount = (s: VendorPaymentStatus) =>
@@ -345,12 +379,24 @@ const VendorPaymentsTab = ({
             ? summary.verificationCount
             : summary.paidCount
 
+  if (account) {
+    return (
+      <OutsourcedAccount
+        locationId={locationId}
+        person={account}
+        canPay={canCreate}
+        canVoid={canDelete}
+        onBack={() => setAccount(null)}
+      />
+    )
+  }
+
   return (
     <div className="space-y-4">
       <Card>
         <CardContent className="space-y-4 p-4 sm:p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-base font-semibold text-slate-900">Vendor Payments Summary</h3>
+            <h3 className="text-base font-semibold text-slate-900">Expenses summary</h3>
             <div className="flex flex-wrap items-center gap-2">
               <Button
                 size="sm"
@@ -361,33 +407,21 @@ const VendorPaymentsTab = ({
                 <Download className="mr-1.5 h-4 w-4" />
                 {exportMutation.isPending ? 'Exporting...' : 'Export XLSX'}
               </Button>
-              {canCreate && (
-                <Button size="sm" variant="outline" onClick={() => onPayPo(null)}>
-                  <Banknote className="mr-1.5 h-4 w-4" />
-                  Pay Purchase Orders
-                </Button>
-              )}
-              {canCreate && (
-                <Button size="sm" onClick={onAdd} className="bg-[#2a517c] text-white hover:bg-[#476587]">
-                  <Plus className="mr-1.5 h-4 w-4" />
-                  Add Vendor Expense
-                </Button>
-              )}
             </div>
           </div>
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
             <Metric
-              label="Total Payable"
+              label="Payable to vendors"
               value={formatCurrencyINR(summary?.totalPayable)}
               tone="border-blue-100 bg-blue-50"
             />
             <Metric
-              label="Total Paid"
+              label="Paid to vendors"
               value={formatCurrencyINR(summary?.totalPaid)}
               tone="border-emerald-100 bg-emerald-50"
             />
             <Metric
-              label="Outstanding"
+              label="Still to pay vendors"
               value={formatCurrencyINR(summary?.outstandingPayable)}
               tone="border-rose-100 bg-rose-50"
             />
@@ -395,6 +429,14 @@ const VendorPaymentsTab = ({
               label="Spent from Petty Cash"
               value={formatCurrencyINR(summary?.pettyCashSpent)}
               tone="border-violet-100 bg-violet-50"
+            />
+            <Metric
+              label="Still to receive from residents"
+              value={formatCurrencyINR(summary?.residentOutstanding)}
+              tone="border-amber-100 bg-amber-50"
+              {...(summary?.residentNotBilled
+                ? { note: `${formatCurrencyINR(summary.residentNotBilled)} not billed yet` }
+                : {})}
             />
           </div>
           <div className="flex flex-wrap gap-2">
@@ -409,7 +451,7 @@ const VendorPaymentsTab = ({
                   status === s ? 'border-[#2a517c] bg-[#2a517c] text-white' : 'bg-white text-gray-700 hover:bg-gray-50',
                 )}
               >
-                {VENDOR_STATUS_LABELS[s]}
+                {VENDOR_PAID_LABELS[s]}
                 <span className={cn('rounded-full px-1.5 text-[11px]', status === s ? 'bg-white/20' : 'bg-gray-100')}>
                   {statusCount(s)}
                 </span>
@@ -423,7 +465,7 @@ const VendorPaymentsTab = ({
         columns={columns}
         data={list?.records ?? []}
         isLoading={isLoading}
-        {...(isError ? { error: 'Could not load vendor payments.', onRetry: () => void refetch() } : {})}
+        {...(isError ? { error: 'Could not load the expenses.', onRetry: () => void refetch() } : {})}
         searchValue={search}
         onSearchChange={onFilter(setSearch)}
         searchPlaceholder="Search vendor, bill, particulars, reference..."
@@ -485,19 +527,18 @@ const VendorPaymentsTab = ({
                 ))}
               </SelectContent>
             </Select>
-            <Select
-              value={poLinked}
-              onValueChange={(v) => v && onFilter(setPoLinked)(v as 'PO' | 'NON_PO' | typeof ALL)}
-            >
+            <Select value={poLinked} onValueChange={(v) => v && onFilter(setPoLinked)(v as RecordKind)}>
               <SelectTrigger className="w-40">
                 <SelectValue placeholder="Source" />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value={ALL}>All records</SelectItem>
                 <SelectItem value="PO">Purchase orders</SelectItem>
+                <SelectItem value="OUTSOURCED">Outsourced staff</SelectItem>
                 <SelectItem value="NON_PO">Other expenses</SelectItem>
               </SelectContent>
             </Select>
+            <ResidentDueFilter value={residentDue} onChange={onFilter(setResidentDue)} />
             <DatePicker
               value={startDate}
               onChange={onFilter(setStartDate)}

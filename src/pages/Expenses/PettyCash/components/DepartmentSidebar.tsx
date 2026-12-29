@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import { Building2, ChevronDown, ChevronUp, LayoutGrid } from 'lucide-react'
+import { Building2, ChevronDown, ChevronUp, LayoutGrid, Pencil } from 'lucide-react'
 import { Skeleton } from '@/components/ui/skeleton'
 import type { DepartmentBalanceGroup, PettyCashSummary } from '@/lib/types/pettyCash'
 import { cn } from '@/lib/utils'
 import { formatCurrencyINR } from '../constants'
+import { percentOf } from './analytics/analyticsView'
 
 interface DepartmentSidebarProps {
   /** The overall totals, for the "All Departments" card. */
@@ -21,6 +22,12 @@ interface DepartmentSidebarProps {
   /** The department id, 'general', or null for all departments. */
   selected: string | null
   onSelect: (key: string | null, label?: string) => void
+  /** A department opened from a link: its card is loaded, opened and scrolled to. */
+  focus?: string | null
+  /** Each department's spending limit, by id; null = no limit. Left out until known. */
+  limits?: ReadonlyMap<string, number | null> | undefined
+  /** Opens the department's spending limit; left out for people who may not change it. */
+  onEditLimit?: ((department: { id: string; name: string }) => void) | undefined
 }
 
 /** A colour per department card, cycled by position. */
@@ -43,7 +50,8 @@ const Flow = ({ added, deducted }: { added: number; deducted: number }) => (
 const Breakdown = ({ group }: { group: DepartmentBalanceGroup }) => (
   <ul className="mt-3 space-y-3 border-t border-slate-100 pt-3">
     {group.categories.map((item) => {
-      const used = item.totalAdded > 0 ? Math.min(100, Math.round((item.totalDeducted / item.totalAdded) * 100)) : 0
+      // Only shown once something is spent; spending with nothing added counts as all used.
+      const used = item.totalAdded > 0 ? Math.min(100, percentOf(item.totalDeducted, item.totalAdded)) : 100
       return (
         <li key={item.category} className="space-y-1.5">
           <div className="flex items-start justify-between gap-2">
@@ -66,7 +74,7 @@ const Breakdown = ({ group }: { group: DepartmentBalanceGroup }) => (
           {item.totalDeducted > 0 && (
             <div className="flex items-center gap-2 pl-4">
               <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-rose-100">
-                <div className="h-full rounded-full bg-rose-500" style={{ width: `${used}%` }} />
+                <div className="h-full min-w-1 rounded-full bg-rose-500" style={{ width: `${used}%` }} />
               </div>
               <span className="rounded-full bg-rose-50 px-1.5 py-0.5 text-[10px] font-semibold text-rose-600">
                 {used}% used
@@ -91,9 +99,13 @@ const DepartmentSidebar = ({
   onLoadMore,
   selected,
   onSelect,
+  focus = null,
+  limits,
+  onEditLimit,
 }: DepartmentSidebarProps) => {
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set())
   const listRef = useRef<HTMLDivElement | null>(null)
+  const focusRef = useRef<HTMLElement | null>(null)
   const sentinelRef = useRef<HTMLDivElement | null>(null)
   // Browsers without IntersectionObserver get a button instead of loading on scroll.
   const canObserve = typeof IntersectionObserver !== 'undefined'
@@ -112,6 +124,19 @@ const DepartmentSidebar = ({
     observer.observe(sentinel)
     return () => observer.disconnect()
   }, [canObserve, hasNextPage, isFetchingNextPage, loadMoreFailed, onLoadMore, groups.length])
+
+  const [focused, setFocused] = useState<string | null>(null)
+  if (focus !== focused) {
+    setFocused(focus)
+    if (focus) setOpen((current) => new Set(current).add(focus))
+  }
+  const focusLoaded = !!focus && groups.some((group) => group.key === focus)
+  useEffect(() => {
+    if (focus && !focusLoaded && hasNextPage && !isFetchingNextPage && !loadMoreFailed) onLoadMore?.()
+  }, [focus, focusLoaded, hasNextPage, isFetchingNextPage, loadMoreFailed, onLoadMore])
+  useEffect(() => {
+    if (focusLoaded) focusRef.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [focusLoaded])
 
   const setExpanded = (key: string, expanded: boolean) =>
     setOpen((current) => {
@@ -180,11 +205,16 @@ const DepartmentSidebar = ({
             const accent = ACCENTS[index % ACCENTS.length]!
             const isSelected = selected === group.key
             const expanded = open.has(group.key)
+            // Money without a department (General) has no limit to set.
+            const hasLimit = !!limits && group.key !== 'general'
+            const limit = limits?.get(group.key) ?? null
             return (
               // The keyboard path is the card's button; the click here is the mouse shortcut for the whole card.
               // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions
               <article
                 key={group.key}
+                ref={group.key === focus ? focusRef : undefined}
+                title={isSelected ? 'Show all departments' : `Show only ${group.label}`}
                 onClick={() => select(group.key)}
                 className={cn(
                   'min-w-0 cursor-pointer rounded-xl border border-l-4 bg-white p-4 shadow-2xs transition-colors',
@@ -225,7 +255,36 @@ const DepartmentSidebar = ({
                 </div>
 
                 <div className="mt-3 flex items-center justify-between gap-2 border-t border-slate-100 pt-2.5">
-                  <span className="text-[11px] text-slate-400">Click card to filter table</span>
+                  {hasLimit ? (
+                    <span className="flex min-w-0 items-center gap-1 text-[11px] text-slate-500">
+                      <span className="truncate">
+                        {limit === null ? (
+                          'No spending limit'
+                        ) : (
+                          <>
+                            Limit <span className="font-semibold text-slate-700">{formatCurrencyINR(limit)}</span> per
+                            expense
+                          </>
+                        )}
+                      </span>
+                      {onEditLimit && (
+                        <button
+                          type="button"
+                          aria-label={`Change spending limit of ${group.label}`}
+                          title="Change spending limit"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            onEditLimit({ id: group.key, name: group.label })
+                          }}
+                          className="shrink-0 rounded-md p-1 text-indigo-600 hover:bg-indigo-50"
+                        >
+                          <Pencil className="h-3 w-3" />
+                        </button>
+                      )}
+                    </span>
+                  ) : (
+                    <span />
+                  )}
                   <button
                     type="button"
                     aria-expanded={expanded}

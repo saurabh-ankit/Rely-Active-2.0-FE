@@ -6,6 +6,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { useDeleteVendorPayment } from '@/hooks/react-query/vendorPayment'
 import type { VendorPayment } from '@/lib/types/vendorPayment'
 import { formatCurrencyINR } from '../../constants'
+import { isNoVendorName } from '../../vendorConstants'
 
 interface DeleteVendorPaymentDialogProps {
   record: VendorPayment
@@ -23,9 +24,10 @@ const DeleteVendorPaymentDialog = ({ record, onClose }: DeleteVendorPaymentDialo
     <Dialog open onOpenChange={(open) => !open && !mutation.isPending && onClose()}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Delete vendor expense?</DialogTitle>
+          <DialogTitle>Delete expense?</DialogTitle>
           <DialogDescription>
-            {record.paymentNumber} · {record.vendorName} · {formatCurrencyINR(record.payableAmount)}.{' '}
+            {record.paymentNumber} · {isNoVendorName(record.vendorName) ? record.particulars : record.vendorName} ·{' '}
+            {formatCurrencyINR(record.payableAmount)}.{' '}
             {linkedToPettyCash
               ? 'The petty cash entries it was paid from are deleted too, so the money returns to the petty cash balance. '
               : ''}

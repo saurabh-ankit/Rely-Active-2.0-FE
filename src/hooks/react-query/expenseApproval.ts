@@ -78,6 +78,8 @@ export const useInvalidateExpenseData = () => {
       ['petty-cash-entries'],
       ['vendor-payments'],
       ['department-budgets'],
+      ['ticket-settlement'],
+      ['vendor-ledger'],
     ]) {
       queryClient.invalidateQueries({ queryKey: key })
     }
