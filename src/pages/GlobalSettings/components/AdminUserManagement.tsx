@@ -240,6 +240,7 @@ const phoneDigitsOnly = (value: string) => {
 
 const userFormSchema = z
   .object({
+    hasNoLogin: z.boolean().optional(),
     username: z
       .string()
       .trim()
@@ -515,7 +516,13 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
     reset: resetHookForm,
     formState: { errors },
   } = useForm<UserFormValues>({
-    resolver: zodResolver(userFormSchema),
+    // No login to check (see hasNoLogin): the username and password are not saved.
+    resolver: (values, context, options) =>
+      zodResolver(userFormSchema)(
+        values.hasNoLogin ? { ...values, username: 'none', password: '' } : values,
+        context,
+        options,
+      ),
     mode: 'onChange',
     reValidateMode: 'onChange',
     defaultValues: {
@@ -582,6 +589,15 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
   const selectedJobCategoryId = useWatch({ control, name: 'selectedJobCategoryId' })
   const weekOffDays = useWatch({ control, name: 'weekOffDays' }) || []
   const selectedDepartment = departments.find((d) => d.id === selectedDepartmentId)
+  /** Every role is outsourced: they do not use the staff app, so they need no login. */
+  const hasNoLogin =
+    isEmployeeRole &&
+    canBeOutsourced(selectedDepartment) &&
+    primaryOutsourced.isOutsourced &&
+    extraRoles.every(
+      (r) => canBeOutsourced(departments.find((d) => d.id === r.departmentId)) && r.outsourced.isOutsourced,
+    ) &&
+    keptRoles.every((r) => r.outsourced)
 
   const medDepartment = departments.find(
     (d) => (d.code || '').toUpperCase() === 'MED' || d.name.toLowerCase() === 'medical',
@@ -1326,12 +1342,12 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
 
     try {
       const payload = {
-        username: values.username?.trim() || undefined,
+        username: hasNoLogin ? undefined : values.username?.trim() || undefined,
         first_name: values.firstName,
         last_name: values.lastName,
         email: values.email,
         phone: values.phone,
-        password: values.password || undefined,
+        password: hasNoLogin ? undefined : values.password || undefined,
         employeeCode: values.employeeCode?.trim() || undefined,
         dateOfJoining: values.dateOfJoining || (new Date().toISOString().split('T')[0] as string),
         gender: values.gender || undefined,
@@ -1605,7 +1621,15 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
         </Card>
 
         {/* Full Page Form Container (React Hook Form + Zod) */}
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-6" autoComplete="off" noValidate>
+        <form
+          onSubmit={(e) => {
+            setValue('hasNoLogin', hasNoLogin)
+            return handleSubmit(onSubmit)(e)
+          }}
+          className="space-y-6"
+          autoComplete="off"
+          noValidate
+        >
           {errorMsg && (
             <div className="rounded-2xl bg-rose-50 border border-rose-200 p-4 text-xs text-rose-700 font-bold flex items-center gap-2 shadow-xs">
               <span>{errorMsg}</span>
@@ -2277,39 +2301,45 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
             </CardHeader>
 
             <CardContent className="p-0">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                <Input
-                  label="Username (Login Handle)"
-                  required
-                  {...registerFiltered('username', (value) => value.replace(/\s/g, '').slice(0, 30))}
-                  error={errors.username?.message}
-                  placeholder="e.g. ravi_kumar"
-                  icon={<User className="h-4 w-4 text-gray-400" />}
-                  maxLength={30}
-                  autoComplete="off"
-                  readOnly={!credentialsUnlocked}
-                  onFocus={() => setCredentialsUnlocked(true)}
-                />
-                <Input
-                  label="Password"
-                  type="password"
-                  {...register('password')}
-                  error={errors.password?.message}
-                  helperText="Password cannot be viewed for security reasons, but you can enter a new password here to update it."
-                  required={isSuperAdminRole && !isEditMode}
-                  placeholder={
-                    isEditMode
-                      ? 'Leave blank to keep existing password'
-                      : isSuperAdminRole
-                        ? 'Set the Super Admin login password'
-                        : 'Set custom password (defaults to Password@123)'
-                  }
-                  icon={<Lock className="h-4 w-4 text-gray-400" />}
-                  autoComplete="new-password"
-                  readOnly={!credentialsUnlocked}
-                  onFocus={() => setCredentialsUnlocked(true)}
-                />
-              </div>
+              {hasNoLogin ? (
+                <p className="text-xs font-medium text-gray-600">
+                  No username or password needed. Outsourced staff don&apos;t log in to the staff app.
+                </p>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                  <Input
+                    label="Username (Login Handle)"
+                    required
+                    {...registerFiltered('username', (value) => value.replace(/\s/g, '').slice(0, 30))}
+                    error={errors.username?.message}
+                    placeholder="e.g. ravi_kumar"
+                    icon={<User className="h-4 w-4 text-gray-400" />}
+                    maxLength={30}
+                    autoComplete="off"
+                    readOnly={!credentialsUnlocked}
+                    onFocus={() => setCredentialsUnlocked(true)}
+                  />
+                  <Input
+                    label="Password"
+                    type="password"
+                    {...register('password')}
+                    error={errors.password?.message}
+                    helperText="Password cannot be viewed for security reasons, but you can enter a new password here to update it."
+                    required={isSuperAdminRole && !isEditMode}
+                    placeholder={
+                      isEditMode && fetchedUser?.username
+                        ? 'Leave blank to keep existing password'
+                        : isSuperAdminRole
+                          ? 'Set the Super Admin login password'
+                          : 'Set custom password (defaults to Password@123)'
+                    }
+                    icon={<Lock className="h-4 w-4 text-gray-400" />}
+                    autoComplete="new-password"
+                    readOnly={!credentialsUnlocked}
+                    onFocus={() => setCredentialsUnlocked(true)}
+                  />
+                </div>
+              )}
             </CardContent>
           </Card>
 
