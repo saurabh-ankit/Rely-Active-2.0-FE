@@ -39,6 +39,7 @@ export function pageWindow(page: number, totalPages: number): Array<number | nul
 export const STATUS_TABS: ReadonlyArray<{ value: string; label: string; statuses?: TaskOccurrenceStatus[] }> = [
   { value: 'all', label: 'All' },
   { value: 'pending', label: 'Pending', statuses: ['PENDING', 'IN_PROGRESS'] },
+  { value: 'approval', label: 'Waiting approval', statuses: ['AWAITING_APPROVAL'] },
   { value: 'completed', label: 'Completed', statuses: ['COMPLETED'] },
   { value: 'overdue', label: 'Overdue', statuses: ['OVERDUE'] },
   { value: 'missed', label: 'Missed', statuses: ['MISSED'] },

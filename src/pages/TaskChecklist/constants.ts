@@ -45,6 +45,7 @@ export const MONTHS = [
 export const OCCURRENCE_STATUS_LABELS: Record<TaskOccurrenceStatus, string> = {
   PENDING: 'Pending',
   IN_PROGRESS: 'In progress',
+  AWAITING_APPROVAL: 'Waiting approval',
   COMPLETED: 'Completed',
   OVERDUE: 'Overdue',
   MISSED: 'Missed',
@@ -55,6 +56,7 @@ export const OCCURRENCE_STATUS_LABELS: Record<TaskOccurrenceStatus, string> = {
 export const OCCURRENCE_STATUS_TONES: Record<TaskOccurrenceStatus, string> = {
   PENDING: 'bg-amber-50 text-[#D97706] border-amber-200',
   IN_PROGRESS: 'bg-indigo-50 text-[#4F46E5] border-indigo-200',
+  AWAITING_APPROVAL: 'bg-amber-50 text-amber-700 border-amber-200',
   COMPLETED: 'bg-emerald-50 text-[#059669] border-emerald-200',
   OVERDUE: 'bg-rose-50 text-[#F43F5E] border-rose-200',
   MISSED: 'bg-rose-100 text-rose-800 border-rose-300',
@@ -140,16 +142,15 @@ export const personName = (person?: TaskPerson | null): string => {
 
 /** Who an assignment is for, e.g. "Housekeeping (everyone)". */
 export function describeAssignment(a: TaskAssignment): string {
-  const each = a.completionMode === 'SHARED' ? ' · any one completes' : ''
   switch (a.targetType) {
     case 'DEPARTMENT':
-      return `${a.department?.name ?? 'Department'} department${each}`
+      return `${a.department?.name ?? 'Department'} department`
     case 'TEAM':
-      return `${personName(a.manager) || 'Admin'}'s team${each}`
+      return `${personName(a.manager) || 'Admin'}'s team`
     case 'ADMIN':
-      return `${personName(a.user) || 'Admin'} (admin)${each}`
+      return `${personName(a.user) || 'Admin'} (admin)`
     case 'USER':
-      return `${personName(a.user) || 'Staff member'}${each}`
+      return `${personName(a.user) || 'Staff member'}`
   }
 }
 
@@ -231,6 +232,7 @@ export function dueCountdown(dueAt: string, now: Date = new Date()): { text: str
 export const OCCURRENCE_STATUS_ACCENT: Record<TaskOccurrenceStatus, string> = {
   PENDING: 'bg-amber-400',
   IN_PROGRESS: 'bg-indigo-500',
+  AWAITING_APPROVAL: 'bg-amber-500',
   COMPLETED: 'bg-emerald-500',
   OVERDUE: 'bg-rose-500',
   MISSED: 'bg-rose-700',
@@ -245,6 +247,10 @@ export const CHECKLIST_STATUS_ACCENT: Record<TaskChecklistStatus, string> = {
 }
 
 /** "Opens in 4 h 10 min" for a task that has not opened yet, else null. */
+/** Every department of a checklist or task. */
+export const departmentsOf = (row: { departmentId?: string | null; departmentIds?: string[] | null }): string[] =>
+  row.departmentIds?.length ? row.departmentIds : row.departmentId ? [row.departmentId] : []
+
 export function opensCountdown(scheduledFor: string, now: Date = new Date()): string | null {
   const opens = new Date(scheduledFor).getTime()
   if (Number.isNaN(opens) || opens <= now.getTime()) return null

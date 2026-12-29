@@ -41,11 +41,13 @@ describe('HandoffDialog', () => {
     const button = screen.getByRole('button', { name: 'Hand off' }) as HTMLButtonElement
     expect(button.disabled).toBe(true)
 
-    fireEvent.click(screen.getByRole('radio', { name: /Rajat Patidar/ }))
+    fireEvent.click(screen.getByRole('checkbox', { name: /Rajat Patidar/ }))
+    fireEvent.click(screen.getByRole('checkbox', { name: /Meena/ }))
     fireEvent.change(screen.getByLabelText('Note'), { target: { value: ' please cover ' } })
+    expect(button.textContent).toBe('Hand off to 2')
     fireEvent.click(button)
 
     expect(handOff).toHaveBeenCalledTimes(1)
-    expect(handOff.mock.calls[0]![0]).toEqual({ id: 'o1', userId: 'u1', note: 'please cover' })
+    expect(handOff.mock.calls[0]![0]).toEqual({ id: 'o1', userIds: ['u1', 'u2'], note: 'please cover' })
   })
 })

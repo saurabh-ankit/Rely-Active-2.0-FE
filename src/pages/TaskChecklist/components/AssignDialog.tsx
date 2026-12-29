@@ -10,15 +10,16 @@ import {
 } from '@/components/ui/dialog'
 import { useAddTaskAssignmentsMutation } from '@/hooks/react-query/taskChecklist'
 import type { TaskAssignmentInput, TaskChecklist } from '@/lib/types/taskChecklist'
+import { departmentsOf } from '../constants'
 import { AssignmentsSection } from './AssignmentsSection'
 
 function AssignForm({
   checklist,
-  lockedDepartmentId,
+  lockedDepartmentIds,
   onClose,
 }: {
   checklist: TaskChecklist
-  lockedDepartmentId?: string | null
+  lockedDepartmentIds?: string[] | null
   onClose: () => void
 }) {
   const [rows, setRows] = useState<TaskAssignmentInput[]>([])
@@ -29,10 +30,10 @@ function AssignForm({
   return (
     <>
       <AssignmentsSection
-        defaultDepartmentId={checklist.departmentId ?? lockedDepartmentId ?? null}
+        defaultDepartmentIds={departmentsOf(checklist)}
         value={rows}
         onChange={setRows}
-        lockedDepartmentId={lockedDepartmentId ?? null}
+        lockedDepartmentIds={lockedDepartmentIds ?? null}
       />
       <DialogFooter>
         <Button variant="outline" onClick={onClose}>
@@ -52,11 +53,11 @@ function AssignForm({
 /** Adds assignees to an existing checklist. A department admin passes their own department so they can only assign inside it. */
 export function AssignDialog({
   checklist,
-  lockedDepartmentId,
+  lockedDepartmentIds,
   onClose,
 }: {
   checklist: TaskChecklist | null
-  lockedDepartmentId?: string | null
+  lockedDepartmentIds?: string[] | null
   onClose: () => void
 }) {
   return (
@@ -72,7 +73,7 @@ export function AssignDialog({
           <AssignForm
             key={checklist.id}
             checklist={checklist}
-            lockedDepartmentId={lockedDepartmentId}
+            lockedDepartmentIds={lockedDepartmentIds}
             onClose={onClose}
           />
         )}

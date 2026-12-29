@@ -1,18 +1,20 @@
 import { CheckCircle2, ClipboardCheck, Clock3, Search } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { EmptyState } from '@/components/common/EmptyState'
+import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
-import { useTaskOccurrencesQuery } from '@/hooks/react-query/taskChecklist'
+import { useMyUpcomingTasksQuery, useTaskOccurrencesQuery } from '@/hooks/react-query/taskChecklist'
 import type { TaskOccurrence } from '@/lib/types/taskChecklist'
 import { cn } from '@/lib/utils'
 import { OCCURRENCE_STATUS_ACCENT, dueCountdown, formatDateTime, opensCountdown, personName } from '../constants'
 import { SCHEDULE_ICONS } from '../scheduleIcons'
 import { TaskStatusBadge } from './StatusBadge'
+import { todayYmd } from './dashboardUtils'
 import { TaskDetail } from './TaskDialog'
 
 /** The open list is loaded in one go so the stats strip and the search cover everything still to do. */
 const OPEN_LIMIT = 100
-const HISTORY_PAGE_SIZE = 20
+const PAGE_SIZE = 10
 
 const isFinished = (task: TaskOccurrence) =>
   task.status === 'COMPLETED' || task.status === 'MISSED' || task.status === 'CANCELLED'
@@ -137,16 +139,30 @@ function StatPill({ label, value, tone }: { label: string; value: number; tone: 
 /** The tasks assigned to me: pick one on the left, work it on the right. Newest first. */
 export default function MyTasksTab() {
   const [bucket, setBucket] = useState<'open' | 'history'>('open')
+  // To do shows one day (today to start with); History a range, all of it to start with. '' = not limited
+  const [day, setDay] = useState(todayYmd)
+  const [historyFrom, setHistoryFrom] = useState('')
+  const [historyTo, setHistoryTo] = useState('')
   const [page, setPage] = useState(1)
   const [search, setSearch] = useState('')
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [now, setNow] = useState(() => new Date())
+  const from = bucket === 'open' ? day : historyFrom
+  const to = bucket === 'open' ? day : historyTo
   const { data, isLoading } = useTaskOccurrencesQuery({
     mine: true,
     bucket,
-    page,
-    limit: bucket === 'open' ? OPEN_LIMIT : HISTORY_PAGE_SIZE,
+    // To do is paged here, so that the search and the figures cover all of it; History is paged by the server
+    page: bucket === 'open' ? 1 : page,
+    limit: bucket === 'open' ? OPEN_LIMIT : PAGE_SIZE,
+    ...(from || to ? { dateField: 'active' as const } : {}),
+    ...(from ? { from } : {}),
+    ...(to ? { to } : {}),
   })
+  // Tasks of a later day are not created yet, so they are previewed from the schedules
+  const previewing = bucket === 'open' && day > todayYmd()
+  const upcoming = useMyUpcomingTasksQuery(day, previewing)
+  const upcomingTasks = previewing ? (upcoming.data ?? []) : []
 
   useEffect(() => {
     const timer = setInterval(() => setNow(new Date()), 30_000)
@@ -188,7 +204,19 @@ export default function MyTasksTab() {
     }
   }, [bucket, tasks, pagination?.total, now])
 
-  const activeId = filtered.some((t) => t.id === selectedId) ? selectedId : (filtered[0]?.id ?? null)
+  const totalPages = bucket === 'open' ? Math.ceil(filtered.length / PAGE_SIZE) : (pagination?.totalPages ?? 0)
+  // A shorter list (a task was finished, or a search typed) can leave the page number past the end
+  const currentPage = Math.min(page, Math.max(totalPages, 1))
+  const shown = bucket === 'open' ? filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE) : filtered
+  const activeId = shown.some((t) => t.id === selectedId) ? selectedId : (shown[0]?.id ?? null)
+  const goToPage = (next: number) => {
+    setPage(next)
+    setSelectedId(null)
+  }
+  const setDates = (apply: () => void) => {
+    apply()
+    goToPage(1)
+  }
   const switchBucket = (value: 'open' | 'history') => {
     setBucket(value)
     setPage(1)
@@ -222,7 +250,7 @@ export default function MyTasksTab() {
                 />
               </span>
               <span className="text-[11px] font-semibold whitespace-nowrap text-slate-500 tabular-nums">
-                {stats.done}/{stats.total} total items verified today
+                {stats.done}/{stats.total} items done
               </span>
             </div>
           )}
@@ -264,61 +292,130 @@ export default function MyTasksTab() {
               <input
                 type="search"
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(e) => {
+                  setSearch(e.target.value)
+                  setPage(1)
+                }}
                 placeholder="Search tasks, departments or people…"
                 aria-label="Search tasks"
                 className="h-9 w-full rounded-xl border border-slate-200 bg-slate-50 pr-3 pl-8 text-xs outline-none transition focus:border-[#7C3AED] focus:bg-white focus:ring-2 focus:ring-[#7C3AED]/15"
               />
+            </div>
+            <div className="flex items-center gap-2">
+              {bucket === 'open' ? (
+                <div className="min-w-0 flex-1">
+                  <Input
+                    type="date"
+                    aria-label="Tasks of the day"
+                    placeholder="All days"
+                    value={day}
+                    onChange={(e) => setDates(() => setDay(e.target.value))}
+                  />
+                </div>
+              ) : (
+                <>
+                  <div className="min-w-0 flex-1">
+                    <Input
+                      type="date"
+                      aria-label="Tasks from"
+                      placeholder="From"
+                      value={historyFrom}
+                      {...(historyTo ? { max: historyTo } : {})}
+                      onChange={(e) => setDates(() => setHistoryFrom(e.target.value))}
+                    />
+                  </div>
+                  <span className="text-xs text-slate-400">to</span>
+                  <div className="min-w-0 flex-1">
+                    <Input
+                      type="date"
+                      aria-label="Tasks to"
+                      placeholder="To"
+                      value={historyTo}
+                      {...(historyFrom ? { min: historyFrom } : {})}
+                      onChange={(e) => setDates(() => setHistoryTo(e.target.value))}
+                    />
+                  </div>
+                </>
+              )}
+              {(from || to) && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setDates(() => {
+                      if (bucket === 'open') return setDay('')
+                      setHistoryFrom('')
+                      setHistoryTo('')
+                    })
+                  }
+                  className="shrink-0 rounded-lg px-2 py-1 text-[11px] font-semibold text-[#7C3AED] hover:bg-violet-50"
+                >
+                  All dates
+                </button>
+              )}
             </div>
           </div>
 
           <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto p-4">
             {isLoading ? (
               Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-28 rounded-2xl" />)
-            ) : filtered.length === 0 ? (
+            ) : filtered.length === 0 && upcomingTasks.length === 0 ? (
               <p className="px-2 py-10 text-center text-xs text-slate-400">
                 {search
                   ? 'No task matches your search.'
-                  : bucket === 'open'
-                    ? 'Nothing to do right now.'
-                    : 'No finished tasks yet.'}
+                  : previewing && upcoming.isError
+                    ? 'Upcoming tasks could not be loaded.'
+                    : from || to
+                      ? 'No tasks for these dates.'
+                      : bucket === 'open'
+                        ? 'Nothing to do right now.'
+                        : 'No finished tasks yet.'}
               </p>
             ) : (
-              filtered.map((task) => (
-                <TaskCard
-                  key={task.id}
-                  task={task}
-                  now={now}
-                  selected={task.id === activeId}
-                  onSelect={() => setSelectedId(task.id)}
-                />
-              ))
+              <>
+                {shown.map((task) => (
+                  <TaskCard
+                    key={task.id}
+                    task={task}
+                    now={now}
+                    selected={task.id === activeId}
+                    onSelect={() => setSelectedId(task.id)}
+                  />
+                ))}
+                {upcomingTasks.map((task) => (
+                  <div key={task.id} className="rounded-2xl border border-dashed border-sky-200 bg-sky-50/50 p-3.5">
+                    <span className="flex items-start justify-between gap-2">
+                      <span className="truncate text-sm font-bold text-[#0F172A]">{task.checklist.title}</span>
+                      <span className="shrink-0 rounded-full bg-sky-100 px-2.5 py-0.5 text-[11px] font-bold text-sky-700">
+                        Upcoming
+                      </span>
+                    </span>
+                    <span className="mt-1 block text-[11px] text-slate-500">
+                      {task.department?.name ?? 'General'} · {formatDateTime(task.scheduledFor)} –{' '}
+                      {formatDateTime(task.dueAt)}
+                    </span>
+                  </div>
+                ))}
+              </>
             )}
           </div>
 
-          {bucket === 'history' && pagination && pagination.totalPages > 1 && (
+          {totalPages > 1 && (
             <div className="flex items-center justify-between border-t border-slate-100 px-4 py-2.5 text-xs text-slate-500">
               <button
                 type="button"
-                disabled={page <= 1}
-                onClick={() => {
-                  setPage((p) => p - 1)
-                  setSelectedId(null)
-                }}
+                disabled={currentPage <= 1}
+                onClick={() => goToPage(currentPage - 1)}
                 className="rounded-lg border border-slate-200 px-3 py-1 font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-40"
               >
                 Previous
               </button>
               <span>
-                Page {pagination.page} of {pagination.totalPages}
+                Page {currentPage} of {totalPages}
               </span>
               <button
                 type="button"
-                disabled={page >= pagination.totalPages}
-                onClick={() => {
-                  setPage((p) => p + 1)
-                  setSelectedId(null)
-                }}
+                disabled={currentPage >= totalPages}
+                onClick={() => goToPage(currentPage + 1)}
                 className="rounded-lg border border-slate-200 px-3 py-1 font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-40"
               >
                 Next

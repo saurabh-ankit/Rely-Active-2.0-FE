@@ -13,10 +13,13 @@ import {
   getTaskHandoffCandidatesAPI,
   getTaskOccurrenceAPI,
   getTaskOccurrencesAPI,
+  getMyUpcomingTasksAPI,
+  getUpcomingTasksAPI,
   getTaskScopeAPI,
   handOffTaskOccurrenceAPI,
   removeTaskAssignmentAPI,
   reopenTaskOccurrenceAPI,
+  reviewTaskItemAPI,
   setTaskChecklistStatusAPI,
   startTaskOccurrenceAPI,
   submitTaskOccurrenceAPI,
@@ -170,6 +173,24 @@ export const useTaskOccurrencesQuery = (params: TaskOccurrenceQueryParams = {}, 
   })
 }
 
+export const useMyUpcomingTasksQuery = (date: string, enabled = true) => {
+  const locationId = useLocationId()
+  return useQuery({
+    queryKey: [TASK_CHECKLIST_KEYS.occurrences, locationId, 'my-upcoming', date],
+    queryFn: () => getMyUpcomingTasksAPI(locationId!, { date }),
+    enabled: !!locationId && enabled,
+  })
+}
+
+export const useUpcomingTasksQuery = (params: { date: string; departmentId?: string }, enabled = true) => {
+  const locationId = useLocationId()
+  return useQuery({
+    queryKey: [TASK_CHECKLIST_KEYS.occurrences, locationId, 'upcoming', params],
+    queryFn: () => getUpcomingTasksAPI(locationId!, params),
+    enabled: !!locationId && enabled,
+  })
+}
+
 export const useTaskOccurrenceQuery = (id?: string | null) => {
   const locationId = useLocationId()
   return useQuery({
@@ -216,6 +237,28 @@ export const useReopenTaskOccurrenceMutation = () => {
   })
 }
 
+export const useReviewTaskItemMutation = () => {
+  const locationId = useLocationId()
+  const invalidate = useInvalidateAll()
+  return useMutation({
+    mutationFn: ({
+      id,
+      itemId,
+      ...input
+    }: {
+      id: string
+      itemId: string
+      decision: 'APPROVE' | 'REJECT'
+      reason?: string
+    }) => reviewTaskItemAPI(locationId!, id, itemId, input),
+    onSuccess: (_data, { decision }) => {
+      toast.success(decision === 'APPROVE' ? 'Item approved' : 'Item rejected')
+      return invalidate()
+    },
+    onError: (error: ApiError) => toast.error(errorMessage(error, 'Could not save the review')),
+  })
+}
+
 export const useTaskHandoffCandidatesQuery = (id: string | null, enabled: boolean) => {
   const locationId = useLocationId()
   return useQuery({
@@ -229,10 +272,10 @@ export const useHandOffTaskMutation = () => {
   const locationId = useLocationId()
   const invalidate = useInvalidateAll()
   return useMutation({
-    mutationFn: ({ id, userId, note }: { id: string; userId: string | null; note?: string }) =>
-      handOffTaskOccurrenceAPI(locationId!, id, { userId, ...(note ? { note } : {}) }),
+    mutationFn: ({ id, ...input }: { id: string; userIds?: string[]; userId?: null; note?: string }) =>
+      handOffTaskOccurrenceAPI(locationId!, id, input),
     onSuccess: (_data, vars) => {
-      toast.success(vars.userId ? 'Task handed off' : 'Task taken back')
+      toast.success(vars.userIds ? 'Task handed off' : 'Task taken back')
       return invalidate()
     },
     onError: (error: ApiError) => toast.error(errorMessage(error, 'Could not hand off the task')),

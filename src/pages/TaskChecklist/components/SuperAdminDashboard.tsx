@@ -3,6 +3,7 @@ import { useMemo, useRef, useState } from 'react'
 import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from 'recharts'
 import { ChartContainer, ChartTooltip, ChartTooltipContent } from '@/components/ui/chart'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
+import { DatePicker } from '@/components/ui/date-picker'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useDepartmentsQuery } from '@/hooks/react-query/rbac'
 import {
@@ -10,6 +11,7 @@ import {
   useTaskChecklistsQuery,
   useTaskDashboardQuery,
   useTaskOccurrencesQuery,
+  useUpcomingTasksQuery,
 } from '@/hooks/react-query/taskChecklist'
 import { useLocationContext } from '@/hooks/useLocation'
 import type { TaskDashboardGroup } from '@/lib/types/taskChecklist'
@@ -23,6 +25,7 @@ import AllocationCard from './AllocationCard'
 import { TablePagination } from './TablePagination'
 import { TaskStatusBadge } from './StatusBadge'
 import { TaskDialog } from './TaskDialog'
+import UpcomingTasks from './UpcomingTasks'
 
 function ExportButton({ params }: { params: Record<string, string> }) {
   const exportReport = useExportTaskDashboardMutation()
@@ -123,6 +126,7 @@ export default function SuperAdminDashboard() {
   const [scope, setScope] = useState('')
   const [tab, setTab] = useState('all')
   const [page, setPage] = useState(1)
+  const [date, setDate] = useState(todayYmd)
   const [limit, setLimit] = useState(10)
   const [openId, setOpenId] = useState<string | null>(null)
   const tableRef = useRef<HTMLDivElement>(null)
@@ -143,8 +147,13 @@ export default function SuperAdminDashboard() {
     page,
     limit,
     ...(statuses ? { status: statuses } : {}),
+    ...(date ? { from: date, to: date, dateField: 'active' as const } : {}),
     ...(departmentId ? { departmentId } : {}),
   })
+  // Tasks that have not opened yet are pending, so only those two tabs preview them
+  const previews = date > todayYmd() && (tab === 'all' || tab === 'pending')
+  const upcoming = useUpcomingTasksQuery({ date, ...(departmentId ? { departmentId } : {}) }, previews)
+  const upcomingTasks = previews ? (upcoming.data ?? []) : []
 
   const trend = data?.trend ?? []
   const hasTrend = trend.some((t) => t.total > 0)
@@ -247,6 +256,7 @@ export default function SuperAdminDashboard() {
               }
               onClick={() => {
                 setTab(data.summary.overdue > 0 ? 'overdue' : 'missed')
+                setDate('')
                 setPage(1)
                 tableRef.current?.scrollIntoView({ behavior: 'smooth' })
               }}
@@ -353,22 +363,35 @@ export default function SuperAdminDashboard() {
           title="Recent escalations & active tasks"
           subtitle={
             departmentId
-              ? 'Latest tasks of the selected department, newest first.'
-              : 'The latest tasks at this property, newest first.'
+              ? 'Tasks of the selected department for the chosen date.'
+              : 'Tasks at this property for the chosen date.'
           }
           action={
-            <PillGroup
-              label="Task status"
-              value={tab}
-              onChange={(v) => {
-                setTab(v)
-                setPage(1)
-              }}
-              options={STATUS_TABS.map((t) => ({ value: t.value, label: t.label }))}
-            />
+            <div className="flex flex-wrap items-center gap-2">
+              <DatePicker
+                aria-label="Tasks due on"
+                placeholder="Any due date"
+                className="w-40"
+                value={date}
+                onChange={(v) => {
+                  setDate(v)
+                  setPage(1)
+                }}
+              />
+              <PillGroup
+                label="Task status"
+                value={tab}
+                onChange={(v) => {
+                  setTab(v)
+                  setPage(1)
+                }}
+                options={STATUS_TABS.map((t) => ({ value: t.value, label: t.label }))}
+              />
+            </div>
           }
         >
-          <div className="overflow-x-auto">
+          <UpcomingTasks tasks={upcomingTasks} failed={previews && upcoming.isError} />
+          <div className={cn('overflow-x-auto', upcomingTasks.length > 0 && !tasks.data?.items.length && 'hidden')}>
             <table className="w-full border-collapse text-left">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/80">
@@ -413,7 +436,7 @@ export default function SuperAdminDashboard() {
                         )}
                       </td>
                       <td className="px-4 py-3.5 text-xs font-medium text-slate-700">
-                        {t.assignee ? personName(t.assignee) : 'Shared'}
+                        {t.assignee ? personName(t.assignee) : t.sharedWith?.join(', ') || 'Shared'}
                         {t.handedOffTo && (
                           <span className="mt-0.5 block text-[11px] font-semibold text-[#7C3AED]">
                             → handed off to {personName(t.handedOffTo)}

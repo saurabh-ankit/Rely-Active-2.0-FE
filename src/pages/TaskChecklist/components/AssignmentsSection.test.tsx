@@ -42,11 +42,16 @@ vi.mock('@/hooks/react-query/user', () => ({
 import { AssignmentsSection } from './AssignmentsSection'
 
 let latest: TaskAssignmentInput[] = []
-function Harness({ defaultDepartmentId }: { defaultDepartmentId?: string }) {
+const pick = (name: string) => {
+  fireEvent.click(screen.getByRole('button', { name: /Departments|Choose departments|Housekeeping|Security/ }))
+  fireEvent.click(screen.getByRole('checkbox', { name }))
+}
+
+function Harness({ defaultDepartmentIds = [] }: { defaultDepartmentIds?: string[] }) {
   const [value, setValue] = useState<TaskAssignmentInput[]>([])
   return (
     <AssignmentsSection
-      defaultDepartmentId={defaultDepartmentId ?? null}
+      defaultDepartmentIds={defaultDepartmentIds}
       value={value}
       onChange={(next) => {
         latest = next
@@ -61,10 +66,10 @@ describe('AssignmentsSection', () => {
 
   it('lists nobody until a department is chosen, then shows its people with role tags', () => {
     render(<Harness />)
-    expect(screen.getByText(/Choose a department to see its employees/)).toBeTruthy()
+    expect(screen.getByText(/Choose one or more departments/)).toBeTruthy()
     expect(screen.queryByText('Asha Test')).toBeNull()
 
-    fireEvent.change(screen.getByLabelText('Department'), { target: { value: 'hk' } })
+    pick('Housekeeping')
 
     expect(screen.getByText('Asha Test')).toBeTruthy()
     expect(screen.getByText('Ben Test')).toBeTruthy()
@@ -74,7 +79,7 @@ describe('AssignmentsSection', () => {
   })
 
   it('starts on the checklist department and selects everyone with Select all', () => {
-    render(<Harness defaultDepartmentId="hk" />)
+    render(<Harness defaultDepartmentIds={['hk']} />)
     expect(screen.getByText('Asha Test')).toBeTruthy()
 
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select all employees' }))
@@ -87,16 +92,16 @@ describe('AssignmentsSection', () => {
     expect(latest).toEqual([])
   })
 
-  it('keeps people already picked when switching to another department', () => {
-    render(<Harness defaultDepartmentId="hk" />)
+  it('lists the people of every chosen department', () => {
+    render(<Harness defaultDepartmentIds={['hk']} />)
     fireEvent.click(screen.getByRole('checkbox', { name: 'Ben Test' }))
-    fireEvent.change(screen.getByLabelText('Department'), { target: { value: 'sec' } })
+    pick('Security')
     fireEvent.click(screen.getByRole('checkbox', { name: 'Chitra Test' }))
     expect(latest.map((a) => (a.targetType === 'USER' ? a.userId : a.targetType))).toEqual(['u2', 'u3'])
   })
 
   it('assigns the whole department as one row, replacing individual picks', () => {
-    render(<Harness defaultDepartmentId="hk" />)
+    render(<Harness defaultDepartmentIds={['hk']} />)
     fireEvent.click(screen.getByRole('checkbox', { name: 'Ben Test' }))
     fireEvent.click(screen.getByRole('checkbox', { name: /Whole department/ }))
     expect(latest).toEqual([{ targetType: 'DEPARTMENT', departmentId: 'hk', completionMode: 'EACH' }])

@@ -17,6 +17,8 @@ import type {
   TaskOccurrenceQueryParams,
   TaskScope,
   TaskSubmission,
+  MyUpcomingTask,
+  UpcomingTask,
 } from '@/lib/types/taskChecklist'
 
 type ApiResponse<T> = { success: boolean; message?: string; data: T }
@@ -92,6 +94,17 @@ export const getTaskOccurrencesAPI = async (locationId: string, params: TaskOccu
   return response.data.data
 }
 
+export const getUpcomingTasksAPI = async (locationId: string, params: { date: string; departmentId?: string }) => {
+  const response = await api.get<ApiResponse<UpcomingTask[]>>(url(ep.upcoming, locationId), { params })
+  return response.data.data
+}
+
+/** My own tasks of a future day, worked out from the schedules. */
+export const getMyUpcomingTasksAPI = async (locationId: string, params: { date: string }) => {
+  const response = await api.get<ApiResponse<MyUpcomingTask[]>>(url(ep.myUpcoming, locationId), { params })
+  return response.data.data
+}
+
 export const getTaskOccurrenceAPI = async (locationId: string, id: string) => {
   const response = await api.get<ApiResponse<TaskOccurrence>>(url(ep.occurrence, locationId, { id }))
   return response.data.data
@@ -138,16 +151,26 @@ export const reopenTaskOccurrenceAPI = async (locationId: string, id: string, no
   return response.data.data
 }
 
+export const reviewTaskItemAPI = async (
+  locationId: string,
+  id: string,
+  itemId: string,
+  input: { decision: 'APPROVE' | 'REJECT'; reason?: string },
+) => {
+  const response = await api.post<ApiResponse<TaskOccurrence>>(url(ep.reviewItem, locationId, { id, itemId }), input)
+  return response.data.data
+}
+
 export const getTaskHandoffCandidatesAPI = async (locationId: string, id: string) => {
   const response = await api.get<ApiResponse<TaskHandoffCandidate[]>>(url(ep.handoffCandidates, locationId, { id }))
   return response.data.data
 }
 
-/** `userId` null takes the task back from whoever it was handed to. */
+/** `userIds` hands the task to those people; `userId` null takes it back from whoever it was handed to. */
 export const handOffTaskOccurrenceAPI = async (
   locationId: string,
   id: string,
-  input: { userId: string | null; note?: string },
+  input: { userIds?: string[]; userId?: null; note?: string },
 ) => {
   const response = await api.post<ApiResponse<TaskOccurrence>>(url(ep.handoff, locationId, { id }), input)
   return response.data.data

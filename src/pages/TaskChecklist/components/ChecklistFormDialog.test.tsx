@@ -28,8 +28,7 @@ vi.mock('@/hooks/useLocation', () => ({
 
 import { ChecklistFormDialog } from './ChecklistFormDialog'
 
-const optionsOf = (id: string) =>
-  Array.from((document.getElementById(id) as HTMLSelectElement).options).map((o) => o.textContent)
+const departmentDropdown = () => document.getElementById('tc-dept') as HTMLButtonElement
 
 describe('ChecklistFormDialog', () => {
   afterEach(cleanup)
@@ -71,19 +70,23 @@ describe('ChecklistFormDialog', () => {
     expect(create).toHaveBeenCalledTimes(1)
   })
 
-  it('lets a Super Admin pick any department and add other properties', () => {
+  it('lets a Super Admin pick any department, without offering other properties', () => {
     scope.value = { all: true, departments: [] }
     render(<ChecklistFormDialog open checklist={null} onClose={() => {}} />)
-    expect(optionsOf('tc-dept')).toContain('Housekeeping')
-    expect(screen.getByText('Other Home')).toBeTruthy()
+    fireEvent.click(departmentDropdown())
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Housekeeping' }))
+    expect(departmentDropdown().textContent).toBe('Housekeeping')
+    expect(screen.queryByText('Other Home')).toBeNull()
   })
 
-  it('limits a department admin to their own department and property', () => {
+  it('limits a department admin to their own department', () => {
     scope.value = { all: false, departments: [{ id: 'ev', name: 'Event' }] }
     try {
       render(<ChecklistFormDialog open checklist={null} onClose={() => {}} />)
-      expect(optionsOf('tc-dept')).not.toContain('Housekeeping')
-      expect((document.getElementById('tc-dept') as HTMLSelectElement).value).toBe('ev')
+      expect(departmentDropdown().textContent).toBe('Event')
+      fireEvent.click(departmentDropdown())
+      expect(screen.getByRole('checkbox', { name: 'Event' })).toBeTruthy()
+      expect(screen.queryByRole('checkbox', { name: 'Housekeeping' })).toBeNull()
       expect(screen.queryByText('Other Home')).toBeNull()
     } finally {
       scope.value = { all: true, departments: [] }

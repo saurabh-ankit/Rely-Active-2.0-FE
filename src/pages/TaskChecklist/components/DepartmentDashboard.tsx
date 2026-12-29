@@ -1,18 +1,22 @@
 import { AlertTriangle, CheckCircle2, ChevronRight, Clock3, ListChecks, Download } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { DatePicker } from '@/components/ui/date-picker'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
   useExportTaskDashboardMutation,
   useTaskDashboardQuery,
   useTaskOccurrencesQuery,
+  useUpcomingTasksQuery,
 } from '@/hooks/react-query/taskChecklist'
+import { cn } from '@/lib/utils'
 import { SCHEDULE_TYPE_LABELS, formatDateTime, periodLabel, personName } from '../constants'
 import AllocationCard from './AllocationCard'
 import { Card2, KpiCard, PillGroup } from './dashboardShared'
 import { PERIODS, STATUS_TABS, pct, todayYmd, ymdDaysAgo, type PeriodDays } from './dashboardUtils'
 import { TaskStatusBadge } from './StatusBadge'
 import { TaskDialog } from './TaskDialog'
+import UpcomingTasks from './UpcomingTasks'
 
 const PAGE_SIZE = 10
 
@@ -24,6 +28,7 @@ export default function DepartmentDashboard() {
   const [days, setDays] = useState<PeriodDays>(30)
   const [tab, setTab] = useState('all')
   const [page, setPage] = useState(1)
+  const [date, setDate] = useState(todayYmd)
   const [openId, setOpenId] = useState<string | null>(null)
   const exportReport = useExportTaskDashboardMutation()
 
@@ -36,7 +41,12 @@ export default function DepartmentDashboard() {
     page,
     limit: PAGE_SIZE,
     ...(statuses ? { status: statuses } : {}),
+    ...(date ? { from: date, to: date, dateField: 'active' as const } : {}),
   })
+  // Tasks that have not opened yet are pending, so only those two tabs preview them
+  const previews = date > todayYmd() && (tab === 'all' || tab === 'pending')
+  const upcoming = useUpcomingTasksQuery({ date }, previews)
+  const upcomingTasks = previews ? (upcoming.data ?? []) : []
 
   const name = data?.departments.length ? data.departments.map((d) => d.name).join(', ') : 'Your'
   const pagination = tasks.data?.pagination
@@ -106,6 +116,7 @@ export default function DepartmentDashboard() {
               footer={`${data.summary.overdue} overdue · ${data.summary.missed} missed`}
               onClick={() => {
                 setTab('overdue')
+                setDate('')
                 setPage(1)
               }}
             />
@@ -122,19 +133,32 @@ export default function DepartmentDashboard() {
 
       <Card2
         title="Department task list"
-        subtitle="Newest first."
+        subtitle="Tasks for the chosen date."
         action={
-          <PillGroup
-            label="Task status"
-            value={tab}
-            onChange={(v) => {
-              setTab(v)
-              setPage(1)
-            }}
-            options={STATUS_TABS.map((t) => ({ value: t.value, label: t.label }))}
-          />
+          <div className="flex flex-wrap items-center gap-2">
+            <DatePicker
+              aria-label="Tasks due on"
+              placeholder="Any due date"
+              className="w-40"
+              value={date}
+              onChange={(v) => {
+                setDate(v)
+                setPage(1)
+              }}
+            />
+            <PillGroup
+              label="Task status"
+              value={tab}
+              onChange={(v) => {
+                setTab(v)
+                setPage(1)
+              }}
+              options={STATUS_TABS.map((t) => ({ value: t.value, label: t.label }))}
+            />
+          </div>
         }
       >
+        <UpcomingTasks tasks={upcomingTasks} failed={previews && upcoming.isError} />
         {tasks.isLoading ? (
           <div className="space-y-2 p-5">
             {Array.from({ length: 3 }, (_, i) => (
@@ -142,7 +166,9 @@ export default function DepartmentDashboard() {
             ))}
           </div>
         ) : (tasks.data?.items ?? []).length === 0 ? (
-          <p className="p-8 text-center text-xs text-slate-500">No tasks found for this status filter.</p>
+          <p className={cn('p-8 text-center text-xs text-slate-500', upcomingTasks.length > 0 && 'hidden')}>
+            No tasks found for these filters.
+          </p>
         ) : (
           <ul className="divide-y divide-slate-100">
             {(tasks.data?.items ?? []).map((t) => (
@@ -161,7 +187,7 @@ export default function DepartmentDashboard() {
                       : ''}
                     Assigned to{' '}
                     <strong className="font-semibold text-slate-700">
-                      {t.assignee ? personName(t.assignee) : 'a shared group'}
+                      {t.assignee ? personName(t.assignee) : t.sharedWith?.join(', ') || 'a shared group'}
                     </strong>
                     {t.handedOffTo && (
                       <>

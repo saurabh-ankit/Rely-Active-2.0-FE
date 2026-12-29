@@ -44,11 +44,12 @@ import {
   describeSchedule,
   formatDateTime,
   timeAgo,
+  departmentsOf,
 } from '../constants'
 import { AssignDialog } from './AssignDialog'
 import { ChecklistFormDialog } from './ChecklistFormDialog'
 import { Card2, PillGroup } from './dashboardShared'
-import { TH } from './dashboardUtils'
+import { TH, todayYmd } from './dashboardUtils'
 import { TablePagination } from './TablePagination'
 import { ChecklistStatusBadge, TaskStatusBadge } from './StatusBadge'
 
@@ -59,7 +60,15 @@ const COLUMNS = 7
 const FILTER_SELECT =
   'min-w-40 [&>select]:h-9 [&>select]:rounded-xl [&>select]:bg-slate-50 [&>select]:text-xs [&>select]:font-semibold'
 
-const TASK_STATUS_FILTERS: TaskStatusFilter[] = ['PENDING', 'IN_PROGRESS', 'OVERDUE', 'COMPLETED', 'MISSED', 'NONE']
+const TASK_STATUS_FILTERS: TaskStatusFilter[] = [
+  'PENDING',
+  'IN_PROGRESS',
+  'AWAITING_APPROVAL',
+  'OVERDUE',
+  'COMPLETED',
+  'MISSED',
+  'NONE',
+]
 
 const STATUS_OPTIONS: ReadonlyArray<{ value: TaskChecklistStatus | ''; label: string }> = [
   { value: '', label: 'All' },
@@ -72,9 +81,10 @@ const STATUS_OPTIONS: ReadonlyArray<{ value: TaskChecklistStatus | ''; label: st
 const ITEM_MENU = 'rounded-xl px-3 py-2 text-xs font-semibold'
 
 /** Whether the work behind a checklist got done: how its latest task stands, and the tally so far. */
-function LatestTask({ progress }: { progress: TaskChecklist['progress'] }) {
+function LatestTask({ progress, ranged }: { progress: TaskChecklist['progress']; ranged: boolean }) {
   const latest = progress?.latest
-  if (!progress || !latest) return <span className="text-xs text-slate-400">No task yet</span>
+  // With a date range, a listed checklist with no task in it is one still to open
+  if (!progress || !latest) return <span className="text-xs text-slate-400">{ranged ? 'Upcoming' : 'No task yet'}</span>
   const done = latest.status === 'COMPLETED'
   return (
     <div className="space-y-1">
@@ -100,12 +110,14 @@ function LatestTask({ progress }: { progress: TaskChecklist['progress'] }) {
 function ChecklistRow({
   checklist,
   canManage,
+  ranged,
   onEdit,
   onAssign,
   onDelete,
 }: {
   checklist: TaskChecklist
   canManage: boolean
+  ranged: boolean
   onEdit: () => void
   onAssign: () => void
   onDelete: () => void
@@ -196,7 +208,7 @@ function ChecklistRow({
           )}
         </td>
         <td className="px-4 py-3.5">
-          <LatestTask progress={checklist.progress} />
+          <LatestTask progress={checklist.progress} ranged={ranged} />
         </td>
         <td className="px-4 py-3.5">
           <ChecklistStatusBadge status={checklist.status} />
@@ -320,8 +332,12 @@ export default function ChecklistsTab() {
   const [taskStatus, setTaskStatus] = useState<TaskStatusFilter | ''>('')
   const [departmentId, setDepartmentId] = useState('')
   const [search, setSearch] = useState('')
-  const [createdFrom, setCreatedFrom] = useState('')
-  const [createdTo, setCreatedTo] = useState('')
+  // null = not picked yet: today, except on the tabs whose checklists create no tasks and would come up empty
+  const [pickedFrom, setTaskFrom] = useState<string | null>(null)
+  const [pickedTo, setTaskTo] = useState<string | null>(null)
+  const defaultDate = status === '' || status === 'ACTIVE' ? todayYmd() : ''
+  const taskFrom = pickedFrom ?? defaultDate
+  const taskTo = pickedTo ?? defaultDate
   const [page, setPage] = useState(1)
   const [limit, setLimit] = useState(20)
   const [form, setForm] = useState<{ open: boolean; checklist: TaskChecklist | null }>({ open: false, checklist: null })
@@ -337,12 +353,12 @@ export default function ChecklistsTab() {
     ...(taskStatus ? { taskStatus } : {}),
     ...(departmentId ? { departmentId } : {}),
     ...(search.trim() ? { search: search.trim() } : {}),
-    ...(createdFrom ? { createdFrom } : {}),
-    ...(createdTo ? { createdTo } : {}),
+    ...(taskFrom ? { taskFrom } : {}),
+    ...(taskTo ? { taskTo } : {}),
   })
   const checklists = data?.items ?? []
   const pagination = data?.pagination
-  const filtered = !!(status || scheduleType || taskStatus || departmentId || search.trim() || createdFrom || createdTo)
+  const filtered = !!(status || scheduleType || taskStatus || departmentId || search.trim() || taskFrom || taskTo)
   const reset = () => setPage(1)
 
   return (
@@ -438,18 +454,18 @@ export default function ChecklistsTab() {
 
           <span className="mx-1 hidden h-5 w-px bg-slate-200 sm:block" aria-hidden />
 
-          <div className="flex items-center gap-2" role="group" aria-label="Created date range">
-            <span className="text-xs font-semibold text-slate-500">Created</span>
+          <div className="flex items-center gap-2" role="group" aria-label="Task date range">
+            <span className="text-xs font-semibold text-slate-500">Task date</span>
             <div className="w-36">
               <Input
-                id="tc-created-from"
+                id="tc-task-from"
                 type="date"
-                aria-label="Created from"
+                aria-label="Tasks from"
                 placeholder="From"
-                value={createdFrom}
-                {...(createdTo ? { max: createdTo } : {})}
+                value={taskFrom}
+                {...(taskTo ? { max: taskTo } : {})}
                 onChange={(e) => {
-                  setCreatedFrom(e.target.value)
+                  setTaskFrom(e.target.value)
                   reset()
                 }}
               />
@@ -457,14 +473,14 @@ export default function ChecklistsTab() {
             <span className="text-xs text-slate-400">to</span>
             <div className="w-36">
               <Input
-                id="tc-created-to"
+                id="tc-task-to"
                 type="date"
-                aria-label="Created to"
+                aria-label="Tasks to"
                 placeholder="To"
-                value={createdTo}
-                {...(createdFrom ? { min: createdFrom } : {})}
+                value={taskTo}
+                {...(taskFrom ? { min: taskFrom } : {})}
                 onChange={(e) => {
-                  setCreatedTo(e.target.value)
+                  setTaskTo(e.target.value)
                   reset()
                 }}
               />
@@ -480,8 +496,8 @@ export default function ChecklistsTab() {
                 setTaskStatus('')
                 setDepartmentId('')
                 setSearch('')
-                setCreatedFrom('')
-                setCreatedTo('')
+                setTaskFrom('')
+                setTaskTo('')
                 reset()
               }}
               className="ml-auto inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-[#4F46E5] transition hover:bg-indigo-50"
@@ -542,6 +558,7 @@ export default function ChecklistsTab() {
                   <ChecklistRow
                     key={c.id}
                     checklist={c}
+                    ranged={!!(taskFrom || taskTo)}
                     canManage={access.canUpdate}
                     onEdit={() => setForm({ open: true, checklist: c })}
                     onAssign={() => setAssigning(c)}
@@ -575,7 +592,9 @@ export default function ChecklistsTab() {
       />
       <AssignDialog
         checklist={assigning}
-        lockedDepartmentId={restricted ? (assigning?.departmentId ?? null) : null}
+        lockedDepartmentIds={
+          restricted && assigning ? departmentsOf(assigning).filter((id) => departments.some((d) => d.id === id)) : null
+        }
         onClose={() => setAssigning(null)}
       />
       <ConfirmDialog

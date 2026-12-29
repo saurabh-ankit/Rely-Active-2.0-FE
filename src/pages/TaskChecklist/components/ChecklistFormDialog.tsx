@@ -1,5 +1,5 @@
 import { ArrowDown, ArrowUp, CalendarClock, Plus, Trash2 } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -12,7 +12,6 @@ import {
   useTaskScopeQuery,
   useUpdateTaskChecklistMutation,
 } from '@/hooks/react-query/taskChecklist'
-import { useLocationContext } from '@/hooks/useLocation'
 import { validateTaskChecklistForm, type ChecklistErrors } from '@/lib/validations/taskChecklist'
 import type {
   TaskAssignmentInput,
@@ -23,8 +22,17 @@ import type {
   TaskScheduleType,
 } from '@/lib/types/taskChecklist'
 import { cn } from '@/lib/utils'
-import { MONTHS, SCHEDULE_TYPE_LABELS, WEEKDAYS, defaultTimesFrom, describeSchedule, istNow } from '../constants'
+import {
+  MONTHS,
+  SCHEDULE_TYPE_LABELS,
+  WEEKDAYS,
+  defaultTimesFrom,
+  departmentsOf,
+  describeSchedule,
+  istNow,
+} from '../constants'
 import { AssignmentsSection } from './AssignmentsSection'
+import { DepartmentMultiSelect } from './DepartmentMultiSelect'
 
 /** Starting config for a schedule type. For a checklist that starts today the times begin at the next valid minute. */
 function defaultConfig(type: TaskScheduleType, nowHHmm: string, startsToday: boolean): TaskScheduleConfig {
@@ -506,7 +514,6 @@ function ItemsEditor({
 
 function ChecklistForm({ checklist, onClose }: { checklist: TaskChecklist | null; onClose: () => void }) {
   const editing = !!checklist
-  const { selectedLocationId, selectedLocationName, accessibleLocations } = useLocationContext()
   const { data: allDepartments = [] } = useDepartmentsQuery()
   const { data: scope } = useTaskScopeQuery()
   // A department admin works with their own department only; a Super Admin with any
@@ -532,8 +539,11 @@ function ChecklistForm({ checklist, onClose }: { checklist: TaskChecklist | null
 
   const [title, setTitle] = useState(checklist?.title ?? '')
   const [description, setDescription] = useState(checklist?.description ?? '')
-  const [pickedDepartmentId, setDepartmentId] = useState(checklist?.departmentId ?? '')
-  const departmentId = pickedDepartmentId || (restricted && departments.length === 1 ? departments[0]!.id : '')
+  const [pickedDepartmentIds, setDepartmentIds] = useState(() => (checklist ? departmentsOf(checklist) : []))
+  // A department admin of one department has nothing to choose
+  const departmentIds =
+    pickedDepartmentIds.length || !restricted || departments.length !== 1 ? pickedDepartmentIds : [departments[0]!.id]
+  const ownDepartmentIds = departmentIds.filter((id) => departments.some((d) => d.id === id))
   const [scheduleType, setScheduleType] = useState<TaskScheduleType>(checklist?.scheduleType ?? 'DAILY')
   const [config, setConfig] = useState<TaskScheduleConfig>(
     () => checklist?.scheduleConfig ?? defaultConfig('DAILY', clock.nowHHmm, true),
@@ -556,18 +566,12 @@ function ChecklistForm({ checklist, onClose }: { checklist: TaskChecklist | null
       : [blankItem()],
   )
   const [assignments, setAssignments] = useState<TaskAssignmentInput[]>([])
-  const [extraLocations, setExtraLocations] = useState<string[]>([])
   const [submitted, setSubmitted] = useState(false)
-
-  const otherLocations = useMemo(
-    () => (restricted ? [] : accessibleLocations.filter((l) => l.id && l.id !== selectedLocationId)),
-    [accessibleLocations, selectedLocationId, restricted],
-  )
 
   const values = {
     title: title.trim(),
     description: description.trim() || null,
-    departmentId: departmentId || null,
+    departmentIds,
     scheduleType,
     scheduleConfig: config,
     startDate,
@@ -576,20 +580,17 @@ function ChecklistForm({ checklist, onClose }: { checklist: TaskChecklist | null
     status: publish ? ('ACTIVE' as const) : ('DRAFT' as const),
     items,
     assignments: editing ? [] : assignments,
-    ...(!editing && extraLocations.length && selectedLocationId
-      ? { locationIds: [selectedLocationId, ...extraLocations] }
-      : {}),
   }
   const result = validateTaskChecklistForm(values, { isNew: !editing, ...clock })
   // Errors show after the first Save attempt, then follow the edits live
   // Times in the past are flagged as you pick them; everything else after the first Save attempt
   const LIVE = ['scheduleConfig.time', 'scheduleConfig.dueTime', 'scheduleConfig.times']
-  const needsDepartment = restricted && !departmentId
+  const needsDepartment = restricted && ownDepartmentIds.length === 0
   const errors: ChecklistErrors = {
     ...(submitted
       ? result.errors
       : Object.fromEntries(Object.entries(result.errors).filter(([key]) => LIVE.includes(key)))),
-    ...(submitted && needsDepartment ? { departmentId: 'Choose the department this checklist belongs to' } : {}),
+    ...(submitted && needsDepartment ? { departmentIds: 'Choose the department this checklist belongs to' } : {}),
   }
   const errorCount = Object.keys(errors).length
 
@@ -613,7 +614,6 @@ function ChecklistForm({ checklist, onClose }: { checklist: TaskChecklist | null
     if (editing && checklist) {
       const rest = { ...input }
       delete rest.assignments
-      delete rest.locationIds
       update.mutate({ id: checklist.id, input: rest }, { onSuccess: onClose })
     } else {
       create.mutate(input, { onSuccess: onClose })
@@ -637,33 +637,25 @@ function ChecklistForm({ checklist, onClose }: { checklist: TaskChecklist | null
             />
           </Field>
           <Field
-            label="Department"
+            label="Departments"
             htmlFor="tc-dept"
-            error={errors.departmentId}
+            error={errors.departmentIds}
             required={restricted}
             hint={
               restricted
                 ? 'You can create checklists for your own department only.'
-                : 'Used for reports and to decide which department admin manages this checklist.'
+                : 'Used for reports and to decide which department admins manage this checklist.'
             }
           >
-            <NativeSelect
+            <DepartmentMultiSelect
               id="tc-dept"
-              className="w-full sm:max-w-sm"
-              value={departmentId}
-              onChange={(e) => {
-                setDepartmentId(e.target.value)
-              }}
-            >
-              <NativeSelectOption value="">
-                {restricted ? 'Choose a department' : 'Not tied to one department'}
-              </NativeSelectOption>
-              {departments.map((d) => (
-                <NativeSelectOption key={d.id} value={d.id}>
-                  {d.name}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
+              options={departments}
+              names={allDepartments}
+              value={departmentIds}
+              onChange={setDepartmentIds}
+              placeholder={restricted ? 'Choose a department' : 'Not tied to any department'}
+              invalid={!!errors.departmentIds}
+            />
           </Field>
           <Field label="Description" htmlFor="tc-desc" error={errors.description}>
             <Textarea
@@ -785,9 +777,9 @@ function ChecklistForm({ checklist, onClose }: { checklist: TaskChecklist | null
           <Section step={4} title="Assign to" description="Who receives this checklist and is notified.">
             <div data-invalid={errors.assignments ? 'true' : undefined}>
               <AssignmentsSection
-                key={departmentId}
-                defaultDepartmentId={departmentId || null}
-                lockedDepartmentId={restricted ? departmentId || null : null}
+                key={departmentIds.join()}
+                defaultDepartmentIds={departmentIds}
+                lockedDepartmentIds={restricted ? ownDepartmentIds : null}
                 value={assignments}
                 onChange={setAssignments}
               />
@@ -797,31 +789,6 @@ function ChecklistForm({ checklist, onClose }: { checklist: TaskChecklist | null
                 </p>
               )}
             </div>
-
-            {otherLocations.length > 0 && (
-              <div className="space-y-2 border-t border-gray-100 pt-4">
-                <h4 className="text-xs font-semibold tracking-wide text-gray-500 uppercase">Other properties</h4>
-                <p className="text-xs text-gray-500">
-                  Created at {selectedLocationName ?? 'this property'}. Tick others to create the same checklist there
-                  too; assignees are matched by department, admin or team at each property.
-                </p>
-                <div className="flex flex-wrap gap-x-5 gap-y-2">
-                  {otherLocations.map((l) => (
-                    <CheckRow
-                      key={l.id}
-                      id={`tc-loc-${l.id}`}
-                      className="text-sm text-gray-700"
-                      checked={extraLocations.includes(l.id)}
-                      onChange={(on) =>
-                        setExtraLocations((prev) => (on ? [...prev, l.id] : prev.filter((x) => x !== l.id)))
-                      }
-                    >
-                      {l.property_name}
-                    </CheckRow>
-                  ))}
-                </div>
-              </div>
-            )}
           </Section>
         )}
       </div>

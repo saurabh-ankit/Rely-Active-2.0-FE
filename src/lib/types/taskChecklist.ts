@@ -4,7 +4,8 @@ export type TaskScheduleType = 'ONCE' | 'MULTIPLE_DAILY' | 'DAILY' | 'WEEKLY' | 
 export type TaskChecklistStatus = 'DRAFT' | 'ACTIVE' | 'PAUSED' | 'ARCHIVED'
 export type TaskAssignmentTarget = 'DEPARTMENT' | 'ADMIN' | 'TEAM' | 'USER'
 export type TaskCompletionMode = 'EACH' | 'SHARED'
-export type TaskOccurrenceStatus = 'PENDING' | 'IN_PROGRESS' | 'COMPLETED' | 'OVERDUE' | 'MISSED' | 'CANCELLED'
+export type TaskOccurrenceStatus =
+  'PENDING' | 'IN_PROGRESS' | 'COMPLETED' | 'OVERDUE' | 'MISSED' | 'CANCELLED' | 'AWAITING_APPROVAL'
 export type TaskItemStatus = 'PENDING' | 'DONE' | 'SKIPPED' | 'NOT_APPLICABLE'
 
 export interface TaskScheduleConfig {
@@ -49,6 +50,7 @@ export interface TaskAssignment {
   checklistId: string
   targetType: TaskAssignmentTarget
   departmentId: string | null
+  departmentIds?: string[] | null
   userId: string | null
   managerUserId: string | null
   completionMode: TaskCompletionMode
@@ -116,6 +118,15 @@ export interface TaskOccurrenceItem {
   remarks: string | null
   attachments: { photos: TaskEvidencePhoto[] } | null
   completedAt: string | null
+  /** Who ticked it, when done. */
+  completedByUser?: TaskPerson | null
+  /** Null until the item is done. */
+  approvalStatus?: 'PENDING' | 'APPROVED' | 'REJECTED' | null
+  reviewedByUser?: TaskPerson | null
+  reviewedAt?: string | null
+  rejectionReason?: string | null
+  /** The signed-in person may approve or reject it. */
+  canReview?: boolean
   checklistItem?: TaskChecklistItem
 }
 
@@ -130,6 +141,12 @@ export interface TaskOccurrenceLog {
 }
 
 export interface TaskOccurrence {
+  /** What this viewer may do with the task; sent when one task is loaded. */
+  canWork?: boolean
+  canHandOff?: boolean
+  canReopen?: boolean
+  /** Everyone on a shared task (one with no single assignee). */
+  sharedWith?: string[]
   id: string
   checklistId: string
   assignmentId: string
@@ -138,6 +155,7 @@ export interface TaskOccurrence {
   assigneeUserId: string | null
   /** Set when the assignee handed the task to a colleague: they do the work, the assignee stays accountable. */
   handedOffToUserId?: string | null
+  handedOffToUserIds?: string[] | null
   handedOffByUserId?: string | null
   handedOffAt?: string | null
   periodKey: string
@@ -200,7 +218,7 @@ export type TaskAssignmentInput =
 export interface TaskChecklistInput {
   title: string
   description?: string | null
-  departmentId?: string | null
+  departmentIds?: string[]
   scheduleType: TaskScheduleType
   scheduleConfig: TaskScheduleConfig
   startDate: string
@@ -225,8 +243,8 @@ export interface TaskChecklistQueryParams {
   departmentId?: string
   search?: string
   /** Created on or after / on or before this day (YYYY-MM-DD). */
-  createdFrom?: string
-  createdTo?: string
+  taskFrom?: string
+  taskTo?: string
 }
 
 export interface TaskOccurrenceQueryParams {
@@ -236,10 +254,32 @@ export interface TaskOccurrenceQueryParams {
   bucket?: 'open' | 'history' | 'all'
   from?: string
   to?: string
+  /** `scheduled` (default): `from` / `to` mean the opening date. `active`: the task runs on a day between them. */
+  dateField?: 'scheduled' | 'active'
   departmentId?: string
   userId?: string
   checklistId?: string
   mine?: boolean
+}
+
+/** One of my own tasks of a later day, not created yet. */
+export interface MyUpcomingTask {
+  id: string
+  scheduledFor: string
+  dueAt: string
+  checklist: { id: string; title: string }
+  department: { id: string; name: string } | null
+}
+
+/** A task a schedule will create on a later day. */
+export interface UpcomingTask {
+  id: string
+  scheduledFor: string
+  dueAt: string
+  checklist: { id: string; title: string; scheduleType: TaskScheduleType }
+  department: { id: string; name: string } | null
+  /** How many tasks will be created: one per person, or one for a shared group. */
+  tasks: number
 }
 
 export interface TaskItemSubmission {

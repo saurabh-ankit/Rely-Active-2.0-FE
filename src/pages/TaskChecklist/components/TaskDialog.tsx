@@ -1,11 +1,11 @@
 import { Camera, FileText, History, Loader2, RotateCcw, UserRoundPlus, X } from 'lucide-react'
+import { useAuth } from '@/hooks/useAuth'
 import { useEffect, useMemo, useState } from 'react'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
-import { useAuth } from '@/hooks/useAuth'
 import {
   useHandOffTaskMutation,
   useReopenTaskOccurrenceMutation,
@@ -26,6 +26,7 @@ import {
   opensCountdown,
   personName,
 } from '../constants'
+import ItemReview from './ItemReview'
 import { HandoffDialog } from './HandoffDialog'
 import { TaskStatusBadge } from './StatusBadge'
 
@@ -57,6 +58,13 @@ const initialState = (items: TaskOccurrenceItem[]): Record<string, ItemState> =>
       },
     ]),
   )
+
+const isChanged = (now: ItemState, was: ItemState) =>
+  now.done !== was.done ||
+  now.count !== was.count ||
+  now.remarks !== was.remarks ||
+  now.keptPhotos.length !== was.keptPhotos.length ||
+  now.newPhotos.length > 0
 
 const isImage = (photo: TaskEvidencePhoto) => (photo.contentType ?? '').startsWith('image/')
 
@@ -104,11 +112,12 @@ function TaskForm({
     : 'hover:border-[#4F46E5] hover:text-[#4F46E5]'
   const items = useMemo(() => occurrence.items ?? [], [occurrence.items])
   const [state, setState] = useState(() => initialState(items))
+  // What the form started from: only what differs from it is saved, so a colleague's work is left alone
+  const [base, setBase] = useState(() => initialState(items))
   const [remarks, setRemarks] = useState(occurrence.remarks ?? '')
   const submit = useSubmitTaskOccurrenceMutation()
   const reopen = useReopenTaskOccurrenceMutation()
   const handOff = useHandOffTaskMutation()
-  const { user } = useAuth()
   const [handoffOpen, setHandoffOpen] = useState(false)
 
   // A task cannot be worked before its opening time: the server refuses it, so say so up front
@@ -118,41 +127,60 @@ function TaskForm({
     return () => clearInterval(timer)
   }, [])
   const opensIn = opensCountdown(occurrence.scheduledFor, now)
-  // The assignee (or a department admin) can give an open task to a colleague; the one it was given to cannot pass it on
-  const isDelegate = occurrence.handedOffToUserId === user?.id && occurrence.assigneeUserId !== user?.id
-  const canHandOff =
-    ['PENDING', 'IN_PROGRESS', 'OVERDUE'].includes(occurrence.status) && !!occurrence.departmentId && !isDelegate
+  const { user } = useAuth()
+  const isDelegate =
+    !!occurrence.handedOffToUserId &&
+    (occurrence.handedOffToUserIds ?? [occurrence.handedOffToUserId]).includes(user?.id ?? '') &&
+    occurrence.assigneeUserId !== user?.id
+  // The server says what this viewer may do; an open shared task can be worked only by whoever still has it
+  const canHandOff = !!occurrence.canHandOff
+  const worker = occurrence.canWork !== false
   const handedOffToName = occurrence.handedOffTo ? personName(occurrence.handedOffTo) : null
-  const editable = mode === 'work' && !opensIn && ['PENDING', 'IN_PROGRESS', 'OVERDUE'].includes(occurrence.status)
+  const editable =
+    mode === 'work' && worker && !opensIn && ['PENDING', 'IN_PROGRESS', 'OVERDUE'].includes(occurrence.status)
   const patch = (id: string, change: Partial<ItemState>) =>
     setState((prev) => ({ ...prev, [id]: { ...prev[id]!, ...change } }))
 
   const mandatoryLeft = items.filter((i) => i.checklistItem?.isMandatory && !state[i.id]?.done).length
 
   const toSubmission = () => ({
-    remarks: remarks.trim() || null,
-    items: items.map<TaskItemSubmission>((item) => {
-      const s = state[item.id]!
-      const target = item.checklistItem?.targetCount
-      return {
-        id: item.id,
-        status: s.done ? 'DONE' : 'PENDING',
-        ...(target ? { completedCount: s.count === '' ? null : Number(s.count) } : {}),
-        remarks: s.remarks.trim() || null,
-        keepPhotoUrls: s.keptPhotos.map((p) => p.url),
-        photos: s.newPhotos,
-      }
-    }),
+    remarks: remarks.trim() === (occurrence.remarks ?? '') ? null : remarks.trim() || null,
+    items: items
+      .filter((item) => isChanged(state[item.id]!, base[item.id]!))
+      .map<TaskItemSubmission>((item) => {
+        const s = state[item.id]!
+        const target = item.checklistItem?.targetCount
+        return {
+          id: item.id,
+          status: s.done ? 'DONE' : 'PENDING',
+          ...(target ? { completedCount: s.count === '' ? null : Number(s.count) } : {}),
+          remarks: s.remarks.trim() || null,
+          keepPhotoUrls: s.keptPhotos.map((p) => p.url),
+          photos: s.newPhotos,
+        }
+      }),
   })
+
+  // Something ticked or typed that Save progress would keep
+  const unsaved =
+    items.some((item) => isChanged(state[item.id]!, base[item.id]!)) || remarks.trim() !== (occurrence.remarks ?? '')
 
   const run = (finalize: boolean) =>
     submit.mutate(
       { id: occurrence.id, submission: toSubmission(), finalize },
-      { onSuccess: () => finalize && onClose() },
+      {
+        onSuccess: (updated) => {
+          if (finalize) return onClose()
+          const fresh = initialState(updated.items ?? [])
+          setBase(fresh)
+          setState(fresh)
+        },
+      },
     )
 
   const reset = () => {
     setState(initialState(items))
+    setBase(initialState(items))
     setRemarks(occurrence.remarks ?? '')
   }
 
@@ -163,9 +191,15 @@ function TaskForm({
   const Subtitle = pane ? 'p' : SheetDescription
   const readOnlyNote = opensIn
     ? "This task isn't open yet."
-    : occurrence.status === 'COMPLETED'
-      ? 'This task is completed and archived in History.'
-      : `This task is ${OCCURRENCE_STATUS_LABELS[occurrence.status].toLowerCase()} and can no longer be worked.`
+    : occurrence.status === 'AWAITING_APPROVAL'
+      ? 'Submitted. Waiting for your reporting admin to approve it.'
+      : occurrence.status === 'COMPLETED'
+        ? 'This task is completed and archived in History.'
+        : !worker && ['PENDING', 'IN_PROGRESS', 'OVERDUE'].includes(occurrence.status)
+          ? handedOffToName
+            ? `Handed off to ${handedOffToName}. You can view it but not work on it.`
+            : 'You can view this task but not work on it.'
+          : `This task is ${OCCURRENCE_STATUS_LABELS[occurrence.status].toLowerCase()} and can no longer be worked.`
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -193,7 +227,9 @@ function TaskForm({
             <Title className="text-base font-bold text-[#0F172A]">{checklist?.title ?? 'Task'}</Title>
             <Subtitle className="mt-0.5 text-xs text-slate-500">
               {[
-                occurrence.assignee ? `Assigned to ${personName(occurrence.assignee)}` : 'Shared task',
+                occurrence.assignee
+                  ? `Assigned to ${personName(occurrence.assignee)}`
+                  : `Assigned to ${occurrence.sharedWith?.join(', ') || 'a shared group'}`,
                 checklist ? SCHEDULE_TYPE_LABELS[checklist.scheduleType] : null,
                 `${formatDateTime(occurrence.scheduledFor)} – ${formatDateTime(occurrence.dueAt)}`,
               ]
@@ -286,6 +322,7 @@ function TaskForm({
               const def = item.checklistItem
               const s = state[item.id]!
               const target = def?.targetCount
+              const locked = !editable || item.approvalStatus === 'APPROVED'
               return (
                 <li
                   key={item.id}
@@ -294,7 +331,7 @@ function TaskForm({
                   <label className="flex items-start gap-2.5">
                     <Checkbox
                       checked={s.done}
-                      disabled={!editable}
+                      disabled={locked}
                       onCheckedChange={(checked) => patch(item.id, { done: checked === true })}
                       className="mt-0.5"
                     />
@@ -320,6 +357,11 @@ function TaskForm({
                           <Camera className="size-3" /> Photo needed
                         </span>
                       )}
+                      {item.status === 'DONE' && item.completedByUser && (
+                        <span className="mt-1 block text-[11px] font-semibold text-emerald-700">
+                          Completed by {personName(item.completedByUser)} · {formatDateTime(item.completedAt)}
+                        </span>
+                      )}
                     </span>
                   </label>
 
@@ -331,7 +373,7 @@ function TaskForm({
                         max={target}
                         inputMode="numeric"
                         value={s.count}
-                        disabled={!editable}
+                        disabled={locked}
                         onChange={(e) => patch(item.id, { count: e.target.value })}
                         className="h-8 w-24"
                         aria-label={`${def?.unitLabel ?? 'Count'} covered`}
@@ -342,9 +384,9 @@ function TaskForm({
                     </div>
                   ) : null}
 
-                  {(editable || s.remarks || s.keptPhotos.length > 0) && (
+                  {(!locked || s.remarks || s.keptPhotos.length > 0) && (
                     <div className="mt-2.5 space-y-2 pl-7">
-                      {editable ? (
+                      {!locked ? (
                         <Input
                           value={s.remarks}
                           onChange={(e) => patch(item.id, { remarks: e.target.value })}
@@ -356,7 +398,7 @@ function TaskForm({
                       )}
                       <div className="flex flex-wrap items-center gap-2">
                         <Evidence photos={s.keptPhotos} />
-                        {editable &&
+                        {!locked &&
                           s.keptPhotos.map((photo) => (
                             <button
                               key={photo.url}
@@ -371,7 +413,7 @@ function TaskForm({
                             </button>
                           ))}
                       </div>
-                      {editable && (
+                      {!locked && (
                         <label
                           className={cn(
                             'inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-dashed border-slate-300 px-2.5 py-1.5 text-xs font-medium text-slate-600 transition',
@@ -393,6 +435,7 @@ function TaskForm({
                       )}
                     </div>
                   )}
+                  <ItemReview occurrenceId={occurrence.id} item={item} />
                 </li>
               )
             })}
@@ -484,10 +527,10 @@ function TaskForm({
             onClick={() => setHandoffOpen(true)}
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
           >
-            <UserRoundPlus className="size-3.5" /> {occurrence.handedOffToUserId ? 'Hand off again' : 'Hand off'}
+            <UserRoundPlus className="size-3.5" /> {occurrence.handedOffToUserId ? 'Hand off to more' : 'Hand off'}
           </button>
         )}
-        {mode === 'review' && occurrence.status === 'COMPLETED' && (
+        {occurrence.canReopen && (
           <button
             type="button"
             disabled={reopen.isPending}
@@ -504,7 +547,10 @@ function TaskForm({
               disabled={submit.isPending}
               onClick={() => run(false)}
               className={cn(
-                'rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-60',
+                'rounded-xl border px-4 py-2.5 text-xs font-semibold transition disabled:opacity-60',
+                unsaved
+                  ? 'border-amber-200 bg-amber-50 text-[#D97706] shadow-sm hover:bg-amber-100'
+                  : 'border-slate-200 text-slate-700 hover:bg-slate-50',
                 pane && 'ml-auto',
               )}
             >
@@ -512,7 +558,7 @@ function TaskForm({
             </button>
             <button
               type="button"
-              disabled={submit.isPending || mandatoryLeft > 0}
+              disabled={submit.isPending || mandatoryLeft > 0 || done === 0}
               onClick={() => run(true)}
               className={cn(
                 'inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold shadow-sm transition disabled:opacity-60',
@@ -549,14 +595,8 @@ export function TaskDetail({
   onClose: () => void
   closeLabel?: string
 }) {
-  const { user } = useAuth()
   const { data, isLoading, isError } = useTaskOccurrenceQuery(id)
-  const resolved: TaskDialogMode =
-    mode !== 'auto'
-      ? mode
-      : !data?.assigneeUserId || (data.handedOffToUserId ?? data.assigneeUserId) === user?.id
-        ? 'work'
-        : 'review'
+  const resolved: TaskDialogMode = mode !== 'auto' ? mode : data?.canWork ? 'work' : 'review'
   return (
     <>
       {!data && layout === 'drawer' && <SheetTitle className="sr-only">Task</SheetTitle>}
@@ -565,10 +605,11 @@ export function TaskDetail({
           <Skeleton className="h-64 w-full rounded-2xl" />
         </div>
       )}
-      {isError && <p className="py-8 text-center text-sm text-rose-600">This task could not be loaded.</p>}
+      {/* A failed refresh keeps showing what was loaded */}
+      {isError && !data && <p className="py-8 text-center text-sm text-rose-600">This task could not be loaded.</p>}
       {data && (
         <TaskForm
-          key={`${data.id}:${data.status}:${data.items?.length}`}
+          key={`${data.id}:${data.status}:${data.items?.map((i) => `${i.status}${i.approvalStatus}`).join()}`}
           occurrence={data}
           mode={resolved}
           layout={layout}

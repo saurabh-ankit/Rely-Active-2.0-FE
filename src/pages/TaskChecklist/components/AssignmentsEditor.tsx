@@ -60,7 +60,7 @@ export function AssignmentsEditor({
           key={index}
           className={cn(
             'grid gap-2 rounded-xl border border-gray-200 bg-gray-50/60 p-3',
-            single ? 'sm:grid-cols-[1.4fr_auto_auto]' : 'sm:grid-cols-[1fr_1.4fr_auto_auto]',
+            single ? 'sm:grid-cols-[1.4fr_auto]' : 'sm:grid-cols-[1fr_1.4fr_auto]',
           )}
         >
           {!single && (
@@ -103,17 +103,6 @@ export function AssignmentsEditor({
                 {nameOf(u)}
               </NativeSelectOption>
             ))}
-          </NativeSelect>
-
-          <NativeSelect
-            className="w-full"
-            aria-label="Who completes it"
-            value={a.completionMode}
-            disabled={a.targetType === 'ADMIN' || a.targetType === 'USER'}
-            onChange={(e) => set(index, { ...a, completionMode: e.target.value as TaskCompletionMode })}
-          >
-            <NativeSelectOption value="EACH">Each person</NativeSelectOption>
-            <NativeSelectOption value="SHARED">Any one of them</NativeSelectOption>
           </NativeSelect>
 
           <Button

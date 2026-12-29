@@ -73,7 +73,7 @@ export const taskChecklistFormSchema = z
   .object({
     title: z.string().trim().min(1, 'Title is required').max(200, 'Title is at most 200 characters'),
     description: z.string().trim().max(5000).nullable().optional(),
-    departmentId: z.string().nullable().optional(),
+    departmentIds: z.array(z.string()).max(50).optional(),
     scheduleType: z.enum(['ONCE', 'MULTIPLE_DAILY', 'DAILY', 'WEEKLY', 'MONTHLY', 'QUARTERLY', 'YEARLY']),
     scheduleConfig: scheduleConfigSchema,
     startDate: ymd('Start date'),

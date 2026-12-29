@@ -1,4 +1,4 @@
-import { Loader2 } from 'lucide-react'
+import { Check, Loader2 } from 'lucide-react'
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import {
@@ -19,30 +19,30 @@ import { personName } from '../constants'
 function HandoffForm({ occurrence, onClose }: { occurrence: TaskOccurrence; onClose: () => void }) {
   const { data: candidates = [], isLoading, isError } = useTaskHandoffCandidatesQuery(occurrence.id, true)
   const handOff = useHandOffTaskMutation()
-  const [userId, setUserId] = useState<string | null>(null)
+  const [userIds, setUserIds] = useState<string[]>([])
+  const toggle = (id: string) =>
+    setUserIds((picked) => (picked.includes(id) ? picked.filter((v) => v !== id) : [...picked, id]))
   const [note, setNote] = useState('')
 
   return (
     <>
-      <div className="max-h-72 space-y-1.5 overflow-y-auto" role="radiogroup" aria-label="Employee">
+      <div className="max-h-72 space-y-1.5 overflow-y-auto" role="group" aria-label="Employees">
         {isLoading && <Skeleton className="h-12 w-full rounded-xl" />}
         {isError && (
           <p className="py-4 text-center text-sm text-rose-600">The department's people could not be loaded.</p>
         )}
         {!isLoading && !isError && candidates.length === 0 && (
-          <p className="py-6 text-center text-sm text-slate-500">
-            There is nobody else in this department to hand the task to.
-          </p>
+          <p className="py-6 text-center text-sm text-slate-500">Everyone in this department already has this task.</p>
         )}
         {candidates.map((person) => {
-          const selected = userId === person.id
+          const selected = userIds.includes(person.id)
           return (
             <button
               key={person.id}
               type="button"
-              role="radio"
+              role="checkbox"
               aria-checked={selected}
-              onClick={() => setUserId(person.id)}
+              onClick={() => toggle(person.id)}
               className={cn(
                 'flex w-full items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-left transition',
                 selected
@@ -50,7 +50,16 @@ function HandoffForm({ occurrence, onClose }: { occurrence: TaskOccurrence; onCl
                   : 'border-slate-200 bg-white hover:bg-slate-50',
               )}
             >
-              <span className="min-w-0">
+              <span
+                aria-hidden
+                className={cn(
+                  'grid size-4 shrink-0 place-items-center rounded border',
+                  selected ? 'border-[#7C3AED] bg-[#7C3AED] text-white' : 'border-slate-300 bg-white',
+                )}
+              >
+                {selected && <Check className="size-3" />}
+              </span>
+              <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm font-semibold text-slate-800">{personName(person)}</span>
                 {person.email && <span className="block truncate text-[11px] text-slate-500">{person.email}</span>}
               </span>
@@ -81,23 +90,23 @@ function HandoffForm({ occurrence, onClose }: { occurrence: TaskOccurrence; onCl
           Cancel
         </Button>
         <Button
-          disabled={!userId || handOff.isPending}
+          disabled={userIds.length === 0 || handOff.isPending}
           onClick={() =>
             handOff.mutate(
-              { id: occurrence.id, userId, ...(note.trim() ? { note: note.trim() } : {}) },
+              { id: occurrence.id, userIds, ...(note.trim() ? { note: note.trim() } : {}) },
               { onSuccess: onClose },
             )
           }
         >
           {handOff.isPending && <Loader2 className="size-4 animate-spin" />}
-          Hand off
+          {userIds.length > 1 ? `Hand off to ${userIds.length}` : 'Hand off'}
         </Button>
       </DialogFooter>
     </>
   )
 }
 
-/** Gives a task to another person of its department. The assignee stays accountable and can take it back. */
+/** Gives a task to other people of its department. The assignee stays accountable and can take it back. */
 export function HandoffDialog({
   occurrence,
   open,
@@ -113,8 +122,8 @@ export function HandoffDialog({
         <DialogHeader>
           <DialogTitle>Hand off “{occurrence.checklist?.title}”</DialogTitle>
           <DialogDescription>
-            Pick someone from {occurrence.department?.name ?? 'the department'} to do this task. They are notified, and
-            it stays on your dashboard until it is done.
+            Pick one or more people from {occurrence.department?.name ?? 'the department'} to do this task. They are
+            notified, and it stays on your dashboard until it is done.
           </DialogDescription>
         </DialogHeader>
         {open && <HandoffForm occurrence={occurrence} onClose={onClose} />}
