@@ -27,6 +27,7 @@ import {
   MONTH_STATUS_META,
   formatDay,
   formatInr,
+  formatPeriod,
   monthLabel,
   monthRange,
   toDayString,
@@ -175,7 +176,8 @@ export default function BillingFlatsPage() {
                     <span key={i.id} className="inline-flex flex-wrap items-center gap-1.5">
                       {i.invoiceNumber}
                       <span className="text-gray-400">
-                        · {formatDay(i.startDate)} – {formatDay(i.endDate)}
+                        · {i.billingMode === 'IMMEDIATE' && 'Ticket invoice, '}
+                        {formatPeriod(i.startDate, i.endDate, formatDay)}
                       </span>
                       {/* Raised on the flat this household moved out of; it is owed here now. */}
                       {i.fromUnitNumber && (

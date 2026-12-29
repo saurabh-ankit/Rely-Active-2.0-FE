@@ -29,7 +29,7 @@ const CountBadge = ({ value }: { value: number }) =>
     <span className="ml-1.5 rounded-full bg-amber-100 px-1.5 text-[10px] font-bold text-amber-700">{value}</span>
   ) : null
 
-/** Department Budget & Expense → Approvals: expenses held because they are over a department's limit or budget. */
+/** Petty Cash & Expenses → Approvals: expenses held because they are over a department's spending limit. */
 const ApprovalsTab = ({ canDecide, canSeeAll, initialRequestId = null }: ApprovalsTabProps) => {
   const [scope, setScope] = useState<ExpenseApprovalScope>(canSeeAll ? 'all' : canDecide ? 'assigned' : 'mine')
   const [status, setStatus] = useState<ExpenseApprovalStatus | typeof ALL>(canDecide && !canSeeAll ? 'PENDING' : ALL)
@@ -164,8 +164,8 @@ const ApprovalsTab = ({ canDecide, canSeeAll, initialRequestId = null }: Approva
   return (
     <div className="space-y-4">
       <p className="text-sm text-slate-500">
-        An expense above a department&apos;s per-expense limit, or above what it has available, is not recorded until
-        the person it was sent to approves it.
+        A payment above its department&apos;s spending limit, from petty cash or the bank, is not recorded until the
+        person it was sent to approves it.
       </p>
       <DataTable
         columns={columns}

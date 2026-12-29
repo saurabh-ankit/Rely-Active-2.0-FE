@@ -54,7 +54,7 @@ import {
 } from '@/hooks/react-query/user'
 import { useLocationStore } from '@/lib/stores/locationStore'
 import { useAuth } from '@/hooks/useAuth'
-import type { RoleItem, UserItem, UserRoleSummary } from '@/lib/types'
+import type { OutsourcedInput, RoleItem, UserItem, UserRoleSummary } from '@/lib/types'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -72,6 +72,15 @@ import { ManageLocationsDialog } from './ManageLocationsDialog'
 import { renderDepartmentOptions } from './DepartmentSelectOptions'
 import { AdminDepartmentDesignationFields, DesignationSelect } from './DesignationFields'
 import { AdminReportsToSection, type ReportsToConfig } from './AdminReportsToSection'
+import { OutsourcedFields } from './OutsourcedFields'
+import {
+  IN_HOUSE_DRAFT,
+  canBeOutsourced,
+  outsourcedErrors,
+  toOutsourcedDraft,
+  toOutsourcedInput,
+  type OutsourcedDraft,
+} from './outsourcedForm'
 import {
   departmentBlockReason,
   extraRoleChoicesFor,
@@ -427,6 +436,9 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
   /** Roles on top of the one chosen in the form (Operational Staff / named Other roles only). */
   const [extraRoles, setExtraRoles] = useState<ExtraRoleDraft[]>([])
   const [extraRoleErrors, setExtraRoleErrors] = useState<Record<string, string>>({})
+  /** The main role, when in R&M or Concierge: in-house or outsourced. */
+  const [primaryOutsourced, setPrimaryOutsourced] = useState<OutsourcedDraft>(IN_HOUSE_DRAFT)
+  const [showOutsourcedErrors, setShowOutsourcedErrors] = useState(false)
   /** Editing: the designation the main role had when loaded (kept selectable if switched off). */
   const [primaryHeldDesignation, setPrimaryHeldDesignation] = useState<{
     id: string
@@ -924,6 +936,7 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
     setSelectedPropertyIds(new Set(initialPropIds))
 
     // Roles: the first is edited in the form above (with its own properties), the rest as extras.
+    setShowOutsourcedErrors(false)
     // Doctor/Nurse + Admin: either can be the main role; the server's order is kept.
     // On a property's screen only the roles held at that property are shown and edited.
     const allRoles = u.roles || []
@@ -931,6 +944,7 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
     const hereRoles = scopeLoc ? allRoles.filter((r) => r.locIds.includes(scopeLoc)) : allRoles
     const userRoles = hereRoles.length > 0 ? hereRoles : allRoles
     const [primary, ...others] = userRoles
+    setPrimaryOutsourced(toOutsourcedDraft(primary?.outsourced))
     if (primary) {
       setValue('selectedRoleCode', primary.roleCode || firstRole)
       setValue('selectedRoleName', primary.roleName || '')
@@ -959,6 +973,7 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
         designationId: r.designationId || '',
         adminDepartmentId: adminDepartmentOf(r),
         heldDesignation: r.designation || null,
+        outsourced: toOutsourcedDraft(r.outsourced),
         locIds: [...r.locIds],
       }),
     )
@@ -1022,6 +1037,8 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
     setPrimaryHeldDesignation(null)
     setExtraRoles([])
     setExtraRoleErrors({})
+    setPrimaryOutsourced(IN_HOUSE_DRAFT)
+    setShowOutsourcedErrors(false)
     setPrimaryOriginalDeptId(undefined)
     setKeptRoles([])
     setLoadedExtras([])
@@ -1132,6 +1149,16 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
     }
 
     const isAdminSubmission = ['SUPER_ADMIN', 'ADMIN'].includes(submitRoleUpper)
+    const submitDepartment = departments.find((d) => d.id === values.selectedDepartmentId)
+    if (submitRoleUpper === 'EMPLOYEE' && canBeOutsourced(submitDepartment)) {
+      const problem = Object.values(outsourcedErrors(primaryOutsourced))[0]
+      setShowOutsourcedErrors(!!problem)
+      if (problem) {
+        setErrorMsg(problem)
+        notifyError('Validation Error', problem)
+        return
+      }
+    }
     const extraErrors = validateExtraRoles({
       drafts: extrasToSave,
       primaryRoleCode: submitRoleUpper,
@@ -1164,8 +1191,17 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
       designationId: string | null
       /** Sent back unchanged (not shown here): may still lack a designation. */
       keepDesignation?: boolean
+      /** R&M and Concierge staff: null = in-house, left out = as it is. */
+      outsourced?: OutsourcedInput | null | undefined
       locIds: string[]
     }
+    const outsourcedOf = (code: string, departmentId: string | null | undefined, draft: OutsourcedDraft) =>
+      code === 'EMPLOYEE'
+        ? toOutsourcedInput(
+            draft,
+            departments.find((d) => d.id === departmentId),
+          )
+        : undefined
     /** Operational Staff and Admins hold a designation; other roles have none. */
     const designationOf = (code: string, id?: string | null) =>
       ['EMPLOYEE', 'ADMIN'].includes(code.toUpperCase()) ? id || null : null
@@ -1222,6 +1258,8 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
             match.designationId = r.designationId
             match.keepDesignation = false
           }
+          // So does Outsourced; the In-house a new role starts with leaves the role as it is.
+          if (r.outsourced) match.outsourced = r.outsourced
           list.splice(i, 1)
         }
       }
@@ -1242,6 +1280,7 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
               ...(primaryOriginalDeptId !== undefined ? { originalDepartmentId: primaryOriginalDeptId } : {}),
               jobCategoryId: isAdminSubmission ? null : values.selectedJobCategoryId || null,
               designationId: designationOf(submitRoleUpper, values.selectedDesignationId),
+              outsourced: outsourcedOf(submitRoleUpper, values.selectedDepartmentId, primaryOutsourced),
               locIds: propertyIdsToSave,
             },
             ...extrasToSave.map((r) => ({
@@ -1253,6 +1292,7 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
               ...(r.originalDepartmentId !== undefined ? { originalDepartmentId: r.originalDepartmentId } : {}),
               jobCategoryId: r.roleCode === 'ADMIN' ? null : r.jobCategoryId || null,
               designationId: designationOf(r.roleCode, r.designationId),
+              outsourced: outsourcedOf(r.roleCode, r.departmentId, r.outsourced),
               // On a property's screen a role added here is held at this property only.
               locIds:
                 isLocationScoped && r.originalDepartmentId === undefined
@@ -1324,8 +1364,6 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
             }
           : {}),
       }
-
-      console.log('[FE AdminUserManagement] Submitting unified form payload:', payload)
 
       const isEditMode = initialMode === 'edit' || !!editingUserId || !!paramId
       const targetId = editingUserId || paramId
@@ -2094,6 +2132,15 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
                         </p>
                       )}
                     </div>
+                  )}
+
+                  {isEmployeeRole && canBeOutsourced(selectedDepartment) && (
+                    <OutsourcedFields
+                      idPrefix="main-role"
+                      value={primaryOutsourced}
+                      onChange={setPrimaryOutsourced}
+                      showErrors={showOutsourcedErrors}
+                    />
                   )}
 
                   {isDoctorRole && renderDoctorDetails(isVisitingJobCategory)}

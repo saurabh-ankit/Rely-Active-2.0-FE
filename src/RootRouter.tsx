@@ -51,6 +51,7 @@ const AmenityHistoryRedirect = () => {
 const InventoryPage = lazy(() => import('@/pages/Inventory'))
 const FeedbackPage = lazy(() => import('@/pages/Feedback'))
 const AdvertisementsPage = lazy(() => import('@/pages/Feedback/AdvertisementsPage'))
+const ServiceBillingPage = lazy(() => import('@/pages/ServiceBilling'))
 const FeedbackFormBuilder = lazy(() => import('@/pages/Feedback/FormBuilder'))
 const FeedbackFormResponses = lazy(() => import('@/pages/Feedback/FormResponses'))
 const InventorySettings = lazy(() => import('@/pages/GlobalSettings/Inventory'))
@@ -603,6 +604,14 @@ export default function RootRouter() {
           element={
             <ProtectedRoute resourceKey="SETTINGS" action="view">
               <AdvertisementsPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="admin/settings/service-billing"
+          element={
+            <ProtectedRoute resourceKey="SETTINGS.SERVICE_BILLING" action="view">
+              <ServiceBillingPage />
             </ProtectedRoute>
           }
         />

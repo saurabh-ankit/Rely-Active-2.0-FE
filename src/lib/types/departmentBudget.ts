@@ -10,16 +10,6 @@ export interface DepartmentBudget {
   isActive: boolean
 }
 
-/** One row of the budgets list for a property (the Departments table). */
-export interface DepartmentBudgetSummary {
-  id: string
-  departmentId: string
-  locationId: string
-  expenseLimit: number | null
-  availableAmount: number
-  isActive: boolean
-}
-
 export interface SaveDepartmentBudgetInput {
   departmentId: string
   locationId: string

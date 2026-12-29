@@ -1,4 +1,5 @@
 import type { DepartmentItem } from '@/lib/types'
+import { IN_HOUSE_DRAFT, canBeOutsourced, outsourcedErrors, type OutsourcedDraft } from './outsourcedForm'
 
 /** Helpers for an employee's extra roles (see AdditionalRolesSection). */
 
@@ -21,6 +22,8 @@ export interface ExtraRoleDraft {
   /** Department the role had when the form was loaded; lets the server keep its rows. */
   originalDepartmentId?: string | null
   jobCategoryId: string
+  /** R&M and Concierge roles: in-house or outsourced. */
+  outsourced: OutsourcedDraft
   locIds: string[]
 }
 
@@ -58,6 +61,7 @@ export const newExtraRoleDraft = (
   designationId: '',
   adminDepartmentId: '',
   jobCategoryId: '',
+  outsourced: IN_HOUSE_DRAFT,
   locIds: [],
   ...partial,
 })
@@ -169,6 +173,13 @@ export function validateExtraRoles(params: {
   }
   drafts.forEach((d, i) => {
     const label = d.roleCode === 'ADMIN' ? `Admin role ${i + 2}` : `Role ${i + 2}`
+    if (canBeOutsourced((params.departments ?? []).find((x) => x.id === d.departmentId))) {
+      const problem = Object.values(outsourcedErrors(d.outsourced))[0]
+      if (problem) {
+        errors[d.key] = `${label}: ${problem}.`
+        return
+      }
+    }
     // The same role as one held at another property: it is extended to this property.
     if (d.originalDepartmentId === undefined && matchesOtherRole(d)) {
       if (requireProperties && d.locIds.length === 0) errors[d.key] = `${label}: choose at least one property.`

@@ -37,13 +37,33 @@ function expenseFields(
     input?: Record<string, unknown>
     receiptUrl?: string | null
     docs?: Array<{ fileUrl?: string; documentName?: string; fileName?: string }>
+    vendorName?: string
+    tickets?: Array<{ ticketNumber: string }>
+    billUrl?: string | null
+    invoiceUrl?: string | null
+    /** Set when a bill already entered is being paid, rather than a new expense added. */
+    kind?: string
   }
   const input = payload.input ?? {}
   const categories = [input.categoryId, ...((input.categoryIds as unknown[]) ?? [])].filter(Boolean)
   const category = [...new Set(categories)].map(categoryName).join(', ')
 
-  const raw: Array<[string, string]> =
-    request.sourceType === 'VENDOR_PAYMENT'
+  const paysWhatIsOwed =
+    request.sourceType === 'PO_PAYMENT' ||
+    request.sourceType === 'SERVICE_PAYMENT' ||
+    (request.sourceType === 'VENDOR_PAYMENT' && payload.kind === 'BILL_PAYMENT')
+  const raw: Array<[string, string]> = paysWhatIsOwed
+    ? [
+        ['Payment date', date(input.paymentDate)],
+        ['Category', category || text(input.categoryName)],
+        ['Payment status', titleCase(input.paymentStatus)],
+        ['Payment mode', mode(input.paymentMode)],
+        ['Paid from', titleCase(input.fundingSource)],
+        ['Bank', text(input.bankName)],
+        ['Reference', text(input.paymentReference)],
+        ['Notes', text(input.notes)],
+      ]
+    : request.sourceType === 'VENDOR_PAYMENT'
       ? [
           ['Expense date', date(input.expenseDate)],
           ['Particulars', text(input.particulars)],
@@ -58,16 +78,29 @@ function expenseFields(
           ['Reference', text(input.referenceNumber)],
           ['Remarks', text(input.remarks)],
         ]
-      : [
-          ['Date', date(input.date)],
-          ['Description', text(input.description)],
-          ['Category', category || text(input.category)],
-          ['Payment mode', mode(input.paymentMode)],
-          ['Reference', text(input.referenceNumber)],
-          ['Vendor', text(input.otherThanPOVendor)],
-        ]
+      : request.sourceType === 'TICKET_PAYMENT'
+        ? [
+            ['Paid to', text(payload.vendorName)],
+            ['Payment date', date(input.paymentDate)],
+            ['Tickets', (payload.tickets ?? []).map((t) => t.ticketNumber).join(', ')],
+            ['From petty cash', category],
+            ['Payment mode', mode(input.paymentMode)],
+            ['Reference', text(input.referenceNumber)],
+            ['Their bill number', text(input.vendorBillNumber)],
+            ['Notes', text(input.notes)],
+          ]
+        : [
+            ['Date', date(input.date)],
+            ['Description', text(input.description)],
+            ['Category', category || text(input.category)],
+            ['Payment mode', mode(input.paymentMode)],
+            ['Reference', text(input.referenceNumber)],
+            ['Vendor', text(input.otherThanPOVendor)],
+          ]
 
   const files = [
+    ...(payload.invoiceUrl ? [{ label: 'Their bill', url: payload.invoiceUrl }] : []),
+    ...(payload.billUrl ? [{ label: 'Their bill', url: payload.billUrl }] : []),
     ...(payload.receiptUrl ? [{ label: 'Receipt', url: payload.receiptUrl }] : []),
     ...(payload.docs ?? [])
       .filter((d) => d.fileUrl)
@@ -183,9 +216,7 @@ const ApprovalDetailDialog = ({ requestId, onClose }: ApprovalDetailDialogProps)
                   {request.decidedAt ? ` on ${formatDateDisplay(request.decidedAt)}` : ''}
                 </p>
                 {request.decisionNote && <p className="mt-1 whitespace-pre-wrap">Note: {request.decisionNote}</p>}
-                {request.status === 'APPROVED' && (
-                  <p className="mt-1 text-xs">Recorded, and taken from the department&apos;s available amount.</p>
-                )}
+                {request.status === 'APPROVED' && <p className="mt-1 text-xs">Recorded when it was approved.</p>}
               </div>
             )}
 

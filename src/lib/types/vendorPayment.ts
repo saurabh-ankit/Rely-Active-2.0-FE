@@ -1,4 +1,4 @@
-import type { PettyCashUserRef } from './pettyCash'
+import type { ResidentDue, ResidentDueStatus, PettyCashUserRef } from './pettyCash'
 
 export type VendorPaymentStatus = 'UNPAID' | 'PARTIALLY_PAID' | 'UNDER_VERIFICATION' | 'PAID'
 
@@ -9,7 +9,7 @@ export type VendorFundingSource = 'PETTY_CASH' | 'BANK_EXTERNAL'
 
 export type VendorType = 'REGISTERED' | 'DIRECT'
 
-export type VendorPaymentSourceType = 'MANUAL' | 'PO' | 'PETTY_CASH' | 'ASSET'
+export type VendorPaymentSourceType = 'MANUAL' | 'PO' | 'PETTY_CASH' | 'ASSET' | 'TICKET'
 
 export type VendorAcknowledgementChannel = 'NOT_SHARED' | 'MANUAL' | 'OTHER' | 'WHATSAPP' | 'EMAIL'
 
@@ -69,6 +69,10 @@ export interface VendorPayment {
   residentCharge: number | string | null
   /** The resident's charge is on their invoice: who, how much and when can no longer change. */
   invoiced?: boolean
+  /** What the resident has paid of the charge, without GST, and what of it went back into petty cash. */
+  recovery?: { residentPaid: number; putBack: number; categories: string[] } | null
+  /** Whether the resident was billed and has paid; null when it is not charged to one. */
+  residentDue?: ResidentDue | null
   particulars: string
   transactionDetails: string | null
   billNumber: string | null
@@ -77,6 +81,8 @@ export interface VendorPayment {
   /** Set on a record that mirrors a completed asset service (sourceType ASSET). */
   serviceLogId?: string | null
   assetVendorId?: string | null
+  /** The outsourced ticket this record is for (sourceType TICKET), and who did it. */
+  ticket?: { id: string; ticketNumber: string; vendorUserId: string } | null
   payableAmount: number | string
   paidAmount: number | string
   paymentMode: VendorPaymentMode | null
@@ -110,6 +116,9 @@ export interface VendorPaymentSummary {
   verificationCount: number
   paidCount: number
   pettyCashSpent: number
+  /** What residents still have to pay back, without GST, and what of it is on no invoice yet. */
+  residentOutstanding: number
+  residentNotBilled: number
 }
 
 export interface NamedOption {
@@ -178,8 +187,10 @@ export interface VendorPaymentQueryParams {
   bankName?: string
   acknowledgementChannel?: VendorAcknowledgementChannel
   fundingSource?: VendorFundingSource
-  poLinked?: 'PO' | 'NON_PO'
+  /** Purchase orders, outsourced staff's tickets, or everything else. */
+  poLinked?: 'PO' | 'NON_PO' | 'OUTSOURCED'
   addedBy?: string
+  residentDue?: ResidentDueStatus
 }
 
 export interface VendorLineItemInput {
@@ -263,10 +274,15 @@ export interface PoPaymentList {
   payments: PoPayment[]
 }
 
-export interface PoPaymentInput {
-  poAllocations: Array<{ poId: string; amount: number }>
-  /** Fully paid settles every order's balance; the others pay the amounts given. */
-  paymentStatus?: Exclude<VendorPaymentStatus, 'UNPAID'>
+/** What Pay can settle through the register; outsourced people are paid for their tickets instead. */
+export type PayableKind = 'BILL' | 'PO' | 'SERVICE'
+
+/** One payment to one vendor, for one or several of the things owed to them. */
+export interface VendorPayInput {
+  /** What is paid (all of the same kind and vendor), and how much on each. */
+  allocations: Array<{ id: string; amount: number }>
+  /** Fully paid settles every balance; the others pay the amounts given. */
+  paymentStatus: Exclude<VendorPaymentStatus, 'UNPAID'>
   paymentMode: string
   fundingSource: VendorFundingSource
   paymentReference?: string
@@ -276,8 +292,23 @@ export interface PoPaymentInput {
   categoryId?: string
   categoryIds?: string[]
   categoryDistributions?: Array<{ categoryId: string; percentage: number }>
-  acknowledgementChannel?: 'NOT_SHARED' | 'MANUAL' | 'OTHER'
   invoice?: File | null
+}
+
+/** A bill entered as an expense, with something left to pay. */
+export interface PayableBill {
+  id: string
+  paymentNumber: string
+  /** The same for every bill of one vendor. */
+  vendorKey: string
+  vendorName: string
+  particulars: string
+  billNumber: string | null
+  expenseDate: string
+  categoryId: string | null
+  total: number
+  paid: number
+  outstanding: number
 }
 
 /** A completed asset service with something left to pay its vendor. */
@@ -318,8 +349,4 @@ export interface AssetServicePayment {
 export interface AssetServicePaymentList {
   service: PayableAssetService
   payments: AssetServicePayment[]
-}
-
-export interface AssetServicePaymentInput extends Omit<PoPaymentInput, 'poAllocations'> {
-  serviceAllocations: Array<{ serviceLogId: string; amount: number }>
 }

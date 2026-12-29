@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { ExternalLink } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -11,10 +12,12 @@ import {
   DOCUMENT_TYPE_LABELS,
   FUNDING_SOURCE_LABELS,
   VENDOR_PAYMENT_MODE_LABELS,
-  VENDOR_STATUS_LABELS,
+  VENDOR_PAID_LABELS,
   VENDOR_STATUS_STYLES,
+  isNoVendorName,
   residentName,
 } from '../../vendorConstants'
+import { ResidentDueBadge } from '../ResidentDue'
 import VoidPoPaymentDialog from './VoidPoPaymentDialog'
 
 const Field = ({ label, children }: { label: string; children: React.ReactNode }) => (
@@ -39,6 +42,7 @@ const VendorPaymentDetailsDialog = ({ record, onClose, canVoid = false }: Vendor
   const poPayments = poData?.data?.payments ?? []
   const { data: serviceData } = useAssetServicePayments(record.sourceType === 'ASSET' ? record.serviceLogId : null)
   const servicePayments = serviceData?.data?.payments ?? []
+  const due = record.residentDue
   const payable = Number(record.payableAmount)
   const paid = Number(record.paidAmount)
   const history = [...(record.paymentHistory ?? [])].reverse()
@@ -50,11 +54,13 @@ const VendorPaymentDetailsDialog = ({ record, onClose, canVoid = false }: Vendor
           <DialogTitle className="flex flex-wrap items-center gap-2">
             {record.paymentNumber}
             <Badge className={VENDOR_STATUS_STYLES[record.paymentStatus]}>
-              {VENDOR_STATUS_LABELS[record.paymentStatus]}
+              {VENDOR_PAID_LABELS[record.paymentStatus]}
             </Badge>
           </DialogTitle>
           <DialogDescription>
-            {record.vendorName} · {record.vendorType === 'REGISTERED' ? 'Registered vendor' : 'Direct vendor'}
+            {isNoVendorName(record.vendorName)
+              ? 'No vendor entered'
+              : `${record.vendorName} · ${record.vendorType === 'REGISTERED' ? 'Registered vendor' : 'Direct vendor'}`}
           </DialogDescription>
         </DialogHeader>
 
@@ -68,14 +74,46 @@ const VendorPaymentDetailsDialog = ({ record, onClose, canVoid = false }: Vendor
           <div className="sm:col-span-3">
             <Field label="Vendor address">{record.vendorAddress}</Field>
           </div>
-          <Field label="Resident">{record.resident ? residentName(record.resident) : null}</Field>
+          <Field label="Resident">{record.resident ? residentName(record.resident) : due?.residents.join(', ')}</Field>
+          {due && <Field label="Flat">{due.flats.join(', ')}</Field>}
           <Field label="Charged to resident">
-            {record.residentCharge != null ? formatCurrencyINR(record.residentCharge) : null}
+            {due
+              ? `${formatCurrencyINR(due.amount)} (without GST)`
+              : record.residentCharge != null && formatCurrencyINR(record.residentCharge)}
           </Field>
+          {due && (
+            <>
+              <Field label="Resident payment">
+                <ResidentDueBadge due={due} />
+              </Field>
+              <Field label="Resident's invoice">
+                {due.invoices.length > 0 &&
+                  due.invoices.map((invoice) => (
+                    <Link
+                      key={invoice.id}
+                      to={`/admin/billing-management/invoice/${invoice.unitId}?tab=invoices`}
+                      className="block text-[#005390] hover:underline"
+                    >
+                      {invoice.invoiceNumber}
+                    </Link>
+                  ))}
+              </Field>
+              <Field label="Received from resident (without GST)">{formatCurrencyINR(due.received)}</Field>
+            </>
+          )}
+          {record.recovery && (
+            <Field label="Back in petty cash">
+              {record.recovery.putBack !== 0
+                ? [formatCurrencyINR(record.recovery.putBack), record.recovery.categories.join(', ')]
+                    .filter(Boolean)
+                    .join(' · ')
+                : 'Nothing: petty cash has not paid for this'}
+            </Field>
+          )}
           <Field label="Added by">{userDisplayName(record.createdByUser)}</Field>
-          <Field label="Payable">{formatCurrencyINR(payable)}</Field>
-          <Field label="Paid">{formatCurrencyINR(paid)}</Field>
-          <Field label="Outstanding">{formatCurrencyINR(Math.max(0, payable - paid))}</Field>
+          <Field label="Payable to vendor">{formatCurrencyINR(payable)}</Field>
+          <Field label="Paid to vendor">{formatCurrencyINR(paid)}</Field>
+          <Field label="Still to pay vendor">{formatCurrencyINR(Math.max(0, payable - paid))}</Field>
           <Field label="Payment mode">
             {record.paymentMode ? (VENDOR_PAYMENT_MODE_LABELS[record.paymentMode] ?? record.paymentMode) : null}
           </Field>
@@ -90,7 +128,16 @@ const VendorPaymentDetailsDialog = ({ record, onClose, canVoid = false }: Vendor
                 ? 'Purchase order'
                 : record.sourceType === 'ASSET'
                   ? 'Asset service'
-                  : 'Entered here'}
+                  : record.sourceType !== 'TICKET'
+                    ? 'Entered here'
+                    : record.ticket && (
+                        <Link
+                          to={`/admin/tickets?ticketId=${record.ticket.id}`}
+                          className="text-[#005390] hover:underline"
+                        >
+                          Outsourced ticket {record.ticket.ticketNumber}
+                        </Link>
+                      )}
           </Field>
         </dl>
 

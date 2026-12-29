@@ -6,25 +6,28 @@ import {
   exportVendorPaymentsAPI,
   getAssetServicePaymentsAPI,
   getPayableAssetServicesAPI,
+  getPayableBillsAPI,
   getPayablePurchaseOrdersAPI,
   getPurchaseOrderPaymentsAPI,
+  getVendorPaymentAPI,
   getVendorPaymentOptionsAPI,
   getVendorPaymentsAPI,
-  recordAssetServicePaymentAPI,
-  recordPoPaymentAPI,
+  payVendorAPI,
   updateVendorPaymentAPI,
   voidAssetServicePaymentAPI,
   voidPoPaymentAPI,
 } from '@/lib/services/vendorPaymentService'
 import {
+  EXPENSE_APPROVAL_KEYS,
   isApprovalRequired,
   toastApprovalRequested,
   useInvalidateExpenseData,
 } from '@/hooks/react-query/expenseApproval'
 import { useLocationStore } from '@/lib/stores/locationStore'
+import { VENDOR_LEDGER_KEY } from './serviceBilling'
 import type {
-  AssetServicePaymentInput,
-  PoPaymentInput,
+  PayableKind,
+  VendorPayInput,
   VendorPaymentInput,
   VendorPaymentQueryParams,
 } from '@/lib/types/vendorPayment'
@@ -38,6 +41,7 @@ const useLocationId = () => useLocationStore((s) => s.selectedLocationId)
 const KEYS = {
   list: 'vendor-payments',
   options: 'vendor-payment-options',
+  payableBills: 'payable-bills',
   payablePos: 'payable-purchase-orders',
   poPayments: 'po-payments',
   payableServices: 'payable-asset-services',
@@ -55,6 +59,17 @@ export const useVendorPayments = (params?: VendorPaymentQueryParams) => {
   })
 }
 
+/** One expense, always read again when it is opened. */
+export const useVendorPayment = (id: string) => {
+  const locationId = useLocationId()
+  return useQuery({
+    queryKey: [KEYS.list, locationId, 'record', id],
+    queryFn: () => getVendorPaymentAPI(locationId!, id),
+    enabled: !!locationId,
+    staleTime: 0,
+  })
+}
+
 /** Registered vendors and residents of the property, for the expense form. */
 export const useVendorPaymentOptions = (enabled = true) => {
   const locationId = useLocationId()
@@ -65,17 +80,26 @@ export const useVendorPaymentOptions = (enabled = true) => {
   })
 }
 
+/** Re-reads vendor payments and petty cash after money moved, also from outside those pages. */
+export const useRefreshVendorPayments = () => useInvalidateRegister()
+
 /** A payment from petty cash moves the petty cash summary and log as well as the register. */
 const useInvalidateRegister = () => {
   const queryClient = useQueryClient()
   return () => {
     queryClient.invalidateQueries({ queryKey: [KEYS.list] })
+    queryClient.invalidateQueries({ queryKey: [KEYS.payableBills] })
     queryClient.invalidateQueries({ queryKey: [KEYS.payablePos] })
     queryClient.invalidateQueries({ queryKey: [KEYS.poPayments] })
     queryClient.invalidateQueries({ queryKey: [KEYS.payableServices] })
     queryClient.invalidateQueries({ queryKey: [KEYS.servicePayments] })
+    queryClient.invalidateQueries({ queryKey: ['ticket-settlement'] })
+    queryClient.invalidateQueries({ queryKey: [VENDOR_LEDGER_KEY] })
+    queryClient.invalidateQueries({ queryKey: EXPENSE_APPROVAL_KEYS.all })
+    queryClient.invalidateQueries({ queryKey: [EXPENSE_APPROVAL_KEYS.budgets] })
     queryClient.invalidateQueries({ queryKey: ['petty-cash-summary'] })
     queryClient.invalidateQueries({ queryKey: ['petty-cash-entries'] })
+    queryClient.invalidateQueries({ queryKey: ['petty-cash-categories'] })
   }
 }
 
@@ -99,9 +123,9 @@ export const useCreateVendorPayment = () => {
         return
       }
       invalidate()
-      toast.success('Vendor expense recorded')
+      toast.success('Expense recorded')
     },
-    onError: (error: ApiError) => toast.error(errorMessage(error, 'Failed to record the vendor expense')),
+    onError: (error: ApiError) => toast.error(errorMessage(error, 'Failed to record the expense')),
   })
 }
 
@@ -113,9 +137,9 @@ export const useUpdateVendorPayment = () => {
       updateVendorPaymentAPI(locationId!, id, input),
     onSuccess: () => {
       invalidate()
-      toast.success('Vendor expense updated')
+      toast.success('Expense updated')
     },
-    onError: (error: ApiError) => toast.error(errorMessage(error, 'Failed to update the vendor expense')),
+    onError: (error: ApiError) => toast.error(errorMessage(error, 'Failed to update the expense')),
   })
 }
 
@@ -126,7 +150,7 @@ export const useDeleteVendorPayment = () => {
     mutationFn: ({ id, reason }: { id: string; reason: string }) => deleteVendorPaymentAPI(locationId!, id, reason),
     onSuccess: () => {
       invalidate()
-      toast.success('Vendor expense deleted')
+      toast.success('Expense deleted')
     },
     onError: (error: ApiError) => toast.error(errorMessage(error, 'Failed to delete the vendor expense')),
   })
@@ -148,7 +172,39 @@ export const useExportVendorPayments = () => {
       URL.revokeObjectURL(url)
     },
     onSuccess: () => toast.success('Export downloaded'),
-    onError: (error: ApiError) => toast.error(errorMessage(error, 'Failed to export vendor payments')),
+    onError: (error: ApiError) => toast.error(errorMessage(error, 'Failed to export expenses')),
+  })
+}
+
+/** Pays one vendor for bills, purchase orders or asset services. */
+export const usePayVendor = () => {
+  const locationId = useLocationId()
+  const invalidate = useInvalidateRegister()
+  const invalidateExpenses = useInvalidateExpenseData()
+  return useMutation({
+    mutationFn: ({ kind, input }: { kind: PayableKind; input: VendorPayInput }) =>
+      payVendorAPI(locationId!, kind, input),
+    onSuccess: (data) => {
+      // Over a department's limit: held for approval, nothing is recorded yet.
+      if (isApprovalRequired(data)) {
+        invalidateExpenses()
+        toastApprovalRequested(data.message)
+        return
+      }
+      invalidate()
+      toast.success('Payment recorded')
+    },
+    onError: (error: ApiError) => toast.error(errorMessage(error, 'Failed to record the payment')),
+  })
+}
+
+/** Bills entered as expenses with a balance to pay. */
+export const usePayableBills = () => {
+  const locationId = useLocationId()
+  return useQuery({
+    queryKey: [KEYS.payableBills, locationId],
+    queryFn: () => getPayableBillsAPI(locationId!),
+    enabled: !!locationId,
   })
 }
 
@@ -169,26 +225,6 @@ export const usePurchaseOrderPayments = (poId: string | null | undefined) => {
     queryKey: [KEYS.poPayments, locationId, poId],
     queryFn: () => getPurchaseOrderPaymentsAPI(locationId!, poId!),
     enabled: !!locationId && !!poId,
-  })
-}
-
-export const useRecordPoPayment = () => {
-  const locationId = useLocationId()
-  const invalidate = useInvalidateRegister()
-  const invalidateExpenses = useInvalidateExpenseData()
-  return useMutation({
-    mutationFn: (input: PoPaymentInput) => recordPoPaymentAPI(locationId!, input),
-    onSuccess: (data) => {
-      // Over a department's limit or available budget: held for approval, nothing is recorded yet.
-      if (isApprovalRequired(data)) {
-        invalidateExpenses()
-        toastApprovalRequested(data.message)
-        return
-      }
-      invalidate()
-      toast.success('Purchase order payment recorded')
-    },
-    onError: (error: ApiError) => toast.error(errorMessage(error, 'Failed to record the payment')),
   })
 }
 
@@ -223,26 +259,6 @@ export const useAssetServicePayments = (serviceLogId: string | null | undefined)
     queryKey: [KEYS.servicePayments, locationId, serviceLogId],
     queryFn: () => getAssetServicePaymentsAPI(locationId!, serviceLogId!),
     enabled: !!locationId && !!serviceLogId,
-  })
-}
-
-export const useRecordAssetServicePayment = () => {
-  const locationId = useLocationId()
-  const invalidate = useInvalidateRegister()
-  const invalidateExpenses = useInvalidateExpenseData()
-  return useMutation({
-    mutationFn: (input: AssetServicePaymentInput) => recordAssetServicePaymentAPI(locationId!, input),
-    onSuccess: (data) => {
-      // Over a department's limit or available budget: held for approval, nothing is recorded yet.
-      if (isApprovalRequired(data)) {
-        invalidateExpenses()
-        toastApprovalRequested(data.message)
-        return
-      }
-      invalidate()
-      toast.success('Asset service payment recorded')
-    },
-    onError: (error: ApiError) => toast.error(errorMessage(error, 'Failed to record the payment')),
   })
 }
 

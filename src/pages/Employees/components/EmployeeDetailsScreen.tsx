@@ -8,6 +8,7 @@ import {
   CalendarDays,
   Edit,
   History,
+  Handshake,
   KeyRound,
   LayoutGrid,
   Mail,
@@ -22,7 +23,7 @@ import { useLocationStore } from '@/lib/stores/locationStore'
 import { Button } from '@/components/ui/button'
 import PageLoader from '@/components/shared/PageLoader'
 import { Card } from '@/components/ui/card'
-import { AdminTag, RoleBadges } from '@/components/employees/EmployeeCells'
+import { AdminTag, OutsourcedTag, RoleBadges } from '@/components/employees/EmployeeCells'
 import { roleTitleOf } from '@/components/employees/roleTitle'
 import { HeroFact, InfoList, NotAdded, Panel } from '@/components/common/DetailPanel'
 import { ResponsiveTabs, type TabItem } from '@/components/common/ResponsiveTabs'
@@ -341,6 +342,8 @@ export const EmployeeDetailsScreen: React.FC<EmployeeDetailsScreenProps> = ({ is
     }))
     .filter((g) => g.properties.length > 0)
 
+  const outsourcedRoles = rolesHere.filter((r) => r.outsourced)
+
   const joinedOn = parseDate(profile?.dateOfJoining || profile?.date_of_joining)
   const birthDate = parseDate(profile?.dateOfBirth || profile?.date_of_birth)
   const weekOff = (profile?.weekOffDays || profile?.week_off_days || []).map((d) => String(d).toLowerCase())
@@ -565,6 +568,40 @@ export const EmployeeDetailsScreen: React.FC<EmployeeDetailsScreenProps> = ({ is
             />
           </Panel>
 
+          {outsourcedRoles.map((r) => {
+            const details = r.outsourced!
+            return (
+              <Panel key={r.departmentId} icon={Handshake} title={`Outsourced · ${r.department?.name ?? r.label}`}>
+                <InfoList
+                  rows={[
+                    ['Agency', details.agencyName],
+                    // Payment details are sent only to people who manage employees.
+                    ...(details.commissionType === undefined
+                      ? []
+                      : ([
+                          ['GST number', details.gstNumber || null],
+                          ['UPI ID', details.upiId || null],
+                          [
+                            'Bank account',
+                            details.bankAccountNumber
+                              ? `${details.bankAccountName}, ${details.bankAccountNumber}, ${details.bankIfsc}`
+                              : null,
+                          ],
+                          [
+                            'Commission',
+                            details.commissionType === null
+                              ? "Property's billing rule"
+                              : details.commissionType === 'PERCENTAGE'
+                                ? `${details.commissionValue}%`
+                                : `₹${details.commissionValue}`,
+                          ],
+                        ] as [string, string | null][])),
+                  ]}
+                />
+              </Panel>
+            )
+          })}
+
           <Panel icon={KeyRound} title="Account">
             <InfoList
               rows={[
@@ -665,6 +702,7 @@ export const EmployeeDetailsScreen: React.FC<EmployeeDetailsScreenProps> = ({ is
             <div className="min-w-0 space-y-1.5">
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-xl font-bold text-gray-900 dark:text-white md:text-2xl">{fullName}</h1>
+                {outsourcedRoles.length > 0 && <OutsourcedTag />}
                 <span
                   className={cn(
                     'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold',

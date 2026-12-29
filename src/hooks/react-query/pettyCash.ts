@@ -118,6 +118,10 @@ const useInvalidateLedger = () => {
   return () => {
     queryClient.invalidateQueries({ queryKey: [KEYS.summary] })
     queryClient.invalidateQueries({ queryKey: [KEYS.entries] })
+    // The balances a ticket's outsourced person can be paid from.
+    queryClient.invalidateQueries({ queryKey: ['ticket-settlement'] })
+    // The categories carry their balances.
+    queryClient.invalidateQueries({ queryKey: [KEYS.categories] })
   }
 }
 
@@ -135,9 +139,9 @@ export const useCreatePettyCashEntry = () => {
         return
       }
       invalidate()
-      toast.success(data.message || 'Petty cash entry created successfully')
+      toast.success('Money added')
     },
-    onError: (error: ApiError) => toast.error(errorMessage(error, 'Failed to create petty cash entry')),
+    onError: (error: ApiError) => toast.error(errorMessage(error, 'Failed to add the money')),
   })
 }
 

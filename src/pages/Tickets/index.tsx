@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useSearchParams, useNavigate } from 'react-router-dom'
 import {
   Plus,
   MessageSquare,
@@ -46,6 +46,12 @@ import { EditWorkDetailsDialog } from './components/EditWorkDetailsDialog'
 import { CloseTicketDialog } from './components/CloseTicketDialog'
 import { ClosedEarlyTimeline } from './components/ClosedEarlyTimeline'
 import { CompleteTicketDialog } from './components/CompleteTicketDialog'
+import { TicketCharges } from './components/TicketCharges'
+import { PayVendorDialog } from './components/PayVendorDialog'
+import { asksHowToPay, leftToPay, payableInvoice, residentPays, type ResidentPaysChoice } from './chargeForm'
+import { VendorSettlement } from './components/VendorSettlement'
+import { ResidentPaymentDialog, VerifyChargesDialog } from './components/VerifyChargesDialog'
+import type { TicketCharging } from '@/lib/types/serviceBilling'
 import { TicketFeedbackCard } from './components/TicketFeedbackCard'
 import { AutoAssignSettings } from './components/AutoAssignSettings'
 import { FEEDBACK_RATING_LABELS } from './ticketFeedback'
@@ -423,7 +429,13 @@ export default function TicketsPage() {
   const { selectedLocationId, hasResourcePermission } = useLocationContext()
   const canCreateTicket = hasResourcePermission('TICKETS', 'create')
   const canUpdateTicket = hasResourcePermission('TICKETS', 'update')
-  const { user } = useAuth()
+  const { user, isSuperAdmin, roles } = useAuth()
+  const navigate = useNavigate()
+  const canViewInvoices = hasResourcePermission('BILLING.INVOICES', 'view')
+  const canRecordPayments = hasResourcePermission('BILLING.RECEIPTS', 'create')
+  const canPayStaff =
+    hasResourcePermission('EXPENSES.PETTY_CASH', 'create') ||
+    hasResourcePermission('EXPENSES.VENDOR_PAYMENTS', 'create')
   const [tickets, setTickets] = useState<Ticket[]>([])
   const [categories, setCategories] = useState<TicketCategoryMaster[]>([])
   const [changingRouting, setChangingRouting] = useState(false)
@@ -443,11 +455,15 @@ export default function TicketsPage() {
   const { saved, flashSaved } = useSavedFlash()
   const [previewMediaUrl, setPreviewMediaUrl] = useState<string | null>(null)
   const [verifying, setVerifying] = useState(false)
+  const [isVerifyOpen, setIsVerifyOpen] = useState(false)
   // Status picked in the dropdown, waiting for the admin to confirm it.
   // Completing collects the work details; closing early asks for a reason
   const [isCompleteOpen, setIsCompleteOpen] = useState(false)
   const [isCloseOpen, setIsCloseOpen] = useState(false)
   const [startingWork, setStartingWork] = useState(false)
+  // Money for a ticket that just closed, or from the ticket's own buttons
+  const [payingInvoiceId, setPayingInvoiceId] = useState<string | null>(null)
+  const [payingStaffFor, setPayingStaffFor] = useState<string | null>(null)
   const [viewedTicketIds, setViewedTicketIds] = useState<Set<string>>(() => new Set(readViewedTickets(user?.id)))
 
   const selectedTicketIdRef = useRef<string | undefined>(selectedTicket?.id)
@@ -687,7 +703,7 @@ export default function TicketsPage() {
     )
   }
 
-  /** The admin starts work on a ticket assigned to themselves (staff do this in the L3 app). */
+  /** The admin starts work on their own ticket, or for an outsourced person (other staff do this in the L3 app). */
   const handleStartWork = async () => {
     if (!selectedTicket || startingWork) return
     setStartingWork(true)
@@ -706,25 +722,58 @@ export default function TicketsPage() {
     }
   }
 
-  /** After completing or closing: follow the ticket to the tab it moved to. */
-  const handleTicketCompleted = (updated: Partial<Ticket>) => {
+  /** Outsourced staff are paid on the petty cash page, next to the department's balance. */
+  const payStaff = (ticketId: string) => {
+    if (hasResourcePermission('EXPENSES.PETTY_CASH', 'view')) {
+      navigate(`/admin/expenses/petty-cash?payTicket=${ticketId}`)
+    } else setPayingStaffFor(ticketId)
+  }
+
+  /** After completing or closing: follow the ticket to the tab it moved to, and open the payment that was chosen. */
+  const handleTicketCompleted = (updated: Partial<Ticket>, choice?: ResidentPaysChoice) => {
     setSelectedTicket((prev) => (prev ? { ...prev, ...updated } : prev))
+    if (choice && updated.status === 'CLOSED') {
+      const invoice = payableInvoice(updated)
+      if (choice === 'NOW' && invoice && canViewInvoices && canRecordPayments) setPayingInvoiceId(invoice.id)
+      if (choice === 'MONTHLY' && updated.settlement && leftToPay(updated.settlement) > 0 && canPayStaff) {
+        if (updated.id) payStaff(updated.id)
+      }
+    }
     const nextTab = updated.status === 'CLOSED' || updated.status === 'CANCELLED' ? 'CLOSED' : 'COMPLETED'
     if (nextTab === activeTab) fetchTickets(true)
     else setActiveTab(nextTab)
   }
 
-  // Verify a completed ticket: admin sign-off that closes it.
-  const handleVerifyTicket = async () => {
+  const closeResidentPayment = useCallback(() => {
+    setPayingInvoiceId(null)
+    fetchTickets(true)
+  }, [fetchTickets])
+
+  /** Shows changed charges right away, then reads the list again. */
+  const handleChargesChanged = (ticketId: string, charging: TicketCharging) => {
+    setSelectedTicket((prev) => (prev?.id === ticketId ? { ...prev, ...charging } : prev))
+    fetchTickets(true)
+  }
+
+  // Verify a completed ticket: admin sign-off that closes it. Amounts still to check are shown first.
+  const handleVerifyTicket = async (confirmed?: ResidentPaysChoice) => {
     if (!selectedTicket || verifying) return
+    const asksChoice = asksHowToPay(selectedTicket, residentPays(selectedTicket.charges ?? []))
+    const hasUnconfirmed = selectedTicket.charges?.some((c) => c.status === 'DRAFT')
+    if (!confirmed && (selectedTicket.billing?.outsourced || hasUnconfirmed || asksChoice)) {
+      setIsVerifyOpen(true)
+      return
+    }
     setVerifying(true)
     try {
       const url = API_ENDPOINTS.tickets.verify(selectedTicket.id, selectedLocationId)
-      const response = await apiClient.patch(url, {})
-      const updated = response.data?.data
-      setSelectedTicket((prev) => (prev ? { ...prev, ...(updated || {}) } : prev))
-      notifySuccess('Ticket verified and closed')
-      fetchTickets(true)
+      const response = await apiClient.patch(url, {
+        confirmCharges: !!confirmed,
+        addToMonthlyBill: asksChoice && confirmed === 'MONTHLY',
+      })
+      notifySuccess(response.data?.message || 'Ticket verified and closed')
+      setIsVerifyOpen(false)
+      handleTicketCompleted(response.data?.data ?? { status: 'CLOSED' }, asksChoice ? confirmed : undefined)
     } catch (err) {
       const message =
         (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
@@ -804,6 +853,12 @@ export default function TicketsPage() {
     (selectedTicket?.assignedToUserId === user?.id ||
       selectedTicket?.assignedToUser?.id === user?.id ||
       selectedTicket?.assignedToUser?.email === user?.email)
+
+  // An outsourced person does not use the staff app, so an admin starts their work for them.
+  const startsForOutsourced = !!selectedTicket?.billing?.outsourced && (isSuperAdmin || roles.includes('ADMIN'))
+  const canStartWork = isSelfAssigned || startsForOutsourced
+  const waitingToStartText =
+    startsForOutsourced && !isSelfAssigned ? 'Start the work below' : 'Waiting for staff to start'
 
   // Helper to determine if ticket is for common area
   const isCommonAreaTicket = (t: Ticket | null | undefined): boolean => {
@@ -1508,7 +1563,7 @@ export default function TicketsPage() {
                           </span>
                           <Button
                             type="button"
-                            onClick={handleVerifyTicket}
+                            onClick={() => handleVerifyTicket()}
                             disabled={verifying}
                             className="inline-flex items-center justify-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-bold rounded-xl shadow-2xs transition-colors cursor-pointer flex-shrink-0 h-auto"
                           >
@@ -1722,17 +1777,20 @@ export default function TicketsPage() {
                         </div>
 
                         <div className="flex items-center gap-2 self-start sm:self-center">
-                          {completionData.amount !== null && completionData.amount !== undefined && (
-                            <div className="flex items-center gap-2 self-start sm:self-center px-3.5 py-1.5 rounded-xl bg-emerald-600 text-white shadow-2xs">
-                              <span className="text-[11px] font-semibold text-emerald-100">Invoice Amount:</span>
-                              <span className="text-sm font-black flex items-center font-mono">
-                                <IndianRupee className="w-3.5 h-3.5 mr-0.5" />
-                                {typeof completionData.amount === 'number'
-                                  ? completionData.amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })
-                                  : completionData.amount}
-                              </span>
-                            </div>
-                          )}
+                          {/* Charge lines show their own total below */}
+                          {!selectedTicket.billing &&
+                            completionData.amount !== null &&
+                            completionData.amount !== undefined && (
+                              <div className="flex items-center gap-2 self-start sm:self-center px-3.5 py-1.5 rounded-xl bg-emerald-600 text-white shadow-2xs">
+                                <span className="text-[11px] font-semibold text-emerald-100">Invoice Amount:</span>
+                                <span className="text-sm font-black flex items-center font-mono">
+                                  <IndianRupee className="w-3.5 h-3.5 mr-0.5" />
+                                  {typeof completionData.amount === 'number'
+                                    ? completionData.amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })
+                                    : completionData.amount}
+                                </span>
+                              </div>
+                            )}
                           {/* Admin can correct the amount / photos until the ticket is verified */}
                           {canUpdateTicket && selectedTicket.status === 'RESOLVED' && (
                             <Button
@@ -1866,6 +1924,19 @@ export default function TicketsPage() {
                   )
                 })()}
 
+                <TicketCharges
+                  ticket={selectedTicket}
+                  locationId={selectedLocationId}
+                  canUpdate={canUpdateTicket}
+                  onChanged={(charging) => handleChargesChanged(selectedTicket.id, charging)}
+                  onRecordPayment={setPayingInvoiceId}
+                />
+                <VendorSettlement
+                  ticket={selectedTicket}
+                  locationId={selectedLocationId}
+                  onPay={() => payStaff(selectedTicket.id)}
+                />
+
                 {/* Resident Feedback on the completed work */}
                 {selectedTicket.feedback && (
                   <TicketFeedbackCard feedback={selectedTicket.feedback} onPreviewPhoto={setPreviewMediaUrl} />
@@ -1969,7 +2040,7 @@ export default function TicketsPage() {
                         desc: selectedTicket.workStartedAt
                           ? `${workStartedBy ? `By ${workStartedBy}, ` : ''}${formatStepperDate(selectedTicket.workStartedAt)}`
                           : isStep2Done && !isStep3Done
-                            ? 'Waiting for staff to start'
+                            ? waitingToStartText
                             : 'Work started by staff',
                         done: isWorkStarted,
                         icon: isWorkStarted ? (
@@ -2075,7 +2146,7 @@ export default function TicketsPage() {
                               </span>
                             ) : isStep2Done && !isStep3Done ? (
                               <span className="text-[10px] font-medium text-amber-600 leading-tight">
-                                Waiting for staff to start
+                                {waitingToStartText}
                               </span>
                             ) : null}
                           </div>
@@ -2364,11 +2435,19 @@ export default function TicketsPage() {
                   </div>
                 </div>
 
-                {/* Actions: own ticket = Start Work, then Complete; someone else's = complete it for them.
+                {/* Actions: own or outsourced ticket = Start Work, then Complete; other staff's = complete it for them.
                     Close ends a wrongly raised ticket without completing it. */}
+                <TicketCharges
+                  ticket={selectedTicket}
+                  locationId={selectedLocationId}
+                  canUpdate={canUpdateTicket}
+                  onChanged={(charging) => handleChargesChanged(selectedTicket.id, charging)}
+                  onRecordPayment={setPayingInvoiceId}
+                />
+
                 {canUpdateTicket && ACTIVE_WORK_STATUSES.includes(selectedTicket.status) && (
                   <div className="pt-6 flex flex-col sm:flex-row gap-3">
-                    {isSelfAssigned && !selectedTicket.workStartedAt ? (
+                    {canStartWork && !selectedTicket.workStartedAt ? (
                       <Button
                         type="button"
                         onClick={handleStartWork}
@@ -2380,7 +2459,7 @@ export default function TicketsPage() {
                         ) : (
                           <PlayCircle className="w-4 h-4" />
                         )}
-                        {startingWork ? 'Starting…' : 'Start Work'}
+                        {startingWork ? 'Starting…' : isSelfAssigned ? 'Start Work' : `Start Work for ${assignedName}`}
                       </Button>
                     ) : (
                       <Button
@@ -2790,15 +2869,43 @@ export default function TicketsPage() {
         />
       )}
 
-      <CompleteTicketDialog
-        isOpen={isCompleteOpen}
-        ticket={selectedTicket}
-        locationId={selectedLocationId}
-        isSelf={isSelfAssigned}
-        assigneeName={assignedName}
-        onClose={() => setIsCompleteOpen(false)}
-        onSuccess={handleTicketCompleted}
-      />
+      {/* Mounted only while open, so it starts from the charges staff already entered */}
+      {isCompleteOpen && (
+        <CompleteTicketDialog
+          isOpen
+          ticket={selectedTicket}
+          locationId={selectedLocationId}
+          isSelf={isSelfAssigned}
+          assigneeName={assignedName}
+          onClose={() => setIsCompleteOpen(false)}
+          onSuccess={handleTicketCompleted}
+        />
+      )}
+
+      {payingInvoiceId && (
+        <ResidentPaymentDialog
+          invoiceId={payingInvoiceId}
+          locationId={selectedLocationId}
+          onClose={closeResidentPayment}
+        />
+      )}
+      {payingStaffFor && (
+        <PayVendorDialog
+          ticketId={payingStaffFor}
+          locationId={selectedLocationId}
+          onClose={() => setPayingStaffFor(null)}
+          onPaid={(charging) => handleChargesChanged(payingStaffFor, charging)}
+        />
+      )}
+      {isVerifyOpen && selectedTicket && (
+        <VerifyChargesDialog
+          ticket={selectedTicket}
+          assigneeName={assignedName}
+          verifying={verifying}
+          onClose={() => setIsVerifyOpen(false)}
+          onConfirm={handleVerifyTicket}
+        />
+      )}
 
       {isCloseOpen && selectedTicket && (
         <CloseTicketDialog

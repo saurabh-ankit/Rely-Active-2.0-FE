@@ -105,6 +105,13 @@ export const AdminTag = () => (
   </span>
 )
 
+/** Shown beside an outsourced R&M or Concierge role. */
+export const OutsourcedTag = ({ agencyName }: { agencyName?: string | null }) => (
+  <span className="whitespace-nowrap rounded border border-orange-200 bg-orange-50 px-1.5 py-px text-[10px] font-semibold text-orange-800">
+    Outsourced{agencyName ? ` · ${agencyName}` : ''}
+  </span>
+)
+
 /** Shown beside a role that still needs a designation. */
 export const DesignationMissingTag = () => (
   <span
@@ -157,12 +164,19 @@ export const ROLE_ROWS_CLASS = 'flex flex-col gap-1.5'
 /** The Role column: the role itself (Operational Staff, Admin, Doctor, ...), one per row (see ROLE_ROW_CLASS). */
 export const RoleDepartmentList = ({ user }: { user: UserItem }) => {
   const roles = user.roles || []
-  if (roles.length <= 1) return <RoleBadges user={user} />
+  if (roles.length <= 1)
+    return (
+      <div className="flex flex-wrap items-center gap-1.5">
+        <RoleBadges user={user} />
+        {roles[0]?.outsourced && <OutsourcedTag />}
+      </div>
+    )
   return (
     <div className={ROLE_ROWS_CLASS}>
       {roles.map((r, i) => (
         <div key={r.departmentId || `${r.label}-${i}`} className={`${ROLE_ROW_CLASS} gap-1.5`}>
           <RoleChip role={{ name: roleTitleOf(r), code: (r.roleCode || '').toUpperCase() }} />
+          {r.outsourced && <OutsourcedTag />}
         </div>
       ))}
     </div>

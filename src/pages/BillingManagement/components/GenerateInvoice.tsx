@@ -14,7 +14,7 @@ import { useLocationContext } from '@/hooks/useLocation'
 import { getBillingDocumentAPI } from '@/lib/services/billingService'
 import type { BillingMode, Invoice, PreviewService } from '@/lib/types/billing'
 import { cn } from '@/lib/utils'
-import { formatDay, formatInr, monthLabel, monthRange, RECURRING_TYPES } from './billingFormat'
+import { formatDay, formatInr, formatPeriod, monthLabel, monthRange, RECURRING_TYPES } from './billingFormat'
 
 const currentMonth = () => {
   const d = new Date()
@@ -46,7 +46,7 @@ export function GenerateInvoice({ unitId, editingInvoice, onCancelEdit, onSaved 
   // The parent remounts this per edited invoice, so editing state is just the initial state.
   const edit = editingInvoice
   // Billing is monthly; an older custom-range invoice keeps its own dates when edited.
-  const billingMode: BillingMode = edit?.billingMode ?? 'MONTHLY'
+  const billingMode: BillingMode = edit?.billingMode === 'CUSTOM' ? 'CUSTOM' : 'MONTHLY'
   const [monthlyStart, setMonthlyStart] = useState<string | undefined>(
     // A new bill opens on the flat's first unbilled month (chosen by the server).
     edit ? edit.startDate : undefined,
@@ -247,7 +247,9 @@ export function GenerateInvoice({ unitId, editingInvoice, onCancelEdit, onSaved 
   // Billed / part billed / not billed for each selectable month, from the flat's invoices.
   const monthStates = useMemo(() => {
     const states: Record<string, MonthState> = {}
-    const invoices = (invoiceList?.invoices ?? []).filter((i) => i.status !== 'CANCELLED')
+    const invoices = (invoiceList?.invoices ?? []).filter(
+      (i) => i.status !== 'CANCELLED' && i.billingMode !== 'IMMEDIATE',
+    )
     for (const month of monthRange(minMonth, maxMonth)) {
       const from = movedInDate && movedInDate.slice(0, 7) === month ? movedInDate : `${month}-01`
       const to = `${month}-${String(new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0).getDate()).padStart(2, '0')}`
@@ -445,7 +447,7 @@ export function GenerateInvoice({ unitId, editingInvoice, onCancelEdit, onSaved 
                           )}
                         </TableCell>
                         <TableCell className="py-2 px-3 text-gray-500">
-                          {formatDay(p.startDate)} – {formatDay(p.endDate)}
+                          {formatPeriod(p.startDate, p.endDate, formatDay)}
                         </TableCell>
                         <TableCell className="py-2 px-3 text-center">1</TableCell>
                         <TableCell className="py-2 px-3 text-right tabular-nums">{formatInr(p.balance)}</TableCell>
