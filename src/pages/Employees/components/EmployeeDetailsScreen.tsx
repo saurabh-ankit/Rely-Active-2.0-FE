@@ -343,6 +343,7 @@ export const EmployeeDetailsScreen: React.FC<EmployeeDetailsScreenProps> = ({ is
     .filter((g) => g.properties.length > 0)
 
   const outsourcedRoles = rolesHere.filter((r) => r.outsourced)
+  const hasNoLogin = !!user.roles?.length && user.roles.every((r) => r.outsourced)
 
   const joinedOn = parseDate(profile?.dateOfJoining || profile?.date_of_joining)
   const birthDate = parseDate(profile?.dateOfBirth || profile?.date_of_birth)
@@ -605,14 +606,20 @@ export const EmployeeDetailsScreen: React.FC<EmployeeDetailsScreenProps> = ({ is
           <Panel icon={KeyRound} title="Account">
             <InfoList
               rows={[
-                ['Username', user.username ? <span className="font-mono text-xs">{user.username}</span> : null],
+                hasNoLogin
+                  ? ['Login', 'Not needed (outsourced)']
+                  : ['Username', user.username ? <span className="font-mono text-xs">{user.username}</span> : null],
                 ['Created', formatDate(user.createdAt)],
-                [
-                  'Last login',
-                  formatDate(lastLogin, 'dd MMM yyyy, h:mm a') ?? (
-                    <span className="font-normal text-gray-400">Never</span>
-                  ),
-                ],
+                ...(hasNoLogin
+                  ? []
+                  : [
+                      [
+                        'Last login',
+                        formatDate(lastLogin, 'dd MMM yyyy, h:mm a') ?? (
+                          <span className="font-normal text-gray-400">Never</span>
+                        ),
+                      ] as [string, React.ReactNode],
+                    ]),
               ]}
             />
             {scopeLoc ? (
