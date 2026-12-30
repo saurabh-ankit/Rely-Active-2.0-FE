@@ -331,7 +331,8 @@ export function CreateTicketModal({ isOpen, onClose, locationId, onSuccess }: Pr
       { id: 'rnm-1', name: 'Electrical' },
       { id: 'rnm-2', name: 'Carpentry' },
       { id: 'rnm-3', name: 'Plumbing' },
-      { id: 'rnm-4', name: 'Miscellaneous' },
+      { id: 'rnm-4', name: 'Information Technology' },
+      { id: 'rnm-5', name: 'Miscellaneous' },
     ]
   }, [categoryName])
 

@@ -21,6 +21,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import PageLoader from '@/components/shared/PageLoader'
 import { BackButton } from '@/components/common/BackButton'
+import { SearchFilterSelect } from '@/components/common/SearchFilterSelect'
 import {
   Building2,
   Check,
@@ -2890,39 +2891,26 @@ export function AdminUserManagement({ initialMode = 'list', isLocationScoped = f
                 </SelectContent>
               </Select>
             )}
-            <Select
+            <SearchFilterSelect
               value={selectedDepartmentFilter}
-              onValueChange={(val) => {
+              onChange={(val) => {
                 setSelectedDepartmentFilter(val)
                 setSelectedJobCategoryFilter('ALL')
               }}
-            >
-              <SelectTrigger className="h-9 rounded-xl border border-gray-200 bg-white px-3 py-1 text-xs text-gray-700 dark:border-gray-800 dark:bg-slate-900 dark:text-gray-200 shadow-2xs w-auto min-w-[140px]">
-                <SelectValue placeholder="All departments" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="ALL">All departments</SelectItem>
-                {departments.map((dept) => (
-                  <SelectItem key={dept.id} value={dept.id}>
-                    {dept.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+              options={departments}
+              allLabel="All departments"
+              searchPlaceholder="Search departments"
+              className="min-w-[140px] dark:border-gray-800 dark:bg-slate-900"
+            />
 
-            <Select value={selectedJobCategoryFilter} onValueChange={(val) => setSelectedJobCategoryFilter(val)}>
-              <SelectTrigger className="h-9 rounded-xl border border-gray-200 bg-white px-3 py-1 text-xs text-gray-700 dark:border-gray-800 dark:bg-slate-900 dark:text-gray-200 shadow-2xs w-auto min-w-[140px]">
-                <SelectValue placeholder="All job categories" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="ALL">All job categories</SelectItem>
-                {availableFilterCategories.map((cat) => (
-                  <SelectItem key={cat.id} value={cat.id}>
-                    {cat.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <SearchFilterSelect
+              value={selectedJobCategoryFilter}
+              onChange={setSelectedJobCategoryFilter}
+              options={availableFilterCategories}
+              allLabel="All job categories"
+              searchPlaceholder="Search job categories"
+              className="min-w-[140px] dark:border-gray-800 dark:bg-slate-900"
+            />
 
             <Select value={selectedRoleFilter} onValueChange={(val) => setSelectedRoleFilter(val)}>
               <SelectTrigger className="h-9 rounded-xl border border-gray-200 bg-white px-3 py-1 text-xs text-gray-700 dark:border-gray-800 dark:bg-slate-900 dark:text-gray-200 shadow-2xs w-auto min-w-[120px]">

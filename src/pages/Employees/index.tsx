@@ -16,6 +16,7 @@ import { useUsersQuery, useUpdateUserMutation } from '@/hooks/react-query/user'
 import { useLocationStore } from '@/lib/stores/locationStore'
 import type { UserItem } from '@/lib/types'
 import { notifyError, notifySuccess } from '@/utils/toast'
+import { SearchFilterSelect } from '@/components/common/SearchFilterSelect'
 import { AdminUserManagement } from '@/pages/GlobalSettings/components/AdminUserManagement'
 import { EmployeeDetailsScreen } from '@/pages/Employees/components/EmployeeDetailsScreen'
 import { useLocationContext } from '@/hooks/useLocation'
@@ -225,7 +226,8 @@ export default function EmployeeDirectoryPage({ initialView = 'list' }: Employee
   const availableFilterCategories =
     selectedDepartmentFilter !== 'ALL'
       ? departments.find((d) => d.id === selectedDepartmentFilter)?.jobCategories || []
-      : departments.flatMap((d) => d.jobCategories || [])
+      : // A custom department shares the job categories of a standard one, so skip it to list each once.
+        departments.filter((d) => !d.isCustom).flatMap((d) => d.jobCategories || [])
 
   // Filter out SUPER_ADMIN and apply search & department filters
   const filteredUsers = users.filter((u) => {
@@ -578,42 +580,24 @@ export default function EmployeeDirectoryPage({ initialView = 'list' }: Employee
         onRowClick={(u) => navigate(`/admin/employees/details/${u.id}`)}
         filterActions={
           <div className="flex flex-wrap items-center gap-2">
-            <Select
-              value={selectedDepartmentFilter || 'ALL'}
-              onValueChange={(val) => {
-                setSelectedDepartmentFilter(val || 'ALL')
+            <SearchFilterSelect
+              value={selectedDepartmentFilter}
+              onChange={(val) => {
+                setSelectedDepartmentFilter(val)
                 setSelectedJobCategoryFilter('ALL')
               }}
-            >
-              <SelectTrigger className="h-9 rounded-xl border border-gray-200 bg-white px-3 py-1 text-xs font-semibold text-gray-700 dark:border-gray-700 dark:bg-slate-800 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-[#005390]/20 cursor-pointer shadow-2xs w-auto">
-                <SelectValue placeholder="All departments" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="ALL">All departments</SelectItem>
-                {departments.map((dept) => (
-                  <SelectItem key={dept.id} value={dept.id}>
-                    {dept.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+              options={departments}
+              allLabel="All departments"
+              searchPlaceholder="Search departments"
+            />
 
-            <Select
-              value={selectedJobCategoryFilter || 'ALL'}
-              onValueChange={(val) => setSelectedJobCategoryFilter(val || 'ALL')}
-            >
-              <SelectTrigger className="h-9 rounded-xl border border-gray-200 bg-white px-3 py-1 text-xs font-semibold text-gray-700 dark:border-gray-700 dark:bg-slate-800 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-[#005390]/20 cursor-pointer shadow-2xs w-auto">
-                <SelectValue placeholder="All job categories" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="ALL">All job categories</SelectItem>
-                {availableFilterCategories.map((cat) => (
-                  <SelectItem key={cat.id} value={cat.id}>
-                    {cat.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <SearchFilterSelect
+              value={selectedJobCategoryFilter}
+              onChange={setSelectedJobCategoryFilter}
+              options={availableFilterCategories}
+              allLabel="All job categories"
+              searchPlaceholder="Search job categories"
+            />
 
             <Select value={selectedRoleFilter || 'ALL'} onValueChange={(val) => setSelectedRoleFilter(val || 'ALL')}>
               <SelectTrigger className="h-9 rounded-xl border border-gray-200 bg-white px-3 py-1 text-xs font-semibold text-gray-700 dark:border-gray-700 dark:bg-slate-800 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-[#005390]/20 cursor-pointer shadow-2xs w-auto">

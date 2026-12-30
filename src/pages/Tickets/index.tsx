@@ -249,7 +249,7 @@ const writeViewedTickets = (userId: string | undefined | null, ids: string[]) =>
 /** Used only until the real departments and job categories load. */
 const FALLBACK_JOB_CATEGORIES: Record<string, string[]> = {
   CON: ['Housekeeping', 'Laundry', 'Customer Support', 'Transportation', 'Others'],
-  RNM: ['Electrical', 'Carpentry', 'Plumbing', 'Miscellaneous'],
+  RNM: ['Electrical', 'Carpentry', 'Plumbing', 'Information Technology', 'Miscellaneous'],
 }
 
 /** Maps a ticket's department name / category enum onto a department code. */
@@ -906,9 +906,10 @@ export default function TicketsPage() {
 
   // Active Sub-Category Name helper
   const activeSubCategoryName =
+    selectedTicket?.jobCategory?.name ||
     availableSubCategories.find((s) => s.id === selectedTicket?.subCategoryId)?.name ||
     selectedTicket?.subCategoryObj?.name ||
-    'Electrical Maintenance'
+    '—'
 
   // Assigned Employee Name helper
   const getAssigneeName = (t: Ticket | null) => {
