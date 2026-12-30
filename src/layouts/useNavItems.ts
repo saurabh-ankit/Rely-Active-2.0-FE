@@ -90,10 +90,10 @@ export const NAV_ITEMS: NavItem[] = [
   },
   {
     icon: Wallet,
-    label: 'Department Budget & Expense',
+    label: 'Petty Cash & Expenses',
     href: '/admin/expenses/petty-cash',
     resourceKey: 'EXPENSES',
-    keywords: ['petty cash', 'budget', 'expense', 'vendor payments'],
+    keywords: ['department budget', 'spending limit', 'vendor payments', 'cash log', 'approvals'],
   },
   {
     icon: ClipboardCheck,

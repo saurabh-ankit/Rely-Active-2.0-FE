@@ -25,12 +25,23 @@ import type { Invoice } from '@/lib/types/billing'
 import { cn } from '@/lib/utils'
 import { RecordPaymentModal } from './RecordPaymentModal'
 import { ConsumerTag, OldFlatTag, PaidBar, StatusPill, TablePager } from './billingUi'
-import { formatDmy, formatInr, isPayable, monthLabel, openPdf, PAYMENT_METHOD_LABEL } from './billingFormat'
+import {
+  formatDmy,
+  formatInr,
+  formatPeriod,
+  isPayable,
+  monthLabel,
+  openPdf,
+  PAYMENT_METHOD_LABEL,
+} from './billingFormat'
 import { Expand, ExpandChevron } from '@/components/common/Expand'
 
-/** Unpaid invoices that nothing was carried out of can still be edited. */
+/** Unpaid invoices that nothing was carried out of can still be edited; a ticket's is changed on the ticket. */
 const isEditable = (inv: Invoice) =>
-  Number(inv.paidAmount) === 0 && inv.receipts.length === 0 && ['DRAFT', 'PENDING', 'OVERDUE'].includes(inv.status)
+  inv.billingMode !== 'IMMEDIATE' &&
+  Number(inv.paidAmount) === 0 &&
+  inv.receipts.length === 0 &&
+  ['DRAFT', 'PENDING', 'OVERDUE'].includes(inv.status)
 
 const COLUMNS = ['', 'Invoice', 'Billing Period', 'Status', 'Invoice Amount', 'Paid', 'Balance', 'Actions']
 
@@ -111,11 +122,11 @@ export function InvoicesList({ unitId, onEditInvoice }: InvoicesListProps) {
           </TableCell>
           <TableCell className="px-3 py-3.5">
             <p className="font-medium whitespace-nowrap text-gray-800">
-              {monthLabel(String(inv.startDate).slice(0, 7))}
+              {inv.billingMode === 'IMMEDIATE' ? 'Ticket invoice' : monthLabel(String(inv.startDate).slice(0, 7))}
             </p>
             <p className="flex items-center gap-1 text-xs whitespace-nowrap text-gray-500">
               <CalendarDays className="h-3 w-3" />
-              {formatDmy(inv.startDate)} – {formatDmy(inv.endDate)}
+              {formatPeriod(inv.startDate, inv.endDate)}
             </p>
           </TableCell>
           <TableCell className="px-3 py-3.5">

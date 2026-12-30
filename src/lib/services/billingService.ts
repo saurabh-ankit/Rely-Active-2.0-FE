@@ -85,6 +85,11 @@ export const getUnitInvoicesAPI = async (locationId: string | null, unitId: stri
   return res.data.data
 }
 
+export const getInvoiceAPI = async (locationId: string | null, invoiceId: string) => {
+  const res = await api.get<Envelope<Invoice>>(API_ENDPOINTS.billing.invoiceDetail(invoiceId), withLocation(locationId))
+  return res.data.data
+}
+
 export const getUnitReceiptsAPI = async (locationId: string | null, unitId: string, page = 1, limit = 20) => {
   const res = await api.get<Envelope<{ receipts: ReceiptListItem[]; pagination: BillingPagination }>>(
     API_ENDPOINTS.billing.receipts(unitId),

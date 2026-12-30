@@ -16,6 +16,8 @@ import {
 import { renderDepartmentOptions } from './DepartmentSelectOptions'
 import { AdminDepartmentDesignationFields, DesignationSelect } from './DesignationFields'
 import { RolePropertyPicker } from './RolePropertyPicker'
+import { OutsourcedFields } from './OutsourcedFields'
+import { canBeOutsourced } from './outsourcedForm'
 import type { ReportsToConfig } from './AdminReportsToSection'
 
 /**
@@ -353,6 +355,15 @@ export function AdditionalRolesSection({
                   </Select>
                 </div>
               </div>
+
+              {canBeOutsourced(dept) && (
+                <OutsourcedFields
+                  idPrefix={draft.key}
+                  value={draft.outsourced}
+                  onChange={(outsourced) => update(draft.key, { outsourced })}
+                  showErrors={!!error}
+                />
+              )}
 
               {showProperties && (
                 <RolePropertyPicker

@@ -1,6 +1,13 @@
 import React, { useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ArrowRight, ClipboardList, Megaphone, Settings as SettingsIcon, Shield } from 'lucide-react'
+import {
+  ArrowRight,
+  ClipboardList,
+  Megaphone,
+  ReceiptIndianRupee,
+  Settings as SettingsIcon,
+  Shield,
+} from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { useAuth } from '@/hooks/useAuth'
 import { useLocation } from '@/hooks/useLocation'
@@ -29,6 +36,13 @@ const SETTINGS_CARDS: SettingsCard[] = [
     icon: Megaphone,
     href: '/admin/settings/advertisements',
     resourceKey: 'SETTINGS',
+  },
+  {
+    title: 'Service Billing',
+    description: 'Choose how residents are charged for repair and concierge work.',
+    icon: ReceiptIndianRupee,
+    href: '/admin/settings/service-billing',
+    resourceKey: 'SETTINGS.SERVICE_BILLING',
   },
 ]
 

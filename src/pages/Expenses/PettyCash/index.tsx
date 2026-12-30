@@ -1,15 +1,17 @@
 import { useCallback, useMemo, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
-import { Plus, X } from 'lucide-react'
+import { useQuery } from '@tanstack/react-query'
+import { Link, useSearchParams } from 'react-router-dom'
+import { ArrowLeft, Banknote, Plus, Wallet, X } from 'lucide-react'
 import PageLoader from '@/components/shared/PageLoader'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { usePettyCashDepartmentBalances, usePettyCashEntries, usePettyCashSummary } from '@/hooks/react-query/pettyCash'
 import { useVendorPayments } from '@/hooks/react-query/vendorPayment'
-import { useExpenseApprovals } from '@/hooks/react-query/expenseApproval'
+import { useExpenseApprovals, useExpenseBudgets } from '@/hooks/react-query/expenseApproval'
 import { useAuth } from '@/hooks/useAuth'
 import { useLocationContext } from '@/hooks/useLocation'
 import { useResourceAccess } from '@/hooks/useResourceAccess'
+import { getTicketSettlementAPI } from '@/lib/services/serviceBillingService'
 import { RESOURCE } from '@/lib/permissions/resourceKeys'
 import type { PettyCashEntry } from '@/lib/types/pettyCash'
 import type { VendorPayment } from '@/lib/types/vendorPayment'
@@ -17,13 +19,16 @@ import AnalyticsTab from './components/analytics/AnalyticsTab'
 import ApprovalsTab from './components/approvals/ApprovalsTab'
 import DeleteEntryDialog from './components/DeleteEntryDialog'
 import ManageCategoriesDialog from './components/ManageCategoriesDialog'
-import PettyCashEntryModal from './components/PettyCashEntryModal'
+import AddMoneyModal from './components/AddMoneyModal'
+import ExpenseModal, { ExpenseOfEntry } from './components/expense/ExpenseModal'
 import PettyCashLog from './components/PettyCashLog'
 import DepartmentSidebar from './components/DepartmentSidebar'
+import SpendingLimitDialog from './components/SpendingLimitDialog'
 import SummaryKpis from './components/SummaryKpis'
 import DeleteVendorPaymentDialog from './components/vendor/DeleteVendorPaymentDialog'
-import PayPurchaseOrderDialog from './components/vendor/PayPurchaseOrderDialog'
-import VendorExpenseModal from './components/vendor/VendorExpenseModal'
+import PayDialog from './components/pay/PayDialog'
+import type { PayTarget } from './components/pay/payables'
+import { PayVendorDialog } from '@/pages/Tickets/components/PayVendorDialog'
 import VendorPaymentDetailsDialog from './components/vendor/VendorPaymentDetailsDialog'
 import VendorPaymentsTab from './components/vendor/VendorPaymentsTab'
 
@@ -32,7 +37,7 @@ const CountPill = ({ value }: { value: number | undefined }) =>
     <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600">{value}</span>
   )
 
-/** Department Budget & Expense → Petty Cash: the property's summary, then its petty cash log. */
+/** Petty Cash & Expenses: the property's cash, each department's share of it, and its expenses. */
 const PettyCashPage = () => {
   const { selectedLocationId } = useLocationContext()
   const access = useResourceAccess(RESOURCE.EXPENSES_PETTY_CASH)
@@ -56,39 +61,65 @@ const PettyCashPage = () => {
   const { fetchNextPage } = departmentBalances
   const loadMoreDepartments = useCallback(() => void fetchNextPage(), [fetchNextPage])
 
-  const [entryModalOpen, setEntryModalOpen] = useState(false)
-  const [editing, setEditing] = useState<PettyCashEntry | null>(null)
+  // The Add Money form: 'new', or the top-up being corrected.
+  const [money, setMoney] = useState<PettyCashEntry | 'new' | null>(null)
+  // A spend picked in the cash log, changed as the expense it belongs to.
+  const [entryExpense, setEntryExpense] = useState<{ expenseId: string; action: 'edit' | 'delete' } | null>(null)
   const [deleting, setDeleting] = useState<PettyCashEntry | null>(null)
   const [categoriesOpen, setCategoriesOpen] = useState(false)
 
   // A notification link opens the Approvals tab on its request: /admin/expenses/petty-cash?tab=approvals&request=…
-  const [searchParams] = useSearchParams()
+  // A ticket's Pay button opens the payment here: /admin/expenses/petty-cash?payTicket=…
+  const [searchParams, setSearchParams] = useSearchParams()
+  const linkedPayTicket = searchParams.get('payTicket')
   const linkedRequestId = searchParams.get('request')
-  const [tab, setTab] = useState(searchParams.get('tab') === 'approvals' ? 'approvals' : 'petty-cash')
+  const [tab, setTab] = useState(searchParams.get('tab') === 'approvals' ? 'approvals' : 'expenses')
+  const [payTicketId, setPayTicketId] = useState(linkedPayTicket)
+  const [fromTicketId, setFromTicketId] = useState(linkedPayTicket)
   // A notification link followed while this page is already open must switch to its tab too.
-  const linkKey = `${searchParams.get('tab') ?? ''}|${linkedRequestId ?? ''}`
+  const linkKey = `${searchParams.get('tab') ?? ''}|${linkedRequestId ?? ''}|${linkedPayTicket ?? ''}`
   const [seenLink, setSeenLink] = useState(linkKey)
   if (seenLink !== linkKey) {
     setSeenLink(linkKey)
     if (searchParams.get('tab') === 'approvals') setTab('approvals')
+    if (linkedPayTicket) {
+      setPayTicketId(linkedPayTicket)
+      setFromTicketId(linkedPayTicket)
+    }
   }
   // The department picked in the sidebar: its id, 'general', or null for everything.
   const [department, setDepartment] = useState<{ id: string; label: string } | null>(null)
   const departmentId = department?.id ?? null
-  const [expenseModalOpen, setExpenseModalOpen] = useState(false)
-  const [editingExpense, setEditingExpense] = useState<VendorPayment | null>(null)
+  // Coming from a ticket, its department is picked, so its balance is on screen before and after paying.
+  const { data: fromTicket } = useQuery({
+    queryKey: ['ticket-settlement', selectedLocationId, fromTicketId, 'department'],
+    queryFn: () => getTicketSettlementAPI(selectedLocationId, fromTicketId!),
+    enabled: !!fromTicketId && !!selectedLocationId,
+  })
+  const ticketCategory = fromTicket?.categories.find((c) => c.id === fromTicket.defaultCategoryId)
+  const [pickedFor, setPickedFor] = useState<string | null>(null)
+  if (fromTicketId && ticketCategory?.departmentId && pickedFor !== fromTicketId) {
+    setPickedFor(fromTicketId)
+    setDepartment({ id: ticketCategory.departmentId, label: ticketCategory.departmentName })
+  }
+  const closeTicketPayment = () => {
+    setPayTicketId(null)
+    if (linkedPayTicket) setSearchParams({}, { replace: true })
+  }
+  // The Add Expense form: 'new', or the expense being edited.
+  const [expense, setExpense] = useState<VendorPayment | 'new' | null>(null)
   const [viewingExpense, setViewingExpense] = useState<VendorPayment | null>(null)
   const [deletingExpense, setDeletingExpense] = useState<VendorPayment | null>(null)
-  const [payPo, setPayPo] = useState<{ poId: string | null; serviceLogId?: string | null } | null>(null)
+  // The Pay form: 'new' asks who to pay; otherwise it opens with what was picked in the register.
+  const [paying, setPaying] = useState<PayTarget | 'new' | null>(null)
 
-  const openEntryModal = useCallback((entry: PettyCashEntry | null) => {
-    setEditing(entry)
-    setEntryModalOpen(true)
+  const editEntry = useCallback((entry: PettyCashEntry) => {
+    if (entry.type === 'DEDUCT' && entry.expense) setEntryExpense({ expenseId: entry.expense.id, action: 'edit' })
+    else setMoney(entry)
   }, [])
-
-  const openExpenseModal = useCallback((record: VendorPayment | null) => {
-    setEditingExpense(record)
-    setExpenseModalOpen(true)
+  const deleteEntry = useCallback((entry: PettyCashEntry) => {
+    if (entry.type === 'DEDUCT' && entry.expense) setEntryExpense({ expenseId: entry.expense.id, action: 'delete' })
+    else setDeleting(entry)
   }, [])
 
   // Tab counts follow the picked department; one row is enough to get the total.
@@ -98,6 +129,14 @@ const PettyCashPage = () => {
   // Requests waiting for this person's decision, for the tab's count.
   const { data: approvalCounts } = useExpenseApprovals({ scope: 'mine', limit: 1 }, register.canView)
   const vendorTotal = vendorCount?.data?.pagination?.total
+
+  // Spending limits, on the department cards. Only Super Admins may change them: they decide what needs approval.
+  const { data: budgets } = useExpenseBudgets()
+  const limits = useMemo(
+    () => budgets && new Map(budgets.map((b) => [b.departmentId, b.isActive ? b.expenseLimit : null])),
+    [budgets],
+  )
+  const [limitFor, setLimitFor] = useState<{ id: string; name: string } | null>(null)
 
   if (!selectedLocationId) return <PageLoader />
 
@@ -112,8 +151,8 @@ const PettyCashPage = () => {
         departmentId={departmentId}
         canUpdate={access.canUpdate}
         canDelete={access.canDelete}
-        onEdit={openEntryModal}
-        onDelete={setDeleting}
+        onEdit={editEntry}
+        onDelete={deleteEntry}
       />
     </section>
   )
@@ -136,11 +175,17 @@ const PettyCashPage = () => {
     <div className="space-y-6">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-            Department Budget &amp; Expense Management
-          </h1>
+          {fromTicketId && (
+            <Link
+              to={`/admin/tickets?ticketId=${fromTicketId}`}
+              className="mb-1 inline-flex items-center gap-1 text-sm font-medium text-[#005390] hover:underline"
+            >
+              <ArrowLeft className="h-4 w-4" /> Back to ticket {fromTicket?.ticket.ticketNumber}
+            </Link>
+          )}
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900">Petty Cash &amp; Expenses</h1>
           <p className="mt-1 text-sm text-slate-500">
-            Track department budgets, petty cash inflows, and vendor expenses in real time.
+            What each department has in petty cash, what it spent, and what still has to be paid.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -151,13 +196,21 @@ const PettyCashPage = () => {
             </Button>
           )}
           {access.canCreate && (
-            <Button
-              size="sm"
-              onClick={() => openEntryModal(null)}
-              className="bg-[#2a517c] text-white hover:bg-[#476587]"
-            >
+            <Button size="sm" variant="outline" onClick={() => setMoney('new')}>
+              <Wallet className="mr-1.5 h-4 w-4" />
+              Add Money
+            </Button>
+          )}
+          {register.canCreate && (
+            <Button size="sm" variant="outline" onClick={() => setPaying('new')}>
+              <Banknote className="mr-1.5 h-4 w-4" />
+              Pay
+            </Button>
+          )}
+          {register.canCreate && (
+            <Button size="sm" onClick={() => setExpense('new')} className="bg-[#2a517c] text-white hover:bg-[#476587]">
               <Plus className="mr-1.5 h-4 w-4" />
-              Add Petty Cash Entry
+              Add Expense
             </Button>
           )}
         </div>
@@ -168,7 +221,7 @@ const PettyCashPage = () => {
         className="space-y-4 rounded-2xl border border-indigo-100 bg-indigo-50/60 p-4 sm:p-5"
       >
         <h2 id="petty-cash-summary-heading" className="text-base font-semibold text-slate-900">
-          Location Petty Cash Summary
+          Petty cash at this property
         </h2>
         <SummaryKpis summary={data?.data} isLoading={isLoading} />
       </section>
@@ -186,6 +239,9 @@ const PettyCashPage = () => {
             loadMoreFailed={departmentBalances.isFetchNextPageError}
             onLoadMore={loadMoreDepartments}
             selected={departmentId}
+            focus={fromTicketId ? (ticketCategory?.departmentId ?? null) : null}
+            limits={limits}
+            onEditLimit={isSuperAdmin ? setLimitFor : undefined}
             onSelect={(key, label) => setDepartment(key ? { id: key, label: label ?? 'Department' } : null)}
           />
         </div>
@@ -195,11 +251,11 @@ const PettyCashPage = () => {
             <Tabs value={tab} onValueChange={setTab} className="gap-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <TabsList className="w-auto">
-                  <TabsTrigger value="petty-cash">
-                    Petty Cash Log <CountPill value={logTotal} />
+                  <TabsTrigger value="expenses">
+                    Expenses <CountPill value={vendorTotal} />
                   </TabsTrigger>
-                  <TabsTrigger value="vendor-payments">
-                    Vendor Payments &amp; Expenses <CountPill value={vendorTotal} />
+                  <TabsTrigger value="cash-log">
+                    Cash Log <CountPill value={logTotal} />
                   </TabsTrigger>
                   <TabsTrigger value="approvals">
                     Approvals{' '}
@@ -216,22 +272,22 @@ const PettyCashPage = () => {
                 </TabsList>
                 {!fullWidth && filterChip}
               </div>
-              <TabsContent value="petty-cash">{logSection}</TabsContent>
-              <TabsContent value="vendor-payments">
+              <TabsContent value="expenses">
                 <VendorPaymentsTab
-                  key={departmentId ?? 'all'}
+                  key={`${selectedLocationId}-${departmentId ?? 'all'}`}
+                  locationId={selectedLocationId}
                   departmentId={departmentId}
                   canCreate={register.canCreate}
                   canUpdate={register.canUpdate}
                   canDelete={register.canDelete}
-                  onAdd={() => openExpenseModal(null)}
-                  onPayPo={(poId) => setPayPo({ poId })}
-                  onPayService={(serviceLogId) => setPayPo({ poId: null, serviceLogId })}
+                  onPay={setPaying}
+                  onPayTicket={setPayTicketId}
                   onView={setViewingExpense}
-                  onEdit={openExpenseModal}
+                  onEdit={setExpense}
                   onDelete={setDeletingExpense}
                 />
               </TabsContent>
+              <TabsContent value="cash-log">{logSection}</TabsContent>
               <TabsContent value="approvals">
                 <ApprovalsTab
                   key={linkedRequestId ?? 'approvals'}
@@ -248,7 +304,7 @@ const PettyCashPage = () => {
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-base font-semibold text-slate-900">
-                  Petty Cash Log <CountPill value={logTotal} />
+                  Cash Log <CountPill value={logTotal} />
                 </h2>
                 {filterChip}
               </div>
@@ -258,18 +314,10 @@ const PettyCashPage = () => {
         </section>
       </div>
 
-      {entryModalOpen && (
-        <PettyCashEntryModal open onOpenChange={setEntryModalOpen} entry={editing} key={editing?.id ?? 'new'} />
-      )}
+      {money && <AddMoneyModal entry={money === 'new' ? null : money} onClose={() => setMoney(null)} />}
+      {entryExpense && <ExpenseOfEntry {...entryExpense} onClose={() => setEntryExpense(null)} />}
       {deleting && <DeleteEntryDialog entry={deleting} onClose={() => setDeleting(null)} />}
-      {expenseModalOpen && (
-        <VendorExpenseModal
-          open
-          onOpenChange={setExpenseModalOpen}
-          record={editingExpense}
-          key={editingExpense?.id ?? 'new-expense'}
-        />
-      )}
+      {expense && <ExpenseModal record={expense === 'new' ? null : expense} onClose={() => setExpense(null)} />}
       {viewingExpense && (
         <VendorPaymentDetailsDialog
           record={viewingExpense}
@@ -277,16 +325,21 @@ const PettyCashPage = () => {
           canVoid={register.canDelete}
         />
       )}
-      {payPo && (
-        <PayPurchaseOrderDialog
-          open
-          onOpenChange={() => setPayPo(null)}
-          initialPoId={payPo.poId}
-          initialServiceLogId={payPo.serviceLogId ?? null}
+      {paying && (
+        <PayDialog
+          locationId={selectedLocationId}
+          target={paying === 'new' ? null : paying}
+          onClose={() => setPaying(null)}
         />
+      )}
+      {payTicketId && register.canCreate && (
+        <PayVendorDialog ticketId={payTicketId} locationId={selectedLocationId} onClose={closeTicketPayment} />
       )}
       {deletingExpense && (
         <DeleteVendorPaymentDialog record={deletingExpense} onClose={() => setDeletingExpense(null)} />
+      )}
+      {limitFor && (
+        <SpendingLimitDialog department={limitFor} locationId={selectedLocationId} onClose={() => setLimitFor(null)} />
       )}
       <ManageCategoriesDialog
         open={categoriesOpen}

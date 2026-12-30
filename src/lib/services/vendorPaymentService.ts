@@ -1,14 +1,13 @@
 import api from '@/lib/api/axios'
 import { API_ENDPOINTS } from '@/lib/api/endpoints'
 import type {
-  AssetServicePayment,
-  AssetServicePaymentInput,
   AssetServicePaymentList,
   PayableAssetService,
+  PayableBill,
+  PayableKind,
   PayablePurchaseOrder,
-  PoPayment,
-  PoPaymentInput,
   PoPaymentList,
+  VendorPayInput,
   VendorPayment,
   VendorPaymentFormOptions,
   VendorPaymentInput,
@@ -123,6 +122,55 @@ export const exportVendorPaymentsAPI = async (locationId: string, params?: Vendo
   return response.data
 }
 
+// ── Paying what is owed ───────────────────────────────────────────────────────
+
+/** Where each kind is paid, and how the server names its allocations. */
+const PAY_ROUTES = {
+  BILL: { url: API_ENDPOINTS.vendorPayments.billPayments, list: 'billAllocations', id: 'expenseId' },
+  PO: { url: API_ENDPOINTS.vendorPayments.poPayments, list: 'poAllocations', id: 'poId' },
+  SERVICE: { url: API_ENDPOINTS.vendorPayments.servicePayments, list: 'serviceAllocations', id: 'serviceLogId' },
+} as const satisfies Record<PayableKind, { url: string; list: string; id: string }>
+
+/** The multipart body of a payment: allocations and categories as JSON, the vendor's invoice as `invoice`. */
+export const toVendorPayFormData = (kind: PayableKind, input: VendorPayInput): FormData => {
+  const form = new FormData()
+  const append = (key: string, value: string | undefined) => {
+    if (value) form.append(key, value)
+  }
+  const route = PAY_ROUTES[kind]
+  form.append(route.list, JSON.stringify(input.allocations.map((a) => ({ [route.id]: a.id, amount: a.amount }))))
+  append('paymentStatus', input.paymentStatus)
+  append('paymentMode', input.paymentMode)
+  append('fundingSource', input.fundingSource)
+  append('paymentReference', input.paymentReference)
+  append('bankName', input.bankName)
+  append('paymentDate', input.paymentDate)
+  append('notes', input.notes)
+  append('categoryId', input.categoryId)
+  if (input.categoryIds?.length) form.append('categoryIds', JSON.stringify(input.categoryIds))
+  if (input.categoryDistributions?.length) {
+    form.append('categoryDistributions', JSON.stringify(input.categoryDistributions))
+  }
+  if (input.invoice) form.append('invoice', input.invoice)
+  return form
+}
+
+export const payVendorAPI = async (locationId: string, kind: PayableKind, input: VendorPayInput) => {
+  const response = await api.post<ApiResponse<unknown>>(
+    PAY_ROUTES[kind].url.replace(':locationId', locationId),
+    toVendorPayFormData(kind, input),
+    multipartConfig,
+  )
+  return response.data
+}
+
+export const getPayableBillsAPI = async (locationId: string) => {
+  const response = await api.get<ApiResponse<PayableBill[]>>(
+    API_ENDPOINTS.vendorPayments.payableBills.replace(':locationId', locationId),
+  )
+  return response.data
+}
+
 // ── Purchase order payments ───────────────────────────────────────────────────
 
 export const getPayablePurchaseOrdersAPI = async (locationId: string, supplierId?: string) => {
@@ -136,39 +184,6 @@ export const getPayablePurchaseOrdersAPI = async (locationId: string, supplierId
 export const getPurchaseOrderPaymentsAPI = async (locationId: string, poId: string) => {
   const response = await api.get<ApiResponse<PoPaymentList>>(
     API_ENDPOINTS.vendorPayments.purchaseOrderPayments.replace(':locationId', locationId).replace(':poId', poId),
-  )
-  return response.data
-}
-
-/** The multipart body of a PO payment: allocations and categories as JSON, the invoice as `invoice`. */
-export const toPoPaymentFormData = (input: PoPaymentInput): FormData => {
-  const form = new FormData()
-  const append = (key: string, value: string | undefined) => {
-    if (value) form.append(key, value)
-  }
-  form.append('poAllocations', JSON.stringify(input.poAllocations))
-  form.append('paymentMode', input.paymentMode)
-  append('paymentStatus', input.paymentStatus)
-  form.append('fundingSource', input.fundingSource)
-  append('paymentReference', input.paymentReference)
-  append('bankName', input.bankName)
-  append('paymentDate', input.paymentDate)
-  append('notes', input.notes)
-  append('categoryId', input.categoryId)
-  append('acknowledgementChannel', input.acknowledgementChannel)
-  if (input.categoryIds?.length) form.append('categoryIds', JSON.stringify(input.categoryIds))
-  if (input.categoryDistributions?.length) {
-    form.append('categoryDistributions', JSON.stringify(input.categoryDistributions))
-  }
-  if (input.invoice) form.append('invoice', input.invoice)
-  return form
-}
-
-export const recordPoPaymentAPI = async (locationId: string, input: PoPaymentInput) => {
-  const response = await api.post<ApiResponse<{ payments: PoPayment[]; summaries: PayablePurchaseOrder[] }>>(
-    API_ENDPOINTS.vendorPayments.poPayments.replace(':locationId', locationId),
-    toPoPaymentFormData(input),
-    multipartConfig,
   )
   return response.data
 }
@@ -196,24 +211,6 @@ export const getAssetServicePaymentsAPI = async (locationId: string, serviceLogI
     API_ENDPOINTS.vendorPayments.assetServicePayments
       .replace(':locationId', locationId)
       .replace(':serviceLogId', serviceLogId),
-  )
-  return response.data
-}
-
-/** Same multipart body as a PO payment, with `serviceAllocations` in place of `poAllocations`. */
-export const toServicePaymentFormData = (input: AssetServicePaymentInput): FormData => {
-  const { serviceAllocations, ...rest } = input
-  const form = toPoPaymentFormData({ ...rest, poAllocations: [] })
-  form.delete('poAllocations')
-  form.append('serviceAllocations', JSON.stringify(serviceAllocations))
-  return form
-}
-
-export const recordAssetServicePaymentAPI = async (locationId: string, input: AssetServicePaymentInput) => {
-  const response = await api.post<ApiResponse<{ payments: AssetServicePayment[]; summaries: PayableAssetService[] }>>(
-    API_ENDPOINTS.vendorPayments.servicePayments.replace(':locationId', locationId),
-    toServicePaymentFormData(input),
-    multipartConfig,
   )
   return response.data
 }

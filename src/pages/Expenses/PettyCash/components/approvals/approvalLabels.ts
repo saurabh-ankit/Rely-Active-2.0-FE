@@ -20,9 +20,10 @@ export const STATUS_STYLE: Record<ExpenseApprovalStatus, string> = {
 
 export const SOURCE_LABEL: Record<ExpenseApprovalSource, string> = {
   PETTY_CASH: 'Petty cash',
-  VENDOR_PAYMENT: 'Vendor payment',
+  VENDOR_PAYMENT: 'Expense',
   PO_PAYMENT: 'Purchase order payment',
   SERVICE_PAYMENT: 'Asset service payment',
+  TICKET_PAYMENT: 'Outsourced staff payment',
 }
 
 /** Why it was held, in the person's words, with the numbers it was held against. */
@@ -31,9 +32,9 @@ export const reasonText = (
   request: Pick<ExpenseApprovalRequest, 'limitSnapshot' | 'availableSnapshot'>,
 ): string =>
   reason === 'LIMIT_EXCEEDED'
-    ? `More than the per-expense limit${request.limitSnapshot == null ? '' : ` of ${formatCurrencyINR(request.limitSnapshot)}`}`
+    ? `More than the spending limit${request.limitSnapshot == null ? '' : ` of ${formatCurrencyINR(request.limitSnapshot)}`}`
     : `More than the ${formatCurrencyINR(request.availableSnapshot)} available`
 
 /** Short chip text for the list. */
 export const reasonChip = (reason: ExpenseApprovalReason): string =>
-  reason === 'LIMIT_EXCEEDED' ? 'Over limit' : 'Over budget'
+  reason === 'LIMIT_EXCEEDED' ? 'Over limit' : 'Not enough cash'

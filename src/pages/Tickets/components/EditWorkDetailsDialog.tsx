@@ -88,8 +88,10 @@ export function EditWorkDetailsDialog({ isOpen, ticket, locationId, onClose, onS
 
   // Billed on a resident invoice: the amount is locked, the rest can still be fixed
   const amountLocked = Boolean(ticket?.isInvoiced)
+  // Tickets with charge lines are billed from those, changed in the Charges section
+  const hasAmount = !ticket?.billing || (!ticket.charges?.length && savedAmount !== '')
   const notesChanged = notes.trim() !== savedNotes.trim()
-  const amountChanged = !amountLocked && amount.trim() !== savedAmount
+  const amountChanged = hasAmount && !amountLocked && amount.trim() !== savedAmount
   const hasChanges =
     notesChanged ||
     amountChanged ||
@@ -202,29 +204,31 @@ export function EditWorkDetailsDialog({ isOpen, ticket, locationId, onClose, onS
               />
             </div>
 
-            <div>
-              <Label htmlFor="edit-invoice" className="block text-xs font-bold text-gray-700 mb-1">
-                Invoice Amount (₹)
-              </Label>
-              <Input
-                id="edit-invoice"
-                type="number"
-                min="0"
-                step="0.01"
-                placeholder="0.00"
-                value={amount}
-                disabled={amountLocked}
-                onChange={(e) => setAmount(e.target.value)}
-                className="w-full px-3 py-2 border border-gray-200 rounded-xl text-xs font-medium disabled:bg-gray-100 disabled:cursor-not-allowed"
-              />
-              {amountLocked ? (
-                <p className="text-[10px] text-amber-700 font-semibold mt-1 flex items-center gap-1">
-                  <Lock className="w-3 h-3" /> An invoice has been generated for this ticket, so the amount is locked.
-                </p>
-              ) : (
-                <p className="text-[10px] text-gray-500 mt-1">Leave blank to remove the amount.</p>
-              )}
-            </div>
+            {hasAmount && (
+              <div>
+                <Label htmlFor="edit-invoice" className="block text-xs font-bold text-gray-700 mb-1">
+                  Invoice Amount (₹)
+                </Label>
+                <Input
+                  id="edit-invoice"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  placeholder="0.00"
+                  value={amount}
+                  disabled={amountLocked}
+                  onChange={(e) => setAmount(e.target.value)}
+                  className="w-full px-3 py-2 border border-gray-200 rounded-xl text-xs font-medium disabled:bg-gray-100 disabled:cursor-not-allowed"
+                />
+                {amountLocked ? (
+                  <p className="text-[10px] text-amber-700 font-semibold mt-1 flex items-center gap-1">
+                    <Lock className="w-3 h-3" /> An invoice has been generated for this ticket, so the amount is locked.
+                  </p>
+                ) : (
+                  <p className="text-[10px] text-gray-500 mt-1">Leave blank to remove the amount.</p>
+                )}
+              </div>
+            )}
 
             {/* Photos */}
             <div>

@@ -1,3 +1,4 @@
+import type { PettyCashCategory } from '@/lib/types/pettyCash'
 import type {
   VendorAcknowledgementChannel,
   VendorDocumentType,
@@ -10,6 +11,14 @@ export const VENDOR_STATUS_LABELS: Record<VendorPaymentStatus, string> = {
   PARTIALLY_PAID: 'Partially paid',
   UNDER_VERIFICATION: 'Under verification',
   PAID: 'Paid',
+}
+
+/** The same where the resident's payment is shown beside it: says that it is the vendor who is paid. */
+export const VENDOR_PAID_LABELS: Record<VendorPaymentStatus, string> = {
+  UNPAID: 'Vendor to be paid',
+  PARTIALLY_PAID: 'Vendor partly paid',
+  UNDER_VERIFICATION: 'Under verification',
+  PAID: 'Vendor paid',
 }
 
 export const VENDOR_STATUS_STYLES: Record<VendorPaymentStatus, string> = {
@@ -68,9 +77,17 @@ export const ACCEPTED_DOCUMENT_TYPES = [
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
 ]
 
+/** What the server stores as the vendor of an expense entered without one (the second: older petty cash entries). */
+export const isNoVendorName = (name: string | null | undefined) =>
+  !name || name === 'Direct expense' || name === 'Direct / Petty Cash Expense'
+
 /** What the DEDUCT-from-petty-cash rule counts as moving the balance (cash or UPI). */
 export const isBalanceMode = (mode: string | null | undefined) =>
   mode === 'CASH' || mode === 'UPI' || mode === 'PETTY_CASH'
 
 export const residentName = (r: { firstName: string; lastName: string | null } | null | undefined) =>
   r ? `${r.firstName} ${r.lastName ?? ''}`.trim() : '—'
+
+/** A category as the petty cash a payment is taken from (nothing to say while its balance is unknown). */
+export const cashOf = (category: PettyCashCategory): { name: string; balance: number } | null =>
+  category.balance === undefined ? null : { name: category.name, balance: category.balance }

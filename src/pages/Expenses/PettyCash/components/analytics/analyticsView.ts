@@ -6,10 +6,16 @@ type Money = Pick<DepartmentAnalytics, 'added' | 'expense' | 'residentAdded'>
 /** Money a department has to spend: what was added to its budget and what residents paid for its services. */
 export const fundsOf = (item: Pick<Money, 'added' | 'residentAdded'>): number => item.added + item.residentAdded
 
-/** Share of the funds already spent, in whole percent; null when there are no funds. */
+/** Whole percent, except below 1%: there it keeps one decimal (0.5, at least 0.1), so money spent never reads as 0%. */
+export const percentOf = (part: number, whole: number): number => {
+  const percent = (part / whole) * 100
+  return percent > 0 && percent < 1 ? Math.max(0.1, Math.round(percent * 10) / 10) : Math.round(percent)
+}
+
+/** Share of the funds already spent, in percent; null when there are no funds. */
 export const spentPercent = (item: Money): number | null => {
   const funds = fundsOf(item)
-  return funds > 0 ? Math.round((item.expense / funds) * 100) : null
+  return funds > 0 ? percentOf(item.expense, funds) : null
 }
 
 /** ₹1.58L / ₹2.40Cr for big figures (two decimals, as the donut shows them), ₹24,250 below a lakh; the sign leads. */

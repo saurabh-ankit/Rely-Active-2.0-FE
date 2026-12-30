@@ -20,7 +20,7 @@ import { getBillingDocumentAPI } from '@/lib/services/billingService'
 import type { ReceiptListItem } from '@/lib/types/billing'
 import { cn } from '@/lib/utils'
 import { PaidBar, StatusPill, TablePager } from './billingUi'
-import { formatDmy, formatInr, monthLabel, openPdf, PAYMENT_METHOD_LABEL } from './billingFormat'
+import { formatDmy, formatInr, formatPeriod, monthLabel, openPdf, PAYMENT_METHOD_LABEL } from './billingFormat'
 import { Expand, ExpandChevron } from '@/components/common/Expand'
 
 /** A flat rarely has more payments than this; they are all loaded and grouped by invoice. */
@@ -179,8 +179,8 @@ export function ReceiptsList({ unitId }: { unitId: string }) {
                       </p>
                       <p className="flex items-center gap-1 text-xs whitespace-nowrap text-gray-500">
                         <CalendarDays className="h-3 w-3" />
-                        {g.startDate ? monthLabel(String(g.startDate).slice(0, 7)) : ''} · {formatDmy(g.startDate)} –{' '}
-                        {formatDmy(g.endDate)}
+                        {g.startDate ? monthLabel(String(g.startDate).slice(0, 7)) : ''} ·{' '}
+                        {formatPeriod(g.startDate, g.endDate)}
                       </p>
                       {g.carriedIn.map((c) => (
                         <p key={c.invoiceId} className="mt-0.5 text-xs text-purple-700">

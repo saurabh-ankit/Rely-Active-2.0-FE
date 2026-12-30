@@ -46,6 +46,8 @@ export const refreshAccessibleLocations = async (selectPropertyId?: string): Pro
     return locations
   } catch (err: unknown) {
     console.warn('Error refreshing accessible properties:', err)
+    // Not loaded after all: the next screen that needs the properties asks again.
+    fetchedLocationsUserId = null
     return []
   } finally {
     inFlightLocationsUserId = null

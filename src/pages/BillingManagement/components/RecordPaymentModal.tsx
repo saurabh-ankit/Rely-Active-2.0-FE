@@ -23,7 +23,7 @@ import { useLocationContext } from '@/hooks/useLocation'
 import { getBillingDocumentAPI, uploadBillingAttachmentAPI } from '@/lib/services/billingService'
 import type { CarriedInInvoice, Invoice, PaymentMethod } from '@/lib/types/billing'
 import { cn } from '@/lib/utils'
-import { formatDmy, formatInr, PAYMENT_METHOD_LABEL } from './billingFormat'
+import { formatInr, formatPeriod, PAYMENT_METHOD_LABEL } from './billingFormat'
 import { StaffSearchSelect, type StaffOption } from './StaffSearchSelect'
 
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024
@@ -157,7 +157,7 @@ export function RecordPaymentModal({ invoice, onOpenChange }: RecordPaymentModal
               <DialogTitle className="text-lg">Record Payment</DialogTitle>
               <DialogDescription className="truncate">
                 {invoice?.invoiceNumber}
-                {invoice && ` · ${formatDmy(invoice.startDate)} – ${formatDmy(invoice.endDate)}`}
+                {invoice && ` · ${formatPeriod(invoice.startDate, invoice.endDate)}`}
                 {invoice?.billTo?.name && ` · ${invoice.billTo.name}`}
               </DialogDescription>
             </div>

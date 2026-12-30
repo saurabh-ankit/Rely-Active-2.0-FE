@@ -7,6 +7,8 @@ import { notifyError, notifySuccess } from '@/utils/toast'
 import type { AssignableEmployee, EmployeeShiftInfo, Ticket } from '@/lib/types'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
+import { OutsourcedTag } from '@/components/employees/EmployeeCells'
+import { assignProblem } from '../chargeForm'
 
 interface Props {
   isOpen: boolean
@@ -160,6 +162,11 @@ export function SelectPersonDrawer({ isOpen, ticket, locationId, onClose, onAssi
   const otherStaff = otherEmployees.filter((emp) => !emp.matchLevel || emp.matchLevel === 'OTHER')
   const inDepartmentCount = categoryMatches.length + departmentMates.length
 
+  // The ticket's billing rule may keep the work for in-house or for outsourced staff.
+  const executionType = ticket.billing?.executionType
+  const selected = selectedUserId === SELF_ID ? currentUserMetrics : employees.find((emp) => emp.id === selectedUserId)
+  const canAssign = !assignProblem(executionType, !!selected?.outsourced)
+
   const departmentName = ticket.department?.name || null
   const jobCategoryName = ticket.jobCategory?.name || null
 
@@ -197,22 +204,28 @@ export function SelectPersonDrawer({ isOpen, ticket, locationId, onClose, onAssi
     shift?: EmployeeShiftInfo | null
     subtitle?: string
     meta?: string
+    outsourced?: AssignableEmployee['outsourced']
   }) => {
-    const isSelected = selectedUserId === options.id
+    const problem = assignProblem(executionType, !!options.outsourced)
+    const isSelected = selectedUserId === options.id && !problem
     const isExpanded = expandedId === options.id
 
     return (
       <div
         key={options.id}
         className={`rounded-2xl border transition-all ${
-          isSelected ? 'border-[#005390] bg-blue-50/40 shadow-2xs' : 'border-gray-200 bg-white hover:border-gray-300'
+          isSelected
+            ? 'border-[#005390] bg-blue-50/40 shadow-2xs'
+            : problem
+              ? 'border-gray-200 bg-gray-50'
+              : 'border-gray-200 bg-white hover:border-gray-300'
         }`}
       >
         <Button
           type="button"
           variant="ghost"
           onClick={() => {
-            setSelectedUserId(options.id)
+            if (!problem) setSelectedUserId(options.id)
             setExpandedId(isExpanded ? null : options.id)
           }}
           className="w-full text-left p-3.5 h-auto flex items-start gap-3 rounded-2xl justify-start whitespace-normal hover:bg-transparent"
@@ -237,6 +250,14 @@ export function SelectPersonDrawer({ isOpen, ticket, locationId, onClose, onAssi
                 {options.meta}
               </div>
             )}
+
+            {options.outsourced && (
+              <div className="mt-1">
+                <OutsourcedTag agencyName={options.outsourced.agencyName} />
+              </div>
+            )}
+
+            {problem && <p className="mt-1 text-xs font-medium text-amber-800">{problem}</p>}
 
             <div className="flex flex-wrap items-center gap-2 mt-1.5">
               <span className="text-[11px] font-semibold text-gray-600">{options.totalAssigned} assigned</span>
@@ -288,6 +309,7 @@ export function SelectPersonDrawer({ isOpen, ticket, locationId, onClose, onAssi
             shift: emp.shift,
             subtitle: emp.email,
             meta: postingLabel(emp),
+            outsourced: emp.outsourced,
           }),
         )}
       </div>
@@ -340,6 +362,7 @@ export function SelectPersonDrawer({ isOpen, ticket, locationId, onClose, onAssi
                   closedCount: currentUserMetrics?.closedCount ?? 0,
                   shift: currentUserMetrics?.shift ?? null,
                   subtitle: user?.email || undefined,
+                  outsourced: currentUserMetrics?.outsourced,
                 })}
 
                 {renderGroup(
@@ -390,7 +413,7 @@ export function SelectPersonDrawer({ isOpen, ticket, locationId, onClose, onAssi
               type="button"
               size="sm"
               onClick={handleAssign}
-              disabled={isSubmitting}
+              disabled={isSubmitting || !canAssign}
               className="px-6 py-2.5 bg-[#005390] hover:bg-[#004070] disabled:opacity-60 text-white font-bold text-xs rounded-xl transition-colors cursor-pointer shadow-2xs flex items-center justify-center gap-2 min-w-[120px]"
             >
               {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Assign Ticket'}

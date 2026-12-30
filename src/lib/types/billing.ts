@@ -3,6 +3,9 @@
 
 export type BillingMode = 'MONTHLY' | 'CUSTOM'
 
+/** IMMEDIATE: made from one ticket when it closed. It covers no period and can't be edited. */
+export type InvoiceBillingMode = BillingMode | 'IMMEDIATE'
+
 export type InvoiceStatus =
   'DRAFT' | 'PENDING' | 'PAID' | 'PARTIALLY_PAID' | 'CANCELLED' | 'OVERDUE' | 'OBSOLETE' | 'CARRY_FORWARDED'
 
@@ -119,6 +122,8 @@ export interface InvoicePreview {
   tax: { gstEnabled: boolean; rate: number; cgstRate: number; sgstRate: number }
   nextBillableStartDate: string
   pendingInvoices: PendingInvoiceSummary[]
+  /** Everything the flat owes now, including invoices this bill does not reach back to. */
+  outstanding: number
   overlappingInvoice: { id: string; invoiceNumber: string; startDate: string; endDate: string } | null
   /** Flats the residents lived in before this one, with the last day there. */
   previousFlats: { unitId: string; unitNumber: string; lastDay: string }[]
@@ -217,7 +222,7 @@ export interface Invoice {
   remainingBalance: number
   currency: string
   status: InvoiceStatus
-  billingMode: BillingMode
+  billingMode: InvoiceBillingMode
   dueDate: string | null
   paidAmount: number
   paymentMethod: PaymentMethod | null
@@ -293,6 +298,7 @@ export interface BillingUnit {
       fromUnitNumber: string | null
       startDate: string
       endDate: string
+      billingMode: InvoiceBillingMode
       dueDate: string | null
       status: InvoiceStatus
     }[]

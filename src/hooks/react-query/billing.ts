@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { useLocationContext } from '@/hooks/useLocation'
+import { useInvalidateExpenseData } from './expenseApproval'
 import {
   createInvoiceAPI,
   createMiscItemAPI,
@@ -128,6 +129,7 @@ const useInvalidateUnit = () => {
 }
 
 export const useSaveInvoice = (unitId: string) => {
+  const invalidateExpenses = useInvalidateExpenseData()
   const { selectedLocationId } = useLocationContext()
   const invalidate = useInvalidateUnit()
   return useMutation({
@@ -135,12 +137,17 @@ export const useSaveInvoice = (unitId: string) => {
       invoiceId
         ? updateInvoiceAPI(selectedLocationId, invoiceId, payload)
         : createInvoiceAPI(selectedLocationId, unitId, payload),
-    onSuccess: () => invalidate(unitId),
+    onSuccess: () => {
+      invalidate(unitId)
+      // The expenses on it now show as billed.
+      invalidateExpenses()
+    },
     onError: (error) => toast.error(apiErrorMessage(error, 'Could not save the invoice')),
   })
 }
 
 export const useRecordPayment = (unitId: string) => {
+  const invalidateExpenses = useInvalidateExpenseData()
   const { selectedLocationId } = useLocationContext()
   const invalidate = useInvalidateUnit()
   const queryClient = useQueryClient()
@@ -152,6 +159,8 @@ export const useRecordPayment = (unitId: string) => {
       invalidate(unitId)
       // A payment can show on another flat too: an old flat's bill is paid from the residents' new flat.
       queryClient.invalidateQueries({ queryKey: ['billing', 'unit'] })
+      // Part of it can go back into petty cash.
+      invalidateExpenses()
     },
     onError: (error) => toast.error(apiErrorMessage(error, 'Could not record the payment')),
   })

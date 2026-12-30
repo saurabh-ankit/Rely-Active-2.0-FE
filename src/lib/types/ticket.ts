@@ -1,3 +1,4 @@
+import type { TicketBillingInfo, TicketCharge, TicketInvoice, TicketSettlement } from './serviceBilling'
 export type TicketCategory = 'REPAIR_MAINTENANCE' | 'CONCIERGE' | 'HOUSEKEEPING' | 'FOOD' | 'OTHER'
 export type TicketPriority = 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT' | 'CRITICAL'
 export type TicketStatus = 'OPEN' | 'IN_PROGRESS' | 'ON_HOLD' | 'RESOLVED' | 'CLOSED' | 'CANCELLED'
@@ -64,6 +65,8 @@ export interface AssignableEmployee {
   department?: { id: string; name: string } | null
   jobCategory?: { id: string; name: string } | null
   matchLevel?: EmployeeMatchLevel
+  /** Set when that posting is outsourced. */
+  outsourced?: { agencyName: string | null } | null
 }
 
 export type TicketFeedbackRating = 'GOOD' | 'AVERAGE' | 'POOR'
@@ -191,8 +194,16 @@ export interface Ticket {
   completedAt?: string | null
   completedByUserId?: string | null
   invoiceAmount?: number | string | null
-  /** On a live resident invoice: the amount can no longer be changed. */
+  /** On a live resident invoice as a single amount: it can no longer be changed. */
   isInvoiced?: boolean
+  /** Billing terms of a Repair & Maintenance or Concierge ticket; null for others. */
+  billing?: TicketBillingInfo | null
+  /** Its service and material charges; `invoiceAmount` is then what the resident pays of them. */
+  charges?: TicketCharge[]
+  /** The live invoices those charges are on. */
+  invoices?: TicketInvoice[]
+  /** What its outsourced person is owed and was paid. */
+  settlement?: TicketSettlement | null
   /** Set when the resident escalates the ticket. */
   escalatedAt?: string | null
   escalatedByUserId?: string | null

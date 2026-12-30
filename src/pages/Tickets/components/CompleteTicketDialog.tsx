@@ -11,6 +11,19 @@ import { useSavedFlash } from '@/hooks/useSavedFlash'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
+import {
+  asksHowToPay,
+  defaultPayer,
+  lineTotal,
+  startingLines,
+  toInput,
+  validateLine,
+  type ChargeForm,
+  type LineErrors,
+  type ResidentPaysChoice,
+} from '../chargeForm'
+import { PaysChoice } from './VerifyChargesDialog'
+import { ChargeLinesEditor } from './ChargeLinesEditor'
 
 // Same limits the server (and the L3 app) applies
 const MAX_PHOTOS = 10
@@ -28,13 +41,19 @@ interface Props {
   assigneeName: string
   onClose: () => void
   /** Gets the ticket as saved (status CLOSED or RESOLVED). */
-  onSuccess: (updated: Partial<Ticket>) => void
+  onSuccess: (updated: Partial<Ticket>, choice: ResidentPaysChoice) => void
 }
 
-/** Collects the completion details staff enter in the L3 app: notes, invoice amount, photos, voice notes. */
+/**
+ * Collects the completion details staff enter in the L3 app: notes, charges, photos, voice notes.
+ * Tickets of other departments have a single invoice amount. Mount it only while open.
+ */
 export function CompleteTicketDialog({ isOpen, ticket, locationId, isSelf, assigneeName, onClose, onSuccess }: Props) {
   const [notes, setNotes] = useState('')
   const [invoiceAmount, setInvoiceAmount] = useState('')
+  const [lines, setLines] = useState<ChargeForm[]>(() => (ticket ? startingLines(ticket) : []))
+  const [lineErrors, setLineErrors] = useState<Record<string, LineErrors>>({})
+  const [choice, setChoice] = useState<ResidentPaysChoice>('NOW')
   const [photos, setPhotos] = useState<File[]>([])
   const [voiceNotes, setVoiceNotes] = useState<File[]>([])
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -44,6 +63,7 @@ export function CompleteTicketDialog({ isOpen, ticket, locationId, isSelf, assig
   const close = () => {
     setNotes('')
     setInvoiceAmount('')
+    setLines([])
     setPhotos([])
     setVoiceNotes([])
     onClose()
@@ -82,8 +102,17 @@ export function CompleteTicketDialog({ isOpen, ticket, locationId, isSelf, assig
     set(next)
   }
 
-  const closesTicket = isSelf
+  const billing = ticket?.billing ?? null
+  // Outsourced work is always checked by someone else
+  const closesTicket = isSelf && !billing?.outsourced
   const notStarted = Boolean(ticket && !ticket.workStartedAt)
+  const residentAmount = lines
+    .filter((l) => {
+      const saved = ticket?.charges?.find((c) => c.id === l.id && c.chargeType === l.chargeType)
+      return billing && (saved?.payer ?? defaultPayer(billing, l.chargeType)) === 'RESIDENT'
+    })
+    .reduce((sum, l) => sum + lineTotal(l), 0)
+  const asksChoice = closesTicket && !!ticket && asksHowToPay(ticket, residentAmount)
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -92,22 +121,30 @@ export function CompleteTicketDialog({ isOpen, ticket, locationId, isSelf, assig
       notifyError('Add resolution notes to complete the ticket')
       return
     }
+    const errors = Object.fromEntries(
+      lines.map((line) => [line.key, validateLine(line)] as const).filter(([, found]) => Object.keys(found).length > 0),
+    )
+    setLineErrors(errors)
+    if (Object.keys(errors).length > 0) return
     setIsSubmitting(true)
     try {
       const formData = new FormData()
       formData.append('notes', notes.trim())
-      if (invoiceAmount.trim()) formData.append('invoiceAmount', invoiceAmount.trim())
+      if (billing) formData.append('charges', JSON.stringify(lines.map((line) => toInput(line, billing))))
+      else if (invoiceAmount.trim()) formData.append('invoiceAmount', invoiceAmount.trim())
+      if (asksChoice && choice === 'MONTHLY') formData.append('addToMonthlyBill', 'true')
       photos.forEach((f) => formData.append('photos', f))
       voiceNotes.forEach((f) => formData.append('voiceNotes', f))
 
       const res = await apiClient.post(API_ENDPOINTS.tickets.complete(ticket.id, locationId), formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
       })
-      notifySuccess(closesTicket ? 'Ticket completed and closed' : 'Ticket marked as completed')
+      // Names the invoice, when closing the ticket made one
+      notifySuccess(res.data?.message || 'Ticket completed')
       const updated = (res.data?.data || {}) as Partial<Ticket>
       // ✓ on the button for a moment, then update the ticket and close
       flashSaved(() => {
-        onSuccess(updated)
+        onSuccess(updated, choice)
         close()
       })
     } catch (err) {
@@ -145,7 +182,7 @@ export function CompleteTicketDialog({ isOpen, ticket, locationId, isSelf, assig
 
           <form onSubmit={handleSubmit} className="p-6 space-y-4 overflow-y-auto">
             <div className="rounded-xl border border-blue-100 bg-blue-50/60 p-3 text-xs text-[#005390] font-semibold space-y-1">
-              {isSelf ? (
+              {closesTicket ? (
                 <p>You are completing your own ticket. It will be closed once you submit.</p>
               ) : (
                 <p>
@@ -170,21 +207,27 @@ export function CompleteTicketDialog({ isOpen, ticket, locationId, isSelf, assig
               />
             </div>
 
-            <div>
-              <Label htmlFor="complete-invoice" className="block text-xs font-bold text-gray-700 mb-1">
-                Invoice Amount (₹)
-              </Label>
-              <Input
-                id="complete-invoice"
-                type="number"
-                min="0"
-                step="0.01"
-                placeholder="0.00"
-                value={invoiceAmount}
-                onChange={(e) => setInvoiceAmount(e.target.value)}
-                className="w-full px-3 py-2 border border-gray-200 rounded-xl text-xs font-medium"
-              />
-            </div>
+            {billing ? (
+              <ChargeLinesEditor lines={lines} billing={billing} errors={lineErrors} onChange={setLines} />
+            ) : (
+              <div>
+                <Label htmlFor="complete-invoice" className="block text-xs font-bold text-gray-700 mb-1">
+                  Invoice Amount (₹)
+                </Label>
+                <Input
+                  id="complete-invoice"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  placeholder="0.00"
+                  value={invoiceAmount}
+                  onChange={(e) => setInvoiceAmount(e.target.value)}
+                  className="w-full px-3 py-2 border border-gray-200 rounded-xl text-xs font-medium"
+                />
+              </div>
+            )}
+
+            {asksChoice && <PaysChoice value={choice} onChange={setChoice} payee={null} />}
 
             {/* Photos */}
             <div>

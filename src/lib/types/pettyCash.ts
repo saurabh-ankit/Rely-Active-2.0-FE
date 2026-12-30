@@ -4,13 +4,28 @@ export type PettyCashPaymentMode = 'CASH' | 'UPI' | 'DD' | 'CHEQUE' | 'CARD' | '
 
 export type PettyCashAllocationMode = 'SINGLE_CATEGORY' | 'SPLIT_BY_PERCENTAGE'
 
-export type PettyCashSourceType = 'MANUAL' | 'PO_PAYMENT'
+export type PettyCashSourceType = 'MANUAL' | 'PO_PAYMENT' | 'SERVICE_PAYMENT' | 'TICKET_PAYMENT' | 'TICKET_RECOVERY'
 
 export interface PettyCashUserRef {
   id: string
   email?: string | null
   username?: string | null
   profile?: { firstName: string; lastName: string | null } | null
+}
+
+export type ResidentDueStatus = 'NOT_BILLED' | 'BILLED' | 'PARTLY_RECEIVED' | 'RECEIVED'
+
+/** What a resident has to pay back for an expense, and how far that has come. Amounts are without GST. */
+export interface ResidentDue {
+  status: ResidentDueStatus
+  amount: number
+  billed: number
+  received: number
+  flats: string[]
+  residents: string[]
+  invoices: { id: string; invoiceNumber: string; unitId: string }[]
+  /** How many expenses it is for: one petty cash payment can cover several. */
+  expenses: number
 }
 
 export interface PettyCashEntry {
@@ -45,6 +60,10 @@ export interface PettyCashEntry {
   pdfUrl: string | null
   /** Numbers of the purchase orders this entry paid (PO payments only). */
   poNumbers?: string[]
+  /** The expense this spend belongs to; it is changed there. */
+  expense?: { id: string; paymentNumber: string } | null
+  /** Set on a spend a resident is charged for. */
+  residentDue?: ResidentDue | null
   isDeleted: boolean
   deletionReason: string | null
   createdAt: string
@@ -68,6 +87,8 @@ export interface PettyCashCategory {
   isSystem?: boolean
   name: string
   isActive: boolean
+  /** What the category holds now: money added, less spends in cash or UPI. */
+  balance?: number
   createdAt: string
 }
 
@@ -173,6 +194,7 @@ export interface PettyCashQueryParams {
   /** A department id, or 'general' for entries with no department. */
   departmentId?: string
   paymentMode?: PettyCashPaymentMode
+  residentDue?: ResidentDueStatus
   search?: string
 }
 

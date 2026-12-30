@@ -194,8 +194,7 @@ export const API_ENDPOINTS = {
     getDepartmentFlows: `${BASE_URL}/departments/flows`,
     getManagedDepartments: `${BASE_URL}/departments/manage`,
     updateDepartment: (id: string) => `${BASE_URL}/departments/${id}`,
-    // Manage Budget (Super Admin)
-    departmentBudgets: `${BASE_URL}/departments/budgets`,
+    // Spending limits (Super Admin)
     departmentBudget: (id: string) => `${BASE_URL}/departments/${id}/budget`,
     deactivateDepartment: (id: string) => `${BASE_URL}/departments/${id}`,
     createDesignation: (departmentId: string) => `${BASE_URL}/departments/${departmentId}/designations`,
@@ -366,6 +365,22 @@ export const API_ENDPOINTS = {
     close: (id: string, locationId?: string | null) => buildLocationEndpoint(`/tickets/${id}/close`, locationId),
     editWorkDetails: (id: string, locationId?: string | null) =>
       buildLocationEndpoint(`/tickets/${id}/work-details`, locationId),
+    /** What the outsourced person of a ticket is owed, their payments and the commission */
+    settlement: (id: string, locationId?: string | null) =>
+      buildLocationEndpoint(`/tickets/${id}/settlement`, locationId),
+    settlementPayments: (id: string, locationId?: string | null) =>
+      buildLocationEndpoint(`/tickets/${id}/settlement/payments`, locationId),
+    charges: (id: string, locationId?: string | null) => buildLocationEndpoint(`/tickets/${id}/charges`, locationId),
+    charge: (id: string, chargeId: string, locationId?: string | null) =>
+      buildLocationEndpoint(`/tickets/${id}/charges/${chargeId}`, locationId),
+    waiveCharge: (id: string, chargeId: string, locationId?: string | null) =>
+      buildLocationEndpoint(`/tickets/${id}/charges/${chargeId}/waive`, locationId),
+    adjustCharge: (id: string, chargeId: string, locationId?: string | null) =>
+      buildLocationEndpoint(`/tickets/${id}/charges/${chargeId}/adjust`, locationId),
+    /** Bills a closed ticket now, when its billing cycle is Immediate */
+    invoice: (id: string, locationId?: string | null) => buildLocationEndpoint(`/tickets/${id}/invoice`, locationId),
+    chargeHistory: (id: string, locationId?: string | null) =>
+      buildLocationEndpoint(`/tickets/${id}/charges/history`, locationId),
     addComment: (id: string, locationId?: string | null) =>
       buildLocationEndpoint(`/tickets/${id}/comments`, locationId),
     delete: (id: string, locationId?: string | null) => buildLocationEndpoint(`/tickets/${id}`, locationId),
@@ -503,7 +518,7 @@ export const API_ENDPOINTS = {
     block: `${BASE_URL}/location/:locationId/amenities/:amenityId/blocks/:blockId`,
   },
 
-  // Department Budget & Expense → Petty Cash
+  // Petty Cash & Expenses → Cash Log
   pettyCash: {
     summary: `${BASE_URL}/location/:locationId/petty-cash/summary`,
     departmentBalances: `${BASE_URL}/location/:locationId/petty-cash/department-balances`,
@@ -541,7 +556,7 @@ export const API_ENDPOINTS = {
     dashboardExport: `${BASE_URL}/location/:locationId/task-checklists/dashboard/export/xlsx`,
   },
 
-  // Department Budget & Expense → Expense approvals
+  // Petty Cash & Expenses → Approvals
   expenseApprovals: {
     list: `${BASE_URL}/location/:locationId/expense-approvals`,
     budgets: `${BASE_URL}/location/:locationId/expense-approvals/budgets`,
@@ -550,7 +565,14 @@ export const API_ENDPOINTS = {
     reject: `${BASE_URL}/location/:locationId/expense-approvals/:id/reject`,
   },
 
-  // Department Budget & Expense → Vendor Payments & Expenses
+  // Settings → Service Billing (Repair & Maintenance and Concierge tickets)
+  serviceBilling: {
+    rules: `${BASE_URL}/location/:locationId/service-billing/rules`,
+    rule: `${BASE_URL}/location/:locationId/service-billing/rules/:ruleId`,
+    history: `${BASE_URL}/location/:locationId/service-billing/history`,
+  },
+
+  // Petty Cash & Expenses → Expenses
   vendorPayments: {
     list: `${BASE_URL}/location/:locationId/vendor-payments`,
     options: `${BASE_URL}/location/:locationId/vendor-payments/options`,
@@ -558,6 +580,11 @@ export const API_ENDPOINTS = {
     record: `${BASE_URL}/location/:locationId/vendor-payments/:id`,
     documents: `${BASE_URL}/location/:locationId/vendor-payments/:id/documents`,
     document: `${BASE_URL}/location/:locationId/vendor-payments/:id/documents/:docId`,
+    outsourced: (locationId: string) => `${BASE_URL}/location/${locationId}/vendor-payments/outsourced`,
+    outsourcedPerson: (locationId: string, vendorUserId: string) =>
+      `${BASE_URL}/location/${locationId}/vendor-payments/outsourced/${vendorUserId}`,
+    payableBills: `${BASE_URL}/location/:locationId/vendor-payments/bills`,
+    billPayments: `${BASE_URL}/location/:locationId/vendor-payments/bill-payments`,
     payablePurchaseOrders: `${BASE_URL}/location/:locationId/vendor-payments/purchase-orders`,
     purchaseOrderPayments: `${BASE_URL}/location/:locationId/vendor-payments/purchase-orders/:poId/payments`,
     poPayments: `${BASE_URL}/location/:locationId/vendor-payments/po-payments`,
