@@ -43,7 +43,7 @@ import { AssignmentsSection } from './AssignmentsSection'
 
 let latest: TaskAssignmentInput[] = []
 const pick = (name: string) => {
-  fireEvent.click(screen.getByRole('button', { name: /Departments|Choose departments|Housekeeping|Security/ }))
+  fireEvent.click(screen.getByRole('button', { name: /Show employees from|Choose departments|Housekeeping|Security/ }))
   fireEvent.click(screen.getByRole('checkbox', { name }))
 }
 

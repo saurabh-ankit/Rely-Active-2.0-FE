@@ -637,7 +637,7 @@ function ChecklistForm({ checklist, onClose }: { checklist: TaskChecklist | null
             />
           </Field>
           <Field
-            label="Departments"
+            label="Owning departments"
             htmlFor="tc-dept"
             error={errors.departmentIds}
             required={restricted}

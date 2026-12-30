@@ -194,7 +194,7 @@ export function AssignmentsSection({
       <div className="rounded-xl border border-gray-200 bg-white">
         <div className="border-b border-gray-100 px-3 py-3">
           <label htmlFor="tc-assign-dept" className="mb-1 block text-xs font-semibold text-gray-700">
-            Departments
+            Show employees from
           </label>
           <DepartmentMultiSelect
             id="tc-assign-dept"
