@@ -217,6 +217,14 @@ export default function RootRouter() {
           }
         />
         <Route
+          path="global-settings/incident-sops"
+          element={
+            <ProtectedRoute requireSuperAdmin>
+              <GlobalSettingsPage initialView="incident-sops" />
+            </ProtectedRoute>
+          }
+        />
+        <Route
           path="global-settings/departments"
           element={
             <ProtectedRoute requireSuperAdmin>

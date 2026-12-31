@@ -20,6 +20,7 @@ import {
   UserCheck,
   Utensils,
   Settings2,
+  ShieldAlert,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 
@@ -59,6 +60,7 @@ const GstTaxSettingsTab = lazy(() =>
   import('./components/GstTaxSettingsTab').then((m) => ({ default: m.GstTaxSettingsTab })),
 )
 const AmenitiesTab = lazy(() => import('./components/AmenitiesTab').then((m) => ({ default: m.AmenitiesTab })))
+const IncidentSopTab = lazy(() => import('./components/IncidentSopTab').then((m) => ({ default: m.IncidentSopTab })))
 const DepartmentsTab = lazy(() => import('./components/DepartmentsTab').then((m) => ({ default: m.DepartmentsTab })))
 import { PageHeader } from '@/components/common/PageHeader'
 import { Button } from '@/components/ui/button'
@@ -180,6 +182,13 @@ const SETTING_GROUPS: SettingGroup[] = [
         description: 'Care packages with bundled complimentary tasks, pricing and duration.',
         icon: Boxes,
         link: '/global-settings/packages',
+      },
+      {
+        id: 'incident-sops',
+        name: 'Incident Management',
+        description: 'SOP checklist steps nurses follow for each incident type, in order, with mandatory steps.',
+        icon: ShieldAlert,
+        link: '/global-settings/incident-sops',
       },
     ],
   },
@@ -316,6 +325,7 @@ interface GlobalSettingsPageProps {
     | 'gst-tax'
     | 'amenities'
     | 'departments'
+    | 'incident-sops'
 }
 
 export default function GlobalSettingsPage({ initialView = 'main' }: GlobalSettingsPageProps) {
@@ -470,6 +480,17 @@ export default function GlobalSettingsPage({ initialView = 'main' }: GlobalSetti
             <BackButton onClick={() => navigate('/global-settings')}>Back to Global Settings</BackButton>
           </div>
           <AmenitiesTab />
+        </div>
+      )
+    }
+
+    if (activeView === 'incident-sops') {
+      return (
+        <div className="space-y-4 pb-10">
+          <div>
+            <BackButton onClick={() => navigate('/global-settings')}>Back to Global Settings</BackButton>
+          </div>
+          <IncidentSopTab />
         </div>
       )
     }

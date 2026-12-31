@@ -603,6 +603,14 @@ export const API_ENDPOINTS = {
     delete: (id: string) => `${BASE_URL}/vital-settings/${id}`,
   },
 
+  incidentSopSteps: {
+    list: `${BASE_URL}/incident-sop-steps`,
+    create: `${BASE_URL}/incident-sop-steps`,
+    reorder: `${BASE_URL}/incident-sop-steps/reorder`,
+    update: (id: string) => `${BASE_URL}/incident-sop-steps/${id}`,
+    delete: (id: string) => `${BASE_URL}/incident-sop-steps/${id}`,
+  },
+
   labTestSettings: {
     list: `${BASE_URL}/lab-test-settings`,
     create: `${BASE_URL}/lab-test-settings`,

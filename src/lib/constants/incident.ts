@@ -18,9 +18,6 @@ export const IncidentSeverity = {
 } as const
 export type IncidentSeverity = (typeof IncidentSeverity)[keyof typeof IncidentSeverity]
 
-/** Incident types that come with a Standard Operating Procedure checklist. */
-export const SOP_INCIDENT_TYPES: readonly IncidentType[] = [IncidentType.SKIN_WOUND, IncidentType.FALL_INJURY]
-
 export const INCIDENT_TYPE_OPTIONS: { value: IncidentType; label: string }[] = [
   { value: IncidentType.FALL_INJURY, label: 'Fall/Injury' },
   { value: IncidentType.SKIN_WOUND, label: 'Skin/Wound' },
@@ -29,6 +26,17 @@ export const INCIDENT_TYPE_OPTIONS: { value: IncidentType; label: string }[] = [
   { value: IncidentType.BATHROOM, label: 'Bathroom' },
   { value: IncidentType.REFUSAL, label: 'Refusal' },
   { value: IncidentType.OTHER, label: 'Other' },
+]
+
+/** Incident type names used on the Incident SOP Management settings page. */
+export const INCIDENT_SOP_CATEGORY_OPTIONS: { value: IncidentType; label: string }[] = [
+  { value: IncidentType.FALL_INJURY, label: 'Fall / Injury' },
+  { value: IncidentType.SKIN_WOUND, label: 'Skin / Wound' },
+  { value: IncidentType.BEHAVIOR, label: 'Behavioral Incident' },
+  { value: IncidentType.ENV_TEMP, label: 'Environmental / Temp' },
+  { value: IncidentType.BATHROOM, label: 'Bathroom / Transfer' },
+  { value: IncidentType.REFUSAL, label: 'Care / Medication Refusal' },
+  { value: IncidentType.OTHER, label: 'Other / Custom Incidents' },
 ]
 
 export const INCIDENT_SEVERITY_OPTIONS: { value: IncidentSeverity; label: string; textClassName: string }[] = [
