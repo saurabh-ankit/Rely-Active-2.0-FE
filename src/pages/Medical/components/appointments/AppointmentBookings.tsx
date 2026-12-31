@@ -31,6 +31,7 @@ import { CheckCircle2, Mail, Phone, Plus, TrendingUp, UserX, Users, XCircle } fr
 import { useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { BackButton } from '@/components/common/BackButton'
+import { getTodayYmdIST } from '@/lib/utils'
 import { formatDisplayDate } from '@/lib/utils/dateUtils'
 
 const AppointmentBookingsPage = () => {
@@ -66,6 +67,10 @@ const AppointmentBookingsPage = () => {
   const shiftContext = shiftDateData?.data
   const capacity = capacityData?.data
   const bookings = Array.isArray(bookingsData?.data?.bookings) ? bookingsData.data.bookings : []
+
+  // Both are YYYY-MM-DD, so they compare as text. Today stays open: its later slots can still be booked.
+  const shiftDay = (shiftContext?.date || capacity?.date || '').slice(0, 10)
+  const isPastDate = !!shiftDay && shiftDay < getTodayYmdIST()
 
   const subtitle =
     shiftContext?.doctor?.fullName || capacity?.doctorName
@@ -264,14 +269,17 @@ const AppointmentBookingsPage = () => {
             {subtitle && <p className="text-gray-600 mt-1">{subtitle}</p>}
           </div>
           <MedicalPermission action="create">
-            <Button
-              className="bg-[#005390] hover:bg-[#004070] text-white"
-              onClick={() => setBookOpen(true)}
-              disabled={!shiftEmployeeDateId}
-            >
-              <Plus className="h-4 w-4 mr-2" />
-              Book Appointment
-            </Button>
+            <div className="flex flex-col items-start gap-1 sm:items-end">
+              <Button
+                className="bg-[#005390] hover:bg-[#004070] text-white"
+                onClick={() => setBookOpen(true)}
+                disabled={!shiftEmployeeDateId || !shiftDay || isPastDate}
+              >
+                <Plus className="h-4 w-4 mr-2" />
+                Book Appointment
+              </Button>
+              {isPastDate && <p className="text-xs text-gray-500">Booking is closed for past dates.</p>}
+            </div>
           </MedicalPermission>
         </div>
 

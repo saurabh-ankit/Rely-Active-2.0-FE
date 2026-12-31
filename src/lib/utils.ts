@@ -68,3 +68,8 @@ export function isImageFile(path?: string | null, name?: string | null): boolean
   }
   return false
 }
+
+/** Today's date (YYYY-MM-DD) in Indian time, whatever time zone the browser is in. */
+export function getTodayYmdIST(now = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(now)
+}
