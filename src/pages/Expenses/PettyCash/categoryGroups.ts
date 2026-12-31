@@ -43,3 +43,17 @@ export const selectedCategoryLabel = (
   const category = categories.find((c) => c.id === id)
   return category ? categoryLabel(category) : (fallbackName ?? undefined)
 }
+
+/** True when the typed text is found in any of the names, ignoring case; an empty search matches all. */
+export const matchesSearch = (search: string, ...names: (string | undefined)[]): boolean => {
+  const needle = search.trim().toLowerCase()
+  return !needle || names.some((name) => name?.toLowerCase().includes(needle))
+}
+
+/** Category dropdown options under their department headings, searchable by either name. */
+export const categoryOptionGroups = (categories: PettyCashCategory[]) =>
+  groupCategoriesByDepartment(categories).map((group) => ({
+    key: group.key,
+    label: group.label,
+    items: group.categories.map((c) => ({ value: c.id, label: c.name, fullLabel: categoryLabel(c) })),
+  }))

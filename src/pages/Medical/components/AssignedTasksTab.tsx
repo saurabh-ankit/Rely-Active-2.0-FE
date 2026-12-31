@@ -37,7 +37,8 @@ import {
   PaginationNext,
   PaginationPrevious,
 } from '@/components/ui/pagination'
-import { cn, formatDisplayDate, formatDisplayDateTime } from '@/lib/utils'
+import { cn, formatDisplayDate, formatDisplayDateTime, getTodayYmdIST } from '@/lib/utils'
+import { DatePicker } from '@/components/ui/date-picker'
 import { ResumeServiceButton, UnavailableBadge } from '@/pages/Resident/components/servicePause/PausedService'
 import {
   availabilitySummary,
@@ -183,6 +184,13 @@ export const AssignedTasksTab: React.FC<AssignedTasksTabProps> = ({
   const [searchTerm, setSearchTerm] = useState('')
   const [sourceFilter, setSourceFilter] = useState<string>('ALL')
   const [completedStatusFilter, setCompletedStatusFilter] = useState<string>('ALL')
+  // Day shown in all three tabs. A resident's profile has no date filter: today's tasks, full history.
+  const [selectedDate, setSelectedDate] = useState(() => getTodayYmdIST())
+  const showDateFilter = !forcedResidentId
+  const todayIST = getTodayYmdIST()
+  const targetDate = showDateFilter ? selectedDate : todayIST
+  // A completion is recorded as of now, so tasks can only be completed from today's list.
+  const isToday = targetDate === todayIST
 
   // Pagination (separate page per tab; shared page size)
   const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE)
@@ -200,12 +208,8 @@ export const AssignedTasksTab: React.FC<AssignedTasksTabProps> = ({
     const params: Record<string, unknown> = {
       pendingOnly: 'true',
       limit: 200,
+      targetDate,
     }
-    const today = new Date()
-    const todayYear = today.getFullYear()
-    const todayMonth = String(today.getMonth() + 1).padStart(2, '0')
-    const todayDay = String(today.getDate()).padStart(2, '0')
-    params.targetDate = `${todayYear}-${todayMonth}-${todayDay}`
 
     if (effectiveLocId && effectiveLocId !== 'all') {
       params.propertyId = effectiveLocId
@@ -221,7 +225,7 @@ export const AssignedTasksTab: React.FC<AssignedTasksTabProps> = ({
       params.search = searchTerm.trim()
     }
     return params
-  }, [effectiveLocId, forcedResidentId, forcedFamilyMemberId, sourceFilter, searchTerm])
+  }, [effectiveLocId, forcedResidentId, forcedFamilyMemberId, sourceFilter, searchTerm, targetDate])
 
   const {
     data: assignmentsData,
@@ -355,6 +359,11 @@ export const AssignedTasksTab: React.FC<AssignedTasksTabProps> = ({
   // Query for Completed Task Records
   const completionsQueryParams = useMemo(() => {
     const params: Record<string, unknown> = {}
+    if (showDateFilter) {
+      params.startDate = `${targetDate}T00:00:00+05:30`
+      params.endDate = `${targetDate}T23:59:59.999+05:30`
+      params.limit = 200
+    }
     if (effectiveLocId && effectiveLocId !== 'all') {
       params.propertyId = effectiveLocId
     }
@@ -369,7 +378,7 @@ export const AssignedTasksTab: React.FC<AssignedTasksTabProps> = ({
       params.search = searchTerm.trim()
     }
     return params
-  }, [effectiveLocId, forcedResidentId, forcedFamilyMemberId, sourceFilter, searchTerm])
+  }, [effectiveLocId, forcedResidentId, forcedFamilyMemberId, sourceFilter, searchTerm, showDateFilter, targetDate])
 
   const {
     data: completionsData,
@@ -422,7 +431,7 @@ export const AssignedTasksTab: React.FC<AssignedTasksTabProps> = ({
   const completedTotalPages = Math.max(1, Math.ceil(completions.length / pageSize))
 
   // Reset pagination when filters/location change (adjust state during render — React-recommended)
-  const paginationResetKey = `${searchTerm}|${sourceFilter}|${completedStatusFilter}|${pageSize}|${effectiveLocId ?? ''}|${forcedResidentId ?? ''}`
+  const paginationResetKey = `${searchTerm}|${sourceFilter}|${completedStatusFilter}|${pageSize}|${effectiveLocId ?? ''}|${forcedResidentId ?? ''}|${targetDate}`
   const [prevPaginationResetKey, setPrevPaginationResetKey] = useState(paginationResetKey)
   if (paginationResetKey !== prevPaginationResetKey) {
     setPrevPaginationResetKey(paginationResetKey)
@@ -704,6 +713,16 @@ export const AssignedTasksTab: React.FC<AssignedTasksTabProps> = ({
             className="w-full rounded-xl border border-gray-200 bg-white py-2 pr-3 pl-9 text-xs text-gray-900 transition-colors focus:border-[#005390] focus:outline-none dark:border-gray-800 dark:bg-slate-900 dark:text-white"
           />
         </div>
+
+        {showDateFilter && (
+          <DatePicker
+            value={selectedDate}
+            onChange={(date) => setSelectedDate(date || getTodayYmdIST())}
+            clearable={false}
+            aria-label="Filter tasks by date"
+            className="w-full sm:w-[150px]"
+          />
+        )}
 
         {/* Source Filter (Available for both Pending and Completed views) */}
         <Select value={sourceFilter} onValueChange={(val) => setSourceFilter(val || 'ALL')}>
@@ -1228,7 +1247,8 @@ export const AssignedTasksTab: React.FC<AssignedTasksTabProps> = ({
                                       className="min-w-[112px] justify-center"
                                     />
                                   )
-                                : firstSlot.status === 'ACTIVE' && (
+                                : isToday &&
+                                  firstSlot.status === 'ACTIVE' && (
                                     <Button
                                       type="button"
                                       variant="ghost"
@@ -1338,7 +1358,8 @@ export const AssignedTasksTab: React.FC<AssignedTasksTabProps> = ({
                                           className="min-w-[112px] justify-center"
                                         />
                                       )
-                                    : slot.status === 'ACTIVE' && (
+                                    : isToday &&
+                                      slot.status === 'ACTIVE' && (
                                         <Button
                                           type="button"
                                           variant="ghost"

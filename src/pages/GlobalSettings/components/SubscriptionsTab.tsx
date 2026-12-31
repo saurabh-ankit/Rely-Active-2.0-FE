@@ -18,6 +18,16 @@ interface SubscriptionsTabProps {
   forcedPropertyId?: string | null
 }
 
+const flatOf = (sub: PackageSubscriptionResponse) => sub.resident?.unit?.unit_number
+
+/** Who the package is for: the family member it was taken for, otherwise the resident. */
+const beneficiaryOf = (sub: PackageSubscriptionResponse) => {
+  const member = sub.familyMember
+  return member
+    ? { name: `${member.firstName} ${member.lastName || ''}`.trim(), relation: member.relation }
+    : { name: sub.resident?.fullName || sub.patient?.fullName || 'Resident', relation: 'Resident' }
+}
+
 export const SubscriptionsTab: React.FC<SubscriptionsTabProps> = ({ forcedPropertyId }) => {
   const { selectedLocationId } = useLocationContext()
   const effectiveLocId = forcedPropertyId || selectedLocationId
@@ -39,34 +49,36 @@ export const SubscriptionsTab: React.FC<SubscriptionsTabProps> = ({ forcedProper
     residentName?: string
   } | null>(null)
 
-  // Group subscriptions by resident
-  const subscriptionsByResident = useMemo(() => {
+  // One card per flat; a resident without a flat gets a card of their own
+  const subscriptionsByFlat = useMemo(() => {
     const grouped = new Map<string, PackageSubscriptionResponse[]>()
     subscriptions.forEach((sub) => {
-      const resId = sub.resident?.id || sub.residentId || 'unknown'
-      if (!grouped.has(resId)) {
-        grouped.set(resId, [])
+      const key = sub.resident?.unit?.id || sub.resident?.id || sub.residentId || 'unknown'
+      if (!grouped.has(key)) {
+        grouped.set(key, [])
       }
-      grouped.get(resId)!.push(sub)
+      grouped.get(key)!.push(sub)
     })
     return grouped
   }, [subscriptions])
 
-  // Filter groups by search term (resident name / patient number / flat)
-  const filteredResidentEntries = useMemo(() => {
-    const entries = Array.from(subscriptionsByResident.entries())
-    if (!searchTerm.trim()) return entries
+  // Filter cards by flat, resident or family member name, or package
+  const filteredFlatEntries = useMemo(() => {
+    const entries = Array.from(subscriptionsByFlat.entries())
     const term = searchTerm.toLowerCase().trim()
-    return entries.filter(([, subs]) => {
-      const resident = subs[0]?.resident || subs[0]?.patient
-      const fullName = (resident?.fullName || '').toLowerCase()
-      const patientNumber = (resident?.patientNumber || '').toLowerCase()
-      const pkgMatches = subs.some((s) =>
-        (s.carePackage?.name || s.carePackage?.packageName || '').toLowerCase().includes(term),
-      )
-      return fullName.includes(term) || patientNumber.includes(term) || pkgMatches
-    })
-  }, [subscriptionsByResident, searchTerm])
+    if (!term) return entries
+    return entries.filter(([, subs]) =>
+      subs.some((s) =>
+        [
+          flatOf(s) && `Flat ${flatOf(s)}`,
+          s.resident?.fullName,
+          s.resident?.patientNumber,
+          beneficiaryOf(s).name,
+          s.carePackage?.name || s.carePackage?.packageName,
+        ].some((text) => text?.toLowerCase().includes(term)),
+      ),
+    )
+  }, [subscriptionsByFlat, searchTerm])
 
   const toggleResidentAccordion = (residentId: string) => {
     setExpandedResidents((prev) => {
@@ -96,7 +108,7 @@ export const SubscriptionsTab: React.FC<SubscriptionsTabProps> = ({ forcedProper
   }
 
   const handleStop = async (sub: PackageSubscriptionResponse) => {
-    const resName = sub.resident?.fullName || 'resident'
+    const resName = beneficiaryOf(sub).name
     if (!window.confirm(`Are you sure you want to STOP the subscription for ${resName}?`)) {
       return
     }
@@ -118,7 +130,7 @@ export const SubscriptionsTab: React.FC<SubscriptionsTabProps> = ({ forcedProper
   }
 
   const handleResume = async (sub: PackageSubscriptionResponse) => {
-    const resName = sub.resident?.fullName || 'resident'
+    const resName = beneficiaryOf(sub).name
     try {
       await updateStatusMutation.mutateAsync({
         subscriptionId: sub.id,
@@ -138,7 +150,7 @@ export const SubscriptionsTab: React.FC<SubscriptionsTabProps> = ({ forcedProper
     setSelectedSubForChange({
       id: sub.id,
       currentPackageId: sub.carePackage?.id || sub.carePackageId,
-      residentName: sub.resident?.fullName || 'Resident',
+      residentName: beneficiaryOf(sub).name,
     })
     setChangePackageModalOpen(true)
   }
@@ -204,39 +216,42 @@ export const SubscriptionsTab: React.FC<SubscriptionsTabProps> = ({ forcedProper
       {/* Main Content Area */}
       {isLoading ? (
         <PageLoader isVisible={true} message="Loading..." />
-      ) : subscriptionsByResident.size === 0 ? (
+      ) : subscriptionsByFlat.size === 0 ? (
         <Card className="gap-0 rounded-3xl border border-white/60 bg-white/80 p-12 text-center text-sm text-gray-500 shadow-xl backdrop-blur-xl">
           <Package className="w-8 h-8 text-gray-400 mx-auto mb-2" />
           No package subscriptions recorded yet. Assign a package during resident onboarding.
         </Card>
-      ) : filteredResidentEntries.length === 0 ? (
+      ) : filteredFlatEntries.length === 0 ? (
         <Card className="gap-0 rounded-3xl border border-white/60 bg-white/80 p-8 text-center text-sm text-gray-500 shadow-xl backdrop-blur-xl">
           No residents found matching &quot;{searchTerm}&quot;.
         </Card>
       ) : (
         <div className="space-y-4">
-          {filteredResidentEntries.map(([residentId, resSubs]) => {
+          {filteredFlatEntries.map(([groupId, resSubs]) => {
             const resident = resSubs[0]?.resident || resSubs[0]?.patient
-            const isResidentExpanded = expandedResidents.has(residentId)
+            const flat = flatOf(resSubs[0]!)
+            const isResidentExpanded = expandedResidents.has(groupId)
             const activeSubsCount = resSubs.filter((s) => s.status === 'ACTIVE').length
             const totalSubsCount = resSubs.length
             const totalCosted = resSubs.reduce((sum, s) => sum + (Number(s.costed) || 0), 0)
 
-            // Additional tasks collected across this resident's subscriptions
-            const additionalTasks = resSubs[0]?.additionalTasks || []
-            const isAddTasksExpanded = expandedAdditionalTasks.has(residentId)
+            // Each subscription carries all its resident's additional tasks, so take each task once
+            const additionalTasks = [
+              ...new Map(resSubs.flatMap((s) => s.additionalTasks || []).map((t) => [t.id, t])).values(),
+            ]
+            const isAddTasksExpanded = expandedAdditionalTasks.has(groupId)
             const totalAddCost = additionalTasks.reduce((sum, t) => sum + (Number(t.price) || 0), 0)
 
             return (
               <Card
-                key={residentId}
+                key={groupId}
                 className="gap-0 rounded-3xl border border-white/60 bg-white/90 shadow-lg backdrop-blur-xl overflow-hidden transition-all duration-200"
               >
                 {/* Resident Header Accordion Row */}
                 <Button
                   type="button"
                   variant="ghost"
-                  onClick={() => toggleResidentAccordion(residentId)}
+                  onClick={() => toggleResidentAccordion(groupId)}
                   className="w-full h-auto flex items-center justify-between p-4 sm:p-5 bg-gray-50/70 hover:bg-gray-100/80 transition-colors text-left cursor-pointer border-b border-gray-100 rounded-none whitespace-normal"
                 >
                   <div className="flex items-center gap-3.5">
@@ -248,11 +263,15 @@ export const SubscriptionsTab: React.FC<SubscriptionsTabProps> = ({ forcedProper
                     </div>
                     <div>
                       <div className="font-bold text-sm sm:text-base text-gray-900">
-                        {resident?.fullName || 'Resident'}
+                        {flat ? `Flat ${flat}` : resident?.fullName || 'Resident'}
                       </div>
                       <div className="text-xs text-gray-500 mt-0.5 flex flex-wrap items-center gap-x-2">
-                        <span>ID: {resident?.patientNumber || 'N/A'}</span>
-                        <span>•</span>
+                        {!flat && (
+                          <>
+                            <span>ID: {resident?.patientNumber || 'N/A'}</span>
+                            <span>•</span>
+                          </>
+                        )}
                         <span>
                           {totalSubsCount} {totalSubsCount === 1 ? 'subscription' : 'subscriptions'} ({activeSubsCount}{' '}
                           active)
@@ -313,12 +332,10 @@ export const SubscriptionsTab: React.FC<SubscriptionsTabProps> = ({ forcedProper
                                     <div className="font-bold text-gray-900">
                                       {sub.carePackage?.name || sub.carePackage?.packageName || 'Unnamed Package'}
                                     </div>
-                                    {sub.familyMember && (
-                                      <span className="mt-1 inline-block rounded-full bg-purple-50 px-2 py-0.5 text-[10px] font-semibold text-purple-700">
-                                        For {`${sub.familyMember.firstName} ${sub.familyMember.lastName || ''}`.trim()}
-                                        {sub.familyMember.relation ? ` · ${sub.familyMember.relation}` : ''}
-                                      </span>
-                                    )}
+                                    <span className="mt-1 inline-block rounded-full bg-purple-50 px-2 py-0.5 text-[10px] font-semibold text-purple-700">
+                                      For {beneficiaryOf(sub).name}
+                                      {beneficiaryOf(sub).relation ? ` · ${beneficiaryOf(sub).relation}` : ''}
+                                    </span>
                                     <div className="text-[11px] text-gray-500 mt-0.5">
                                       ₹
                                       {Number(
@@ -512,7 +529,7 @@ export const SubscriptionsTab: React.FC<SubscriptionsTabProps> = ({ forcedProper
                       <Button
                         type="button"
                         variant="ghost"
-                        onClick={() => toggleAdditionalTasks(residentId)}
+                        onClick={() => toggleAdditionalTasks(groupId)}
                         className="w-full h-auto flex items-center justify-between p-3.5 sm:p-4 bg-orange-50/90 hover:bg-orange-100/70 transition-colors text-left cursor-pointer rounded-none whitespace-normal"
                       >
                         <div className="flex items-center gap-2">

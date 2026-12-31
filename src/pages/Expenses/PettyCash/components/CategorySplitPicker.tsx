@@ -1,14 +1,20 @@
+import { useState } from 'react'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import type { PettyCashCategory } from '@/lib/types/pettyCash'
 import { cn } from '@/lib/utils'
 import { formatCurrencyINR } from '../constants'
 import type { CategorySplitValue } from './categorySplit'
-import CategorySelectOptions from './CategorySelectOptions'
-import { groupCategoriesByDepartment, selectedCategoryLabel } from '../categoryGroups'
+import SearchableSelect from './SearchableSelect'
+import {
+  categoryLabel,
+  categoryOptionGroups,
+  groupCategoriesByDepartment,
+  matchesSearch,
+  selectedCategoryLabel,
+} from '../categoryGroups'
 
 interface CategorySplitPickerProps {
   categories: PettyCashCategory[]
@@ -38,6 +44,19 @@ const CategorySplitPicker = ({
 }: CategorySplitPickerProps) => {
   const patch = (next: Partial<CategorySplitValue>) => onChange({ ...value, ...next })
   const percentageTotal = value.splitCategoryIds.reduce((sum, id) => sum + (Number(value.percentages[id]) || 0), 0)
+
+  const [splitSearch, setSplitSearch] = useState('')
+  const splitGroups = groupCategoriesByDepartment(
+    categories.filter((c) => matchesSearch(splitSearch, categoryLabel(c), c.department?.name ?? 'General')),
+  )
+  const optionGroups = categoryOptionGroups(categories)
+  if (legacyCategory && !categories.some((c) => c.id === legacyCategory.id)) {
+    optionGroups.push({
+      key: 'legacy',
+      label: 'No longer active',
+      items: [{ value: legacyCategory.id, label: legacyCategory.name, fullLabel: legacyCategory.name }],
+    })
+  }
 
   const toggle = (id: string, checked: boolean) =>
     patch({
@@ -69,23 +88,30 @@ const CategorySplitPicker = ({
       )}
 
       {!value.splitEnabled ? (
-        <Select value={value.categoryId} onValueChange={(v) => patch({ categoryId: v ?? '' })}>
-          <SelectTrigger id={`${idPrefix}-category`} className="w-full">
-            <SelectValue placeholder="Select a department and category">
-              {selectedCategoryLabel(categories, value.categoryId, legacyCategory?.name)}
-            </SelectValue>
-          </SelectTrigger>
-          <SelectContent>
-            <CategorySelectOptions categories={categories} />
-            {legacyCategory && !categories.some((c) => c.id === legacyCategory.id) && (
-              <SelectItem value={legacyCategory.id}>{legacyCategory.name}</SelectItem>
-            )}
-          </SelectContent>
-        </Select>
+        <SearchableSelect
+          id={`${idPrefix}-category`}
+          groups={optionGroups}
+          value={value.categoryId}
+          onValueChange={(categoryId) => patch({ categoryId })}
+          placeholder="Select a department and category"
+          searchPlaceholder="Search department or category..."
+          fallbackLabel={selectedCategoryLabel(categories, value.categoryId, legacyCategory?.name)}
+        />
       ) : (
         <div className="space-y-2 rounded-lg border p-3">
+          <Input
+            type="search"
+            aria-label="Search department or category"
+            placeholder="Search department or category..."
+            className="h-8"
+            value={splitSearch}
+            onChange={(e) => setSplitSearch(e.target.value)}
+          />
           <div className="max-h-60 space-y-1.5 overflow-y-auto pr-1">
-            {groupCategoriesByDepartment(categories).map((group) => (
+            {categories.length > 0 && splitGroups.length === 0 && (
+              <p className="py-2 text-center text-sm text-muted-foreground">No match found.</p>
+            )}
+            {splitGroups.map((group) => (
               <div key={group.key} className="space-y-1.5">
                 <p className="pt-1 text-[11px] font-bold uppercase tracking-wider text-gray-400">{group.label}</p>
                 {group.categories.map((category) => {

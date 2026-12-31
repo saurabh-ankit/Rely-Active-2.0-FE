@@ -22,6 +22,7 @@ import { formatCurrencyINR, formatDateDisplay, userDisplayName } from '../../con
 import OutsourcedAccount, { type OutsourcedPerson } from '../outsourced/OutsourcedAccount'
 import type { PayTarget } from '../pay/payables'
 import { ResidentDueCell, ResidentDueFilter } from '../ResidentDue'
+import SearchableSelect from '../SearchableSelect'
 import TableFooter from '../TableFooter'
 import {
   FUNDING_SOURCE_LABELS,
@@ -485,19 +486,18 @@ const VendorPaymentsTab = ({
                 ))}
               </SelectContent>
             </Select>
-            <Select value={category} onValueChange={(v) => v && onFilter(setCategory)(v)}>
-              <SelectTrigger className="w-40">
-                <SelectValue placeholder="Category" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={ALL}>All categories</SelectItem>
-                {(options?.categories ?? []).map((c) => (
-                  <SelectItem key={c} value={c}>
-                    {c}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <SearchableSelect
+              aria-label="Category"
+              className="w-40"
+              groups={[
+                { key: ALL, items: [{ value: ALL, label: 'All categories' }] },
+                { key: 'categories', items: (options?.categories ?? []).map((c) => ({ value: c, label: c })) },
+              ]}
+              value={category}
+              onValueChange={onFilter(setCategory)}
+              placeholder="Category"
+              searchPlaceholder="Search category..."
+            />
             <Select value={paymentMode} onValueChange={(v) => v && onFilter(setPaymentMode)(v)}>
               <SelectTrigger className="w-36">
                 <SelectValue placeholder="Mode" />

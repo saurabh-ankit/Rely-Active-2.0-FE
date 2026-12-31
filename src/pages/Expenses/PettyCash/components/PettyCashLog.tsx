@@ -10,6 +10,8 @@ import { useDebounce } from '@/hooks/useDebounce'
 import { usePettyCashCategories, usePettyCashEntries } from '@/hooks/react-query/pettyCash'
 import type { PettyCashEntry, PettyCashPaymentMode, PettyCashType, ResidentDueStatus } from '@/lib/types/pettyCash'
 import { PAYMENT_MODES, PAYMENT_MODE_LABELS, formatCurrencyINR, formatDateDisplay, userDisplayName } from '../constants'
+import { categoryOptionGroups } from '../categoryGroups'
+import SearchableSelect from './SearchableSelect'
 import { ResidentDueCell, ResidentDueFilter } from './ResidentDue'
 import TableFooter from './TableFooter'
 
@@ -266,19 +268,18 @@ const PettyCashLog = ({ departmentId, canUpdate, canDelete, onEdit, onDelete }: 
                 <SelectItem value="DEDUCT">Deducted</SelectItem>
               </SelectContent>
             </Select>
-            <Select value={categoryId} onValueChange={(v) => v && onFilter(setCategoryId)(v)}>
-              <SelectTrigger className="w-40">
-                <SelectValue placeholder="Category" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={ALL}>All categories</SelectItem>
-                {categories.map((category) => (
-                  <SelectItem key={category.id} value={category.id}>
-                    {category.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <SearchableSelect
+              aria-label="Category"
+              className="w-40"
+              groups={[
+                { key: ALL, items: [{ value: ALL, label: 'All categories' }] },
+                ...categoryOptionGroups(categories),
+              ]}
+              value={categoryId}
+              onValueChange={onFilter(setCategoryId)}
+              placeholder="Category"
+              searchPlaceholder="Search department or category..."
+            />
             <Select
               value={paymentMode}
               onValueChange={(v) => v && onFilter(setPaymentMode)(v as PettyCashPaymentMode | typeof ALL)}
