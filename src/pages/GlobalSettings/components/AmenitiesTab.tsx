@@ -2,7 +2,7 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { ColumnDef } from '@tanstack/react-table'
-import { useForm } from 'react-hook-form'
+import { useForm, useWatch } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Edit2, Plus, Trash2 } from 'lucide-react'
 import { z } from 'zod'
@@ -10,6 +10,7 @@ import { DataTable } from '@/components/ui/data-table'
 import { Input } from '@/components/ui/input'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { SaveButton } from '@/components/common/SaveButton'
 import { useSavedFlash } from '@/hooks/useSavedFlash'
 import { notifyError, notifySuccess } from '@/utils/toast'
@@ -25,6 +26,7 @@ import {
 const amenityFormSchema = z.object({
   name: z.string().trim().min(2, 'Amenity name is required'),
   description: z.string().trim().max(500, 'Description must be 500 characters or fewer').optional(),
+  amenityKind: z.enum(['STANDARD', 'TRANSPORTATION']),
 })
 
 type AmenityFormValues = z.infer<typeof amenityFormSchema>
@@ -32,6 +34,7 @@ type AmenityFormValues = z.infer<typeof amenityFormSchema>
 const defaultValues: AmenityFormValues = {
   name: '',
   description: '',
+  amenityKind: 'STANDARD',
 }
 
 const AMENITY_SUGGESTIONS = [
@@ -65,6 +68,7 @@ export function AmenitiesTab() {
     handleSubmit,
     reset,
     setValue,
+    control,
     formState: { errors },
   } = useForm<AmenityFormValues>({
     resolver: zodResolver(amenityFormSchema),
@@ -102,6 +106,8 @@ export function AmenitiesTab() {
     )
   }, [amenities, searchTerm])
 
+  const amenityKindValue = useWatch({ control, name: 'amenityKind' })
+
   const availableSuggestions = useMemo(() => {
     const taken = new Set(amenities.map((a) => a.name.trim().toLowerCase()))
     return AMENITY_SUGGESTIONS.filter((name) => !taken.has(name.toLowerCase()))
@@ -120,6 +126,7 @@ export function AmenitiesTab() {
     reset({
       name: amenity.name,
       description: amenity.description || '',
+      amenityKind: amenity.amenityKind,
     })
     setIsModalOpen(true)
   }
@@ -130,6 +137,7 @@ export function AmenitiesTab() {
     const payload = {
       name: values.name.trim(),
       description: values.description?.trim() || undefined,
+      amenityKind: values.amenityKind,
     }
 
     try {
@@ -179,9 +187,24 @@ export function AmenitiesTab() {
         header: 'Amenity',
         cell: ({ row }) => (
           <div className="min-w-[220px]">
-            <p className="text-sm font-semibold text-gray-900">{row.original.name}</p>
-            <p className="text-xs text-gray-500 mt-0.5">{row.original.description || 'No description'}</p>
+            <p className="text-sm font-semibold text-gray-900 dark:text-white">{row.original.name}</p>
+            <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+              {row.original.description || 'No description'}
+            </p>
           </div>
+        ),
+      },
+      {
+        accessorKey: 'amenityKind',
+        header: 'Type',
+        cell: ({ row }) => (
+          <span
+            className={`inline-flex rounded-full px-2.5 py-1 text-[11px] font-semibold ${
+              row.original.amenityKind === 'TRANSPORTATION' ? 'bg-sky-50 text-sky-700' : 'bg-gray-100 text-gray-700'
+            }`}
+          >
+            {row.original.amenityKind === 'TRANSPORTATION' ? 'Transportation' : 'Standard'}
+          </span>
         ),
       },
       {
@@ -287,6 +310,35 @@ export function AmenitiesTab() {
                   </Label>
                   <Input id="amenity-name" {...register('name')} placeholder="e.g. Swimming Pool" />
                   {errors.name && <p className="mt-1 text-[11px] font-medium text-rose-600">{errors.name.message}</p>}
+                </div>
+                <div>
+                  <input type="hidden" {...register('amenityKind')} />
+                  <Label
+                    htmlFor="amenity-kind"
+                    className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-gray-600"
+                  >
+                    Amenity Type *
+                  </Label>
+                  <Select
+                    value={amenityKindValue}
+                    onValueChange={(value) =>
+                      setValue('amenityKind', value as 'STANDARD' | 'TRANSPORTATION', { shouldValidate: true })
+                    }
+                  >
+                    <SelectTrigger
+                      id="amenity-kind"
+                      className="w-full rounded-xl border border-gray-200 bg-white text-xs text-gray-900"
+                    >
+                      <SelectValue placeholder="Select type" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="STANDARD">Standard</SelectItem>
+                      <SelectItem value="TRANSPORTATION">Transportation</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  {errors.amenityKind && (
+                    <p className="mt-1 text-[11px] font-medium text-rose-600">{errors.amenityKind.message}</p>
+                  )}
                 </div>
               </div>
 

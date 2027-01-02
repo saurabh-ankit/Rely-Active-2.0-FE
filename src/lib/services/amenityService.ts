@@ -1,10 +1,13 @@
 import api from '@/lib/api/axios'
 import { API_ENDPOINTS } from '@/lib/api/endpoints'
 
+export type AmenityKind = 'STANDARD' | 'TRANSPORTATION'
+
 export interface Amenity {
   id: string
   name: string
   description: string | null
+  amenityKind: AmenityKind
   isActive: boolean
   createdAt?: string
   updatedAt?: string
@@ -21,6 +24,7 @@ export interface PropertyAmenity {
   amenityId: string
   name: string
   description: string | null
+  amenityKind?: AmenityKind
   slotBookable: boolean
   /** Payable amenities bill `price` per booked slot to the resident's flat. */
   isPayable?: boolean
@@ -40,6 +44,7 @@ export interface PropertyAmenityInput {
 export interface AmenityPayload {
   name: string
   description?: string
+  amenityKind?: AmenityKind
   isActive?: boolean
 }
 

@@ -507,6 +507,9 @@ export const API_ENDPOINTS = {
   amenitySlots: {
     slotConfig: `${BASE_URL}/location/:locationId/amenities/:amenityId/slot-config`,
     slots: `${BASE_URL}/location/:locationId/amenities/:amenityId/slots`,
+    vehicles: `${BASE_URL}/location/:locationId/amenities/:amenityId/vehicles`,
+    vehicleAssignees: `${BASE_URL}/location/:locationId/amenities/:amenityId/vehicles/assignees`,
+    vehicle: `${BASE_URL}/location/:locationId/amenities/:amenityId/vehicles/:vehicleId`,
     bookings: `${BASE_URL}/location/:locationId/amenities/:amenityId/bookings`,
     /** Booking history across all amenities at the property. */
     allBookings: `${BASE_URL}/location/:locationId/amenities/bookings`,

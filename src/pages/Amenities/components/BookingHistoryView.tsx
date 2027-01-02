@@ -4,13 +4,16 @@ import {
   CalendarClock,
   ChevronLeft,
   ChevronRight,
+  Download,
   IndianRupee,
   Loader2,
+  QrCode,
   ReceiptText,
   Search,
   UserCheck,
   XCircle,
 } from 'lucide-react'
+import { toDataURL } from 'qrcode'
 import { Card } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { DatePicker } from '@/components/ui/date-picker'
@@ -54,7 +57,7 @@ const flatLabel = (row: BookingHistoryRow) =>
 
 const STATUS_STYLE: Record<BookingHistoryStatus, { label: string; className: string }> = {
   UPCOMING: { label: 'Upcoming', className: 'border-sky-200 bg-sky-50 text-sky-700' },
-  ARRIVED: { label: 'Arrived', className: 'border-teal-200 bg-teal-50 text-teal-700' },
+  IN_RIDE: { label: 'In ride', className: 'border-teal-200 bg-teal-50 text-teal-700' },
   COMPLETED: { label: 'Completed', className: 'border-emerald-200 bg-emerald-50 text-emerald-700' },
   CANCELLED: { label: 'Cancelled', className: 'border-rose-200 bg-rose-50 text-rose-700' },
 }
@@ -91,6 +94,8 @@ export default function BookingHistoryView({ locationId, amenityId, amenityOptio
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(1)
   const [selected, setSelected] = useState<BookingHistoryRow | null>(null)
+  const [qrImage, setQrImage] = useState<string | null>(null)
+  const [qrLoading, setQrLoading] = useState(false)
 
   // Search as you type, without a request per key
   useEffect(() => {
@@ -100,6 +105,41 @@ export default function BookingHistoryView({ locationId, amenityId, amenityOptio
     }, 300)
     return () => window.clearTimeout(id)
   }, [searchInput])
+
+  useEffect(() => {
+    const code = selected?.qrCode || null
+    if (!code) {
+      const handle = window.setTimeout(() => {
+        setQrImage(null)
+        setQrLoading(false)
+      }, 0)
+      return () => window.clearTimeout(handle)
+    }
+    let cancelled = false
+    const loadingHandle = window.setTimeout(() => setQrLoading(true), 0)
+    toDataURL(code, { width: 260, margin: 1 })
+      .then((url) => {
+        if (!cancelled) setQrImage(url)
+      })
+      .catch(() => {
+        if (!cancelled) setQrImage(null)
+      })
+      .finally(() => {
+        if (!cancelled) setQrLoading(false)
+      })
+    return () => {
+      cancelled = true
+      window.clearTimeout(loadingHandle)
+    }
+  }, [selected?.qrCode])
+
+  const downloadSelectedQr = () => {
+    if (!selected?.bookingRef || !qrImage) return
+    const link = document.createElement('a')
+    link.href = qrImage
+    link.download = `amenity-booking-${selected.bookingRef}.png`
+    link.click()
+  }
 
   const showAmenity = amenityId === null
   const effectiveAmenity = amenityId ?? (amenityFilter === 'ALL' ? null : amenityFilter)
@@ -120,7 +160,7 @@ export default function BookingHistoryView({ locationId, amenityId, amenityOptio
   const tiles = [
     { label: 'Total bookings', value: summary?.total ?? 0, icon: ReceiptText, tone: 'text-gray-900' },
     { label: 'Upcoming', value: summary?.upcoming ?? 0, icon: CalendarClock, tone: 'text-sky-700' },
-    { label: 'Arrived', value: summary?.arrived ?? 0, icon: UserCheck, tone: 'text-teal-700' },
+    { label: 'In ride', value: summary?.arrived ?? 0, icon: UserCheck, tone: 'text-teal-700' },
     { label: 'Completed', value: summary?.completed ?? 0, icon: CalendarCheck2, tone: 'text-emerald-700' },
     { label: 'Cancelled', value: summary?.cancelled ?? 0, icon: XCircle, tone: 'text-rose-700' },
     { label: 'Charges', value: rupees(summary?.charges ?? 0), icon: IndianRupee, tone: 'text-[#005390]' },
@@ -216,7 +256,7 @@ export default function BookingHistoryView({ locationId, amenityId, amenityOptio
             <SelectContent>
               <SelectItem value="ALL">All statuses</SelectItem>
               <SelectItem value="UPCOMING">Upcoming</SelectItem>
-              <SelectItem value="ARRIVED">Arrived</SelectItem>
+              <SelectItem value="IN_RIDE">In ride</SelectItem>
               <SelectItem value="COMPLETED">Completed</SelectItem>
               <SelectItem value="CANCELLED">Cancelled</SelectItem>
             </SelectContent>
@@ -270,6 +310,12 @@ export default function BookingHistoryView({ locationId, amenityId, amenityOptio
                       )}
                     </div>
                     <div className="text-xs text-gray-500">{flatLabel(row) ?? '—'}</div>
+                    {row.vehicleName ? (
+                      <div className="text-xs text-gray-500">
+                        {row.vehicleName}
+                        {row.vehicleNumber ? ` (${row.vehicleNumber})` : ''}
+                      </div>
+                    ) : null}
                   </td>
                   <td className="px-4 py-3 text-gray-700">{row.bookedBy}</td>
                   <td
@@ -360,6 +406,9 @@ export default function BookingHistoryView({ locationId, amenityId, amenityOptio
                     ['Relation', selected.relation],
                     ['Household', selected.householdName],
                     ['Flat', flatLabel(selected)],
+                    ['Vehicle', selected.vehicleName],
+                    ['Vehicle number', selected.vehicleNumber],
+                    ['Driver', selected.driverName],
                     [
                       selected.bookingUnit === 'NIGHT'
                         ? 'Nights'
@@ -380,14 +429,55 @@ export default function BookingHistoryView({ locationId, amenityId, amenityOptio
                       : []),
                     ...(selected.arrivedAt
                       ? ([
-                          ['Arrived', formatDateTime(selected.arrivedAt)],
-                          ['Checked in by', selected.arrivedBy],
-                          ['Checked in with', selected.arrivalMethod === 'QR' ? 'QR code' : 'Booking number'],
+                          [
+                            selected.amenityKind === 'TRANSPORTATION' ? 'Ride started' : 'Arrived',
+                            formatDateTime(selected.arrivedAt),
+                          ],
+                          [
+                            selected.amenityKind === 'TRANSPORTATION' ? 'Ride started by' : 'Checked in by',
+                            selected.arrivedBy,
+                          ],
+                          [
+                            selected.amenityKind === 'TRANSPORTATION' ? 'Ride started with' : 'Checked in with',
+                            selected.arrivalMethod === 'QR' ? 'QR code' : 'Booking number',
+                          ],
+                        ] as Array<[string, string | null]>)
+                      : []),
+                    ...(selected.rideCompletedAt
+                      ? ([
+                          ['Ride completed', formatDateTime(selected.rideCompletedAt)],
+                          ['Ride completed by', selected.rideCompletedBy || null],
                         ] as Array<[string, string | null]>)
                       : []),
                     ['Notes', selected.notes],
                   ]}
                 />
+                {selected.qrCode && (
+                  <div className="mt-4 rounded-xl border border-gray-200 bg-gray-50 p-3">
+                    <div className="mb-2 flex items-center justify-between gap-2">
+                      <p className="flex items-center gap-1.5 text-xs font-semibold text-gray-700">
+                        <QrCode className="h-4 w-4" /> Booking QR
+                      </p>
+                      <button
+                        type="button"
+                        onClick={downloadSelectedQr}
+                        disabled={!qrImage || qrLoading}
+                        className="inline-flex h-8 items-center gap-1 rounded-lg border border-gray-200 bg-white px-2.5 text-xs font-semibold text-gray-700 disabled:opacity-50"
+                      >
+                        <Download className="h-3.5 w-3.5" /> Download
+                      </button>
+                    </div>
+                    <div className="flex min-h-[220px] items-center justify-center rounded-lg border border-dashed border-gray-200 bg-white p-3">
+                      {qrLoading ? (
+                        <Loader2 className="h-5 w-5 animate-spin text-gray-400" />
+                      ) : qrImage ? (
+                        <img src={qrImage} alt="Booking QR" className="h-52 w-52 object-contain" />
+                      ) : (
+                        <p className="text-xs text-gray-500">Could not render QR image.</p>
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
             </>
           )}

@@ -13,6 +13,7 @@ import { Input } from '@/components/ui/input'
 interface AmenityItem {
   id: string
   name: string
+  amenityKind: 'STANDARD' | 'TRANSPORTATION'
   slotBookable: boolean
   isPayable?: boolean
   price?: number | null
@@ -79,6 +80,7 @@ export default function AmenitiesPage() {
     propertyAmenities?: Array<{
       amenityId: string
       name: string
+      amenityKind?: 'STANDARD' | 'TRANSPORTATION'
       slotBookable: boolean
       isPayable?: boolean
       price?: number | null
@@ -90,6 +92,7 @@ export default function AmenitiesPage() {
       return property.propertyAmenities.map((item) => ({
         id: item.amenityId,
         name: item.name,
+        amenityKind: item.amenityKind === 'TRANSPORTATION' ? 'TRANSPORTATION' : 'STANDARD',
         slotBookable: item.slotBookable,
         isPayable: !!item.isPayable,
         price: item.price ?? null,
@@ -108,6 +111,7 @@ export default function AmenitiesPage() {
     return (property.amenities || []).map((name) => ({
       id: name.trim().toLowerCase(),
       name,
+      amenityKind: 'STANDARD',
       slotBookable: false,
       description: null,
       availableFrom: null,
@@ -190,9 +194,11 @@ export default function AmenitiesPage() {
     return fallbackWindow ? `Open ${fallbackWindow}` : 'No slots set up yet. Open manager to add hours.'
   }
 
-  const openSlotManager = (item: AmenityItem) => {
-    if (!item.slotBookable || !selectedLocationId) return
-    navigate(`/admin/amenities/${item.id}`)
+  const openAmenityManager = (item: AmenityItem) => {
+    if (!selectedLocationId) return
+    const transportTab = item.amenityKind === 'TRANSPORTATION' ? '?tab=vehicles' : ''
+    if (!item.slotBookable && item.amenityKind !== 'TRANSPORTATION') return
+    navigate(`/admin/amenities/${item.id}${transportTab}`)
   }
 
   return (
@@ -258,21 +264,22 @@ export default function AmenitiesPage() {
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
               {filteredAmenities.map((item) => {
                 const timeWindow = readTimeWindow(item)
+                const isTransportation = item.amenityKind === 'TRANSPORTATION'
                 return (
                   <div
                     key={item.id}
-                    role={item.slotBookable ? 'button' : undefined}
-                    tabIndex={item.slotBookable ? 0 : undefined}
-                    onClick={() => openSlotManager(item)}
+                    role={item.slotBookable || isTransportation ? 'button' : undefined}
+                    tabIndex={item.slotBookable || isTransportation ? 0 : undefined}
+                    onClick={() => openAmenityManager(item)}
                     onKeyDown={(event) => {
                       if (event.target !== event.currentTarget) return
                       if (event.key === 'Enter' || event.key === ' ') {
                         event.preventDefault()
-                        openSlotManager(item)
+                        openAmenityManager(item)
                       }
                     }}
                     className={`flex flex-col rounded-2xl border border-gray-200 bg-white p-4 text-left text-sm shadow-xs outline-none focus-visible:ring-2 focus-visible:ring-[#005390]/30 ${
-                      item.slotBookable
+                      item.slotBookable || isTransportation
                         ? 'cursor-pointer transition hover:border-[#005390]/40 hover:shadow-sm'
                         : 'cursor-default'
                     }`}
@@ -293,6 +300,13 @@ export default function AmenitiesPage() {
                         {item.slotBookable ? <Clock3 className="h-3 w-3" /> : <CheckCircle2 className="h-3 w-3" />}
                         {item.slotBookable ? 'Slot' : 'Standard'}
                       </span>
+                      <span
+                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold ${
+                          isTransportation ? 'bg-sky-50 text-sky-700' : 'bg-gray-100 text-gray-600'
+                        }`}
+                      >
+                        {isTransportation ? 'Transportation' : 'Standard amenity'}
+                      </span>
                     </div>
                     {item.description ? <p className="mt-2 text-xs text-gray-500 w-full">{item.description}</p> : null}
                     {item.slotBookable ? (
@@ -303,6 +317,18 @@ export default function AmenitiesPage() {
                     {item.slotBookable ? (
                       <div className="mt-2 flex w-full flex-wrap items-center gap-x-4 gap-y-1 text-[11px] font-semibold text-[#005390]">
                         <span>Manage slots &amp; bookings</span>
+                        {isTransportation ? (
+                          <button
+                            type="button"
+                            onClick={(event) => {
+                              event.stopPropagation()
+                              navigate(`/admin/amenities/${item.id}?tab=vehicles`)
+                            }}
+                            className="inline-flex cursor-pointer items-center gap-1 rounded-md hover:underline focus-visible:ring-2 focus-visible:ring-[#005390]/30 focus-visible:outline-none"
+                          >
+                            Manage vehicles
+                          </button>
+                        ) : null}
                         <button
                           type="button"
                           onClick={(event) => {
@@ -313,6 +339,19 @@ export default function AmenitiesPage() {
                         >
                           <History className="h-3 w-3" />
                           Booking history
+                        </button>
+                      </div>
+                    ) : isTransportation ? (
+                      <div className="mt-2 flex w-full flex-wrap items-center gap-x-4 gap-y-1 text-[11px] font-semibold text-[#005390]">
+                        <button
+                          type="button"
+                          onClick={(event) => {
+                            event.stopPropagation()
+                            navigate(`/admin/amenities/${item.id}?tab=vehicles`)
+                          }}
+                          className="inline-flex cursor-pointer items-center gap-1 rounded-md hover:underline focus-visible:ring-2 focus-visible:ring-[#005390]/30 focus-visible:outline-none"
+                        >
+                          Manage vehicles
                         </button>
                       </div>
                     ) : null}

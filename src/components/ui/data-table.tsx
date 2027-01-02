@@ -277,9 +277,9 @@ export function DataTable<TData, TValue>({
           {/* Pagination Footer */}
           {!hidePagination && (
             <div className="flex flex-col sm:flex-row items-center justify-between gap-4 py-2 px-1">
-              <div className="flex items-center gap-3 text-xs text-gray-500 font-medium">
+              <div className="flex items-center gap-3 text-xs text-gray-500 dark:text-gray-400 font-medium">
                 {selectedCount > 0 && (
-                  <span className="rounded-full bg-[#005390]/10 px-2.5 py-0.5 font-semibold text-[#005390]">
+                  <span className="rounded-full bg-[#005390]/10 px-2.5 py-0.5 font-semibold text-[#005390] dark:text-sky-300">
                     {selectedCount} selected
                   </span>
                 )}

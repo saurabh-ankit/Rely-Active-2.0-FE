@@ -16,6 +16,7 @@ import SlotManager, { type SlotTab } from './components/SlotManager'
 interface PropertyAmenityLite {
   amenityId: string
   name: string
+  amenityKind?: 'STANDARD' | 'TRANSPORTATION'
   slotBookable: boolean
   isPayable?: boolean
   price?: number | null
@@ -24,7 +25,7 @@ interface PropertyAmenityLite {
   availableTo?: string | null
 }
 
-const TABS: SlotTab[] = ['bookings', 'setup', 'history']
+const TABS: SlotTab[] = ['bookings', 'vehicles', 'setup', 'history']
 
 const readSetting = (settings: unknown, key: string): string | null =>
   settings && typeof settings === 'object' && !Array.isArray(settings)
@@ -33,6 +34,9 @@ const readSetting = (settings: unknown, key: string): string | null =>
 
 const priceUnit = (unit?: 'SLOT' | 'FULL_DAY' | 'NIGHT') =>
   unit === 'NIGHT' ? 'night' : unit === 'FULL_DAY' ? 'day' : 'slot'
+
+const normalizeAmenityKind = (value: string | null | undefined): 'STANDARD' | 'TRANSPORTATION' =>
+  value === 'TRANSPORTATION' ? 'TRANSPORTATION' : 'STANDARD'
 
 /** "Open 10:00 AM to 8:00 PM · 60 min slots", like the amenity card. */
 const setupText = (config?: AmenitySlotConfigResponse | null): string | null => {
@@ -100,6 +104,7 @@ export default function AmenityPage() {
         const list = ((property.propertyAmenities || []) as PropertyAmenityLite[]).map((a) => ({
           amenityId: a.amenityId,
           name: a.name,
+          amenityKind: normalizeAmenityKind(a.amenityKind),
           slotBookable: !!a.slotBookable,
           isPayable: !!a.isPayable,
           price: a.price ?? null,
@@ -135,6 +140,7 @@ export default function AmenityPage() {
   )
 
   const amenity = amenityId ? amenities?.find((a) => a.amenityId === amenityId) : null
+  const showVehicleTab = amenity?.amenityKind === 'TRANSPORTATION'
   const bookable = (amenities ?? []).filter((a) => a.slotBookable)
   const setup = setupText(slotConfig)
   const backToAmenities = () => navigate('/admin/amenities')
@@ -189,7 +195,7 @@ export default function AmenityPage() {
         This amenity isn't available at {selectedLocationName || 'this property'}.
       </div>
     )
-  } else if (amenity && !amenity.slotBookable) {
+  } else if (amenity && !amenity.slotBookable && !showVehicleTab) {
     body = (
       <div className="rounded-2xl border border-dashed border-gray-300 bg-white p-10 text-center text-sm text-gray-500">
         {amenity.name} isn't slot-bookable, so it has no bookings.
@@ -202,6 +208,7 @@ export default function AmenityPage() {
         amenity={{
           id: amenity.amenityId,
           name: amenity.name,
+          amenityKind: amenity.amenityKind,
           slotBookable: amenity.slotBookable,
           isPayable: amenity.isPayable,
           price: amenity.price,
@@ -212,6 +219,7 @@ export default function AmenityPage() {
         onConfigUpdated={handleConfigUpdated}
         tab={tab}
         onTabChange={setTab}
+        showVehicleTab={showVehicleTab}
         historyView={<BookingHistoryView locationId={selectedLocationId} amenityId={amenity.amenityId} />}
       />
     )

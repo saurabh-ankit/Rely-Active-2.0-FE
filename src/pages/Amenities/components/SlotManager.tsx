@@ -1,5 +1,6 @@
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { TimePicker } from '@/components/ui/time-picker'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ChevronLeft, ChevronRight, IndianRupee, Loader2, Search, UserRound, X } from 'lucide-react'
@@ -11,9 +12,13 @@ import {
   blockAmenitySlotAPI,
   cancelAmenitySlotBookingAPI,
   createAmenitySlotBookingAPI,
+  getAmenityVehicleAssigneesAPI,
+  getAmenityVehiclesAPI,
   getAmenityBookablePeopleAPI,
   getAmenitySlotConfigAPI,
   getAmenitySlotsForDateAPI,
+  type AmenityVehicleAssigneeItem,
+  type AmenityVehicleItem,
   type AmenityBookablePerson,
   type AmenitySlotConfigResponse,
   type AmenitySlotBookingItem,
@@ -26,6 +31,7 @@ import {
 import { notifyError, notifySuccess } from '@/utils/toast'
 import { useResourceAccess } from '@/hooks/useResourceAccess'
 import { RESOURCE } from '@/lib/permissions/resourceKeys'
+import VehicleManager from './VehicleManager'
 
 const formatRupees = (amount: number) => amount.toLocaleString('en-IN', { maximumFractionDigits: 2 })
 
@@ -49,6 +55,8 @@ const familyLabel = (relation?: string | null, householdName?: string | null): s
   ['Family', [relation, householdName].filter(Boolean).join(' of ')].filter(Boolean).join(' · ')
 
 const UNIT_TITLE = { SLOT: 'Timed slots', FULL_DAY: 'Full day', NIGHT: 'Overnight stay' } as const
+const DRIVER_AUTO = 'AUTO'
+const DRIVER_UNASSIGNED = 'UNASSIGNED'
 
 /** "30 Oct → 2 Nov · 3 nights" for a stay, "30 Oct – 31 Oct · 2 days" for a day range. */
 const bookingRangeText = (booking: AmenitySlotBookingItem): string | null => {
@@ -70,6 +78,7 @@ const stayNightLabel = (booking: AmenitySlotBookingItem, onDate: string): string
 interface AmenitySummary {
   id: string
   name: string
+  amenityKind?: 'STANDARD' | 'TRANSPORTATION'
   slotBookable: boolean
   isPayable?: boolean
   price?: number | null
@@ -83,11 +92,12 @@ interface SlotManagerProps {
   onConfigUpdated: (amenityId: string, configResponse: AmenitySlotConfigResponse) => void
   tab: SlotTab
   onTabChange: (tab: SlotTab) => void
+  showVehicleTab?: boolean
   /** Content of the Booking history tab. */
   historyView: ReactNode
 }
 
-export type SlotTab = 'bookings' | 'setup' | 'history'
+export type SlotTab = 'bookings' | 'vehicles' | 'setup' | 'history'
 
 interface SlotConfigDraft {
   openMinutes: number
@@ -202,6 +212,7 @@ export function SlotManager({
   onConfigUpdated,
   tab: requestedTab,
   onTabChange,
+  showVehicleTab = false,
   historyView,
 }: SlotManagerProps) {
   // Amenities permissions: Bookings (book, cancel, history) and Slots & blocks (setup, blocking).
@@ -214,6 +225,7 @@ export function SlotManager({
   const canSaveSetup = slotsAccess.canUpdate
   const allowedTabs: SlotTab[] = [
     ...(bookingsAccess.canView || slotsAccess.canView ? (['bookings'] as const) : []),
+    ...(showVehicleTab && slotsAccess.canView ? (['vehicles'] as const) : []),
     ...(slotsAccess.canView ? (['setup'] as const) : []),
     ...(bookingsAccess.canView ? (['history'] as const) : []),
   ]
@@ -242,9 +254,42 @@ export function SlotManager({
   const [bookingPending, setBookingPending] = useState(false)
   /** Full day: last day; overnight stay: check-out date. */
   const [rangeEnd, setRangeEnd] = useState('')
+  const [vehicles, setVehicles] = useState<AmenityVehicleItem[]>([])
+  const [vehicleAssignees, setVehicleAssignees] = useState<AmenityVehicleAssigneeItem[]>([])
+  const [loadingTransportOptions, setLoadingTransportOptions] = useState(false)
+  const [selectedVehicleId, setSelectedVehicleId] = useState<string>('')
+  const [selectedDriverChoice, setSelectedDriverChoice] = useState<string>(DRIVER_AUTO)
   const initialLoadKeyRef = useRef<string | null>(null)
 
   const selectedDateYmd = useMemo(() => toYmd(selectedDate), [selectedDate])
+  const transportEnabled = showVehicleTab
+
+  const activeVehicles = useMemo(
+    () => vehicles.filter((vehicle) => vehicle.isActive).sort((a, b) => a.name.localeCompare(b.name)),
+    [vehicles],
+  )
+  const selectedVehicle = useMemo(
+    () => activeVehicles.find((vehicle) => vehicle.id === selectedVehicleId) || null,
+    [activeVehicles, selectedVehicleId],
+  )
+  const driverChoices = useMemo(() => {
+    if (!selectedVehicle?.driver) return vehicleAssignees
+    if (vehicleAssignees.some((candidate) => candidate.id === selectedVehicle.driver?.id)) return vehicleAssignees
+    return [...vehicleAssignees, selectedVehicle.driver]
+  }, [selectedVehicle, vehicleAssignees])
+
+  useEffect(() => {
+    if (!transportEnabled) {
+      const handle = window.setTimeout(() => setSelectedVehicleId(''), 0)
+      return () => window.clearTimeout(handle)
+    }
+    const handle = window.setTimeout(() => {
+      setSelectedVehicleId((prev) =>
+        activeVehicles.some((vehicle) => vehicle.id === prev) ? prev : activeVehicles[0]?.id || '',
+      )
+    }, 0)
+    return () => window.clearTimeout(handle)
+  }, [activeVehicles, transportEnabled])
 
   const loadConfig = useCallback(
     async (targetAmenityId: string, availableFrom?: string | null, availableTo?: string | null) => {
@@ -304,6 +349,43 @@ export function SlotManager({
     },
     [locationId],
   )
+
+  useEffect(() => {
+    if (!transportEnabled || !amenity) {
+      const handle = window.setTimeout(() => {
+        setVehicles([])
+        setVehicleAssignees([])
+      }, 0)
+      return () => window.clearTimeout(handle)
+    }
+
+    let ignore = false
+    const loadTransportOptions = async () => {
+      setLoadingTransportOptions(true)
+      try {
+        const [vehicleRows, assigneeRows] = await Promise.all([
+          getAmenityVehiclesAPI(locationId, amenity.id),
+          getAmenityVehicleAssigneesAPI(locationId, amenity.id),
+        ])
+        if (ignore) return
+        setVehicles(vehicleRows)
+        setVehicleAssignees(assigneeRows)
+      } catch (error) {
+        if (ignore) return
+        const err = error as { response?: { data?: { message?: string } }; message?: string }
+        notifyError(err?.response?.data?.message || err?.message || 'Failed to load vehicles and drivers')
+        setVehicles([])
+        setVehicleAssignees([])
+      } finally {
+        if (!ignore) setLoadingTransportOptions(false)
+      }
+    }
+
+    void loadTransportOptions()
+    return () => {
+      ignore = true
+    }
+  }, [amenity, locationId, transportEnabled])
 
   useEffect(() => {
     if (!amenity) return
@@ -411,6 +493,8 @@ export function SlotManager({
     setRangeEnd(unit === 'NIGHT' ? addDaysYmd(selectedDateYmd, 1) : unit === 'FULL_DAY' ? selectedDateYmd : '')
     setSelectedPersonKey(null)
     setResidentQuery('')
+    setSelectedVehicleId(activeVehicles[0]?.id || '')
+    setSelectedDriverChoice(DRIVER_AUTO)
   }
 
   const refreshSlots = async () => {
@@ -422,7 +506,7 @@ export function SlotManager({
     if (!amenity || !activeSlot || !selectedPerson) return
     try {
       setBookingPending(true)
-      const response = await createAmenitySlotBookingAPI(locationId, amenity.id, {
+      const payload: Parameters<typeof createAmenitySlotBookingAPI>[2] = {
         date: selectedDateYmd,
         // A family member's booking is sent with their id only (the resident's id stays empty).
         ...(selectedPerson.familyMemberId
@@ -433,7 +517,17 @@ export function SlotManager({
           : unit === 'NIGHT'
             ? { checkOutDate: rangeEnd }
             : { endDate: rangeEnd }),
-      })
+      }
+      if (transportEnabled) {
+        if (!selectedVehicleId) {
+          notifyError('Select a vehicle to book this transportation slot')
+          return
+        }
+        payload.vehicleId = selectedVehicleId
+        if (selectedDriverChoice === DRIVER_UNASSIGNED) payload.driverUserId = null
+        else if (selectedDriverChoice !== DRIVER_AUTO) payload.driverUserId = selectedDriverChoice
+      }
+      const response = await createAmenitySlotBookingAPI(locationId, amenity.id, payload)
       notifySuccess(response?.message || `Booked ${activeSlot.startLabel}`)
       setActiveSlot(null)
       await refreshSlots()
@@ -935,6 +1029,14 @@ export function SlotManager({
                       {bookingRangeText(booking) ? (
                         <p className="truncate text-xs text-gray-600">{bookingRangeText(booking)}</p>
                       ) : null}
+                      {booking.vehicle ? (
+                        <p className="truncate text-xs text-gray-600">
+                          Vehicle: {booking.vehicle.name} ({booking.vehicle.vehicleNumber})
+                        </p>
+                      ) : null}
+                      {booking.driver ? (
+                        <p className="truncate text-xs text-gray-600">Driver: {booking.driver.name}</p>
+                      ) : null}
                       {booking.chargeAmount ? (
                         <p className="mt-0.5 text-[11px] font-semibold text-emerald-700">
                           ₹{formatRupees(booking.chargeAmount)} · on the flat&apos;s bill
@@ -1026,6 +1128,72 @@ export function SlotManager({
                 </>
               )}
 
+            {transportEnabled && !activeSlot.isPast && !activeSlot.isBlocked && activeSlot.remainingCount > 0 ? (
+              <div className="space-y-2 rounded-lg border border-gray-200 bg-gray-50 p-3">
+                <div>
+                  <Label className="mb-1 block text-xs font-semibold text-gray-600">Vehicle (required)</Label>
+                  <Select
+                    value={selectedVehicleId}
+                    onValueChange={(value) => setSelectedVehicleId(value)}
+                    disabled={activeVehicles.length === 0}
+                  >
+                    <SelectTrigger className="h-9 rounded-lg border-gray-300 bg-white text-sm">
+                      <SelectValue
+                        placeholder={
+                          loadingTransportOptions
+                            ? 'Loading vehicles...'
+                            : activeVehicles.length > 0
+                              ? 'Select vehicle'
+                              : 'No active vehicles'
+                        }
+                      />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {activeVehicles.map((vehicle) => (
+                        <SelectItem key={vehicle.id} value={vehicle.id}>
+                          {vehicle.name} ({vehicle.vehicleNumber})
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {activeVehicles.length === 0 ? (
+                    <p className="mt-1 text-[11px] text-rose-600">No active vehicles are available for this amenity.</p>
+                  ) : null}
+                </div>
+
+                <div>
+                  <Label className="mb-1 block text-xs font-semibold text-gray-600">Driver (optional override)</Label>
+                  <Select
+                    value={selectedDriverChoice}
+                    onValueChange={(value) => setSelectedDriverChoice(value)}
+                    disabled={activeVehicles.length === 0}
+                  >
+                    <SelectTrigger className="h-9 rounded-lg border-gray-300 bg-white text-sm">
+                      <SelectValue
+                        placeholder={loadingTransportOptions ? 'Loading drivers...' : 'Use vehicle driver'}
+                      />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={DRIVER_AUTO}>
+                        {selectedVehicle?.driver
+                          ? `Use vehicle driver (${selectedVehicle.driver.name})`
+                          : 'Use vehicle driver (if assigned)'}
+                      </SelectItem>
+                      <SelectItem value={DRIVER_UNASSIGNED}>Unassigned</SelectItem>
+                      {driverChoices.map((driver) => (
+                        <SelectItem key={driver.id} value={driver.id}>
+                          {driver.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <p className="mt-1 text-[11px] text-gray-500">
+                    Leave as auto to use the selected vehicle&apos;s assigned driver.
+                  </p>
+                </div>
+              </div>
+            ) : null}
+
             {unit !== 'SLOT' && !activeSlot.isPast && !activeSlot.isBlocked && activeSlot.remainingCount > 0 ? (
               <div>
                 <Label htmlFor="amenity-range-end" className="mb-1 block text-xs font-semibold text-gray-600">
@@ -1069,7 +1237,9 @@ export function SlotManager({
                 <Button
                   type="button"
                   onClick={handleBook}
-                  disabled={!selectedPerson || bookingPending || rangeUnits <= 0}
+                  disabled={
+                    !selectedPerson || bookingPending || rangeUnits <= 0 || (transportEnabled && !selectedVehicleId)
+                  }
                   className="flex-1 rounded-lg bg-[#005390] px-3 py-2 text-sm font-semibold text-white hover:bg-[#005390]/90 disabled:opacity-50"
                 >
                   {bookingPending ? 'Booking...' : 'Confirm booking'}
@@ -1117,6 +1287,11 @@ export function SlotManager({
             Bookings
           </TabsTrigger>
         )}
+        {allowedTabs.includes('vehicles') && (
+          <TabsTrigger value="vehicles" className="gap-1.5">
+            Vehicles
+          </TabsTrigger>
+        )}
         {allowedTabs.includes('setup') && (
           <TabsTrigger value="setup" className="gap-1.5">
             Slot setup
@@ -1136,6 +1311,16 @@ export function SlotManager({
       {tabs}
       {activeTab === 'history' ? (
         historyView
+      ) : activeTab === 'vehicles' ? (
+        amenity ? (
+          <VehicleManager
+            locationId={locationId}
+            amenityId={amenity.id}
+            canCreate={slotsAccess.canCreate}
+            canUpdate={slotsAccess.canUpdate}
+            canDelete={slotsAccess.canDelete}
+          />
+        ) : null
       ) : (
         // Fixed height: the slot and setup panels pin their actions to the bottom
         <Card className="relative h-[calc(100dvh-360px)] min-h-[520px] gap-0 overflow-hidden rounded-2xl border-gray-200 bg-white p-0 shadow-sm">

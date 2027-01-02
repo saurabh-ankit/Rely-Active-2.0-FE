@@ -54,6 +54,7 @@ export interface PropertyAmenity {
   amenityId: string
   name: string
   description: string | null
+  amenityKind?: 'STANDARD' | 'TRANSPORTATION'
   slotBookable: boolean
   /** Payable amenities bill `price` per booked slot to the resident's flat. */
   isPayable?: boolean
